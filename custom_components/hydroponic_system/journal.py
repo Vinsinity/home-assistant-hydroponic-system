@@ -44,6 +44,14 @@ EVENT_TYPES = frozenset(
         "plant_archived",
         "plant_observation",
         "media_attachment",
+        "manual_measurement",
+        "care_task_created",
+        "care_task_completed",
+        "care_task_cancelled",
+        "journal_voided",
+        "plant_harvest",
+        "harvest_corrected",
+        "plant_outcome",
     }
 )
 
@@ -522,7 +530,7 @@ def select_stage(
 
 
 def finish_cultivation(
-    data: dict[str, Any], *, local_date: str, created_by: str = ""
+    data: dict[str, Any], *, local_date: str, created_by: str = "", occurred_at: str | None = None
 ) -> dict[str, Any]:
     """Finish and archive the active cultivation without deleting its journal."""
     record = active_cultivation(data)
@@ -542,7 +550,9 @@ def finish_cultivation(
         ),
     )
     record["active"] = False
-    record["completed_at"] = timestamp
+    if occurred_at:
+        data["events"][-1]["occurred_at"] = occurred_at
+    record["completed_at"] = occurred_at or timestamp
     record["updated_at"] = timestamp
     data["cultivations"]["active_id"] = None
     data["active_stage"] = None

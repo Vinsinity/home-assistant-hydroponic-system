@@ -483,7 +483,7 @@ class TrackingService:
         state.clear()
         state.update(candidate)
 
-    def finish_cultivation_plants(self, state: dict[str, Any], cultivation_id: str, *, occurred_at: str | None = None) -> None:
+    def finish_cultivation_plants(self, state: dict[str, Any], cultivation_id: str, *, occurred_at: str | None = None, preserve_locations=False) -> None:
         """Finish memberships; independent plant identities stay active."""
         tracking = _tracking(state)
         when = _when({"occurred_at": occurred_at} if occurred_at else {}, "Europe/Istanbul")
@@ -496,8 +496,9 @@ class TrackingService:
             if plant.get("cultivation_id") == cultivation_id:
                 event = self._event(state, "plant_cycle_finished", cultivation_id, when, plant["label"],
                     {"plant_id": plant["id"], "circuit_id": plant.get("circuit_id", "")})
-                self._place(tracking, plant, "", "", when, event["id"])
+                circuit_id, slot = plant.get("circuit_id", ""), plant.get("slot", "")
                 plant["cultivation_id"] = ""
+                self._place(tracking, plant, circuit_id if preserve_locations else "", slot if preserve_locations else "", when, event["id"])
 
     def move_plant(self, payload: dict[str, Any]) -> dict[str, Any]:
         values = _payload(payload)
@@ -509,18 +510,37 @@ class TrackingService:
         circuit_id = _identifier(values.get("circuit_id"), "Devre kimliği", optional=True)
         circuit = _circuit(tracking, circuit_id, active=True) if circuit_id else tracking["circuits"].get(plant.get("circuit_id"), {})
         cultivation = state.get("cultivations", {}).get("records", {}).get(plant.get("cultivation_id"), {})
-        if circuit_id and cultivation.get("active") and cultivation.get("area_id") and circuit.get("area_id") != cultivation["area_id"]:
+        target_id = _identifier(values.get("target_cultivation_id", plant.get("cultivation_id")), "Hedef döngü", optional=True)
+        target = _cultivation(state, target_id) if target_id else {}
+        if circuit_id and cultivation.get("active") and cultivation.get("area_id") and circuit.get("area_id") != cultivation["area_id"] and "target_cultivation_id" not in values:
             raise ValueError("Aktif döngüdeki bitkiyi başka bir alana taşımadan önce döngüsünü tamamlayın")
+        if target and (not target.get("active") or ("target_cultivation_id" in values and not circuit_id) or (circuit_id and target.get("area_id") and target["area_id"] != circuit.get("area_id"))):
+            raise ValueError("Hedef döngü aktif ve yeni ortamla aynı alanda olmalı")
         slot = _text(values.get("slot"), "Kova/konum", 64)
         if slot and not circuit_id:
             raise ValueError("Kova/konum için devre seçin")
         when = _when(values, circuit.get("timezone", plant.get("timezone", "UTC")))
         if when["occurred_at"] < plant["registered_at"]:
             raise ValueError("Taşınma bitki kaydından önce olamaz")
-        previous = {"circuit_id": plant.get("circuit_id", ""), "slot": plant.get("slot", "")}
+        if target and when["local_date"] < target["start_date"]:
+            raise ValueError("Taşıma hedef döngünün başlangıcından önce olamaz")
+        source_id = plant.get("cultivation_id", "")
+        previous = {"circuit_id": plant.get("circuit_id", ""), "slot": plant.get("slot", ""), "cultivation_id": source_id}
+        if target_id != source_id:
+            for membership in tracking["memberships"]:
+                if membership["plant_id"] == plant["id"] and not membership.get("ended_at"):
+                    if when["occurred_at"] < membership["started_at"]:
+                        raise ValueError("Taşıma önceki döngüye katılıştan önce olamaz")
+                    membership["ended_at"] = when["occurred_at"]
+            plant["cultivation_id"] = target_id
+            if target_id:
+                tracking["memberships"].append({"id": uuid4().hex, "plant_id": plant["id"], "cultivation_id": target_id,
+                    "environment_id": circuit_id, "started_at": when["occurred_at"], "ended_at": None})
         event = self._event(state, "plant_moved", plant["cultivation_id"], when,
                             _text(values.get("note"), "Not", 4000) or f"{plant['label']} taşındı",
-                            {"plant_id": plant["id"], "circuit_id": circuit_id, "previous": previous,
+                            {"plant_id": plant["id"], "circuit_id": circuit_id, "area_id": circuit.get("area_id", ""),
+                             "source_cultivation_id": source_id, "target_cultivation_id": target_id,
+                             "source_area_id": tracking["circuits"].get(previous["circuit_id"], {}).get("area_id", ""), "previous": previous,
                              "current": {"circuit_id": circuit_id, "slot": slot}}, values.get("event_id"))
         self._place(tracking, plant, circuit_id, slot, when, event["id"])
         plant["timezone"] = when["timezone"]

@@ -15,9 +15,10 @@ The standalone Core (0.34 development series) includes:
   optional nutrient set separately, then snapshots those choices with the
   method, growing medium, safe approved-IoT identities, and approved local I²C
   assignments;
-- the append-only **Journal** records water, nutrients, pH, reservoir work,
-  maintenance, calibration, stage changes, and notes without exposing update or
-  delete operations;
+- the append-only **Journal** records dated manual measurements, water and named
+  nutrient applications, plant observations, care tasks, photos and harvests.
+  Corrections and cancellations add an event and retain the original record;
+  [daily journal usage](docs/ACTIVE_JOURNAL.md) explains the Turkish UI;
 - the sidebar separates **Plant Library**, **Profiles**, and **Nutrients** into
   independent workspaces. Plant Library owns species/cultivar identity, Profiles
   owns stage and environmental targets, Nutrients owns product catalogue and
@@ -47,9 +48,9 @@ The standalone Core (0.34 development series) includes:
 - **Monitoring** records enrolled Atlas and network sensor/switch/camera channels,
   including units, observation time, invalid/unavailable/stale quality, real
   history charts, and time-weighted daily summaries with coverage;
-- **My Plants** stores individual plant instances, shared RDWC circuits, bucket
-  placement history and observations; grow start can register all plants in one
-  transaction and finish archives them while preserving their history;
+- **My Plants** stores independent plant instances, dated placements and cycle
+  memberships. Plants can transfer between active areas; the finish form records
+  each plant's outcome and leaves continuing plants in their physical location;
 - **Photos** stores authenticated local images attached to plants or cultivations,
   with a gallery and historical placement context;
 - **Connections** authenticates qualified Shelly Gen1/Gen2+, TP-Link/Tapo/Kasa,

@@ -397,6 +397,8 @@ class GrowAsistService(GrowFeatures):
             if not isinstance(tracked_ids, list):
                 raise ValueError("Seçilen bitkiler liste olmalı")
             tracked_count = len(tracked_ids)
+            if "tracked_plant_ids" in payload and payload.get("register_plants") is False and not tracked_count:
+                raise ValueError("En az bir kayıtlı bitki seçin veya yeni bitki kaydını açın")
             identity_count = payload.get("plant_count", 1)
             if tracked_count:
                 extra = _required_number(payload.get("plant_count", 1), field="Yeni bitki sayısı", low=1, high=10000, integer=True) if payload.get("register_plants") is True else 0
@@ -595,18 +597,20 @@ class GrowAsistService(GrowFeatures):
             note = str(payload.get("note") or "").strip()
             if event_type != "photo" and not note:
                 raise ValueError("Günlük notu boş olamaz")
-            environment_id = cultivation.get("environment_id", "") if cultivation else state.get("tracking", {}).get("selected_environment_id", "")
+            from .journal_workflows import scope_for
+            scope, when = scope_for(state, {**payload, "cultivation_id": cultivation["id"] if cultivation else ""})
             event = make_event(
                 event_type=event_type,
                 cultivation_id=cultivation["id"] if cultivation else None,
-                local_date=self._local_date(payload.get("local_date")),
+                local_date=when["local_date"],
                 note=note,
                 data={**normalize_user_event_values(event_type, payload.get("values")),
-                      **({"environment_id": environment_id} if environment_id else {})},
+                      **scope, "timezone": when["timezone"], "time_precision": when["time_precision"]},
                 source="user",
                 created_by="standalone_ui",
                 event_id=payload.get("event_id"),
             )
+            event["occurred_at"] = when["occurred_at"]
             append_event(state, event)
             if cultivation:
                 cultivation["updated_at"] = event["created_at"]
@@ -655,14 +659,34 @@ class GrowAsistService(GrowFeatures):
             cultivation = active_cultivation(state)
             if cultivation is None:
                 raise ValueError("There is no active cultivation")
-            from .tracking import TrackingService
+            from .tracking import TrackingService, _when
+            zone = state.get("tracking", {}).get("areas", {}).get(cultivation.get("area_id"), {}).get("timezone", "Europe/Istanbul")
+            when = _when({"occurred_at": payload.get("occurred_at")} if payload.get("occurred_at") else {}, zone)
+            finish_day = when["local_date"] if payload.get("occurred_at") else self._local_date(payload.get("local_date"))
+            last_stage_day = max([cultivation["start_date"], *[t.get("date", "") for t in cultivation.get("transitions", [])]])
+            if finish_day < last_stage_day:
+                raise ValueError("Döngü bitişi başlangıçtan veya son aşama geçişinden önce olamaz")
+            outcomes = payload.get("plant_outcomes", [])
+            if not isinstance(outcomes, list) or any(not isinstance(o, dict) for o in outcomes):
+                raise ValueError("Bitki sonuçları liste olmalı")
+            seen = set()
+            for outcome in outcomes:
+                plant_id = outcome.get("plant_id")
+                plant = state.get("tracking", {}).get("plants", {}).get(plant_id, {})
+                if plant_id in seen or plant.get("cultivation_id") != cultivation["id"]:
+                    raise ValueError("Bitki sonucu bu döngünün güncel bitkileriyle uyuşmuyor")
+                seen.add(plant_id)
+                if outcome.get("outcome") != "continue":
+                    self.journal.apply("harvest", {**outcome, "occurred_at": when["occurred_at"]}, _state=state)
             TrackingService(self.store).finish_cultivation_plants(
-                state, cultivation["id"], occurred_at=payload.get("occurred_at")
+                state, cultivation["id"], occurred_at=when["occurred_at"], preserve_locations="plant_outcomes" in payload
             )
+            self.journal.close_related_tasks(state, when, cultivation_id=cultivation["id"])
             result = finish_cultivation(
                 state,
-                local_date=self._local_date(payload.get("local_date")),
+                local_date=finish_day,
                 created_by="standalone_ui",
+                occurred_at=when["occurred_at"],
             )
             self.store.save_state(state)
             return deepcopy(result)

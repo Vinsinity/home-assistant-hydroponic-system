@@ -121,3 +121,31 @@
   .ga-dimensions { grid-template-columns: 1fr; }
   .ga-area .ga-section-head { flex-wrap: wrap; }
 }
+
+/* Practical daily work: readable timeline, explicit scope, compact care list. */
+.ga-daily-panel { margin: 1.5rem 0 2.5rem; padding: 1.5rem 0; border-block: 1px solid var(--line, #334541); }
+.ga-daily-panel h2 { margin: 0; }
+.ga-daily-actions { flex-wrap: wrap; gap: .65rem; margin: 1.25rem 0; }
+.ga-daily-totals { color: var(--muted, #9aaea8); margin: 1.25rem 0; }
+.ga-task-row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; border-bottom: 1px solid var(--line, #334541); padding: 1rem 0; }
+.ga-task-row small { display: block; color: var(--muted, #9aaea8); margin-top: .4rem; }
+.ga-diary-entry { display: grid; grid-template-columns: 5rem minmax(0,1fr) auto; gap: 1rem; padding: 1.25rem 0; border-bottom: 1px solid var(--line, #334541); align-items: start; }
+.ga-diary-entry p { margin: .45rem 0; overflow-wrap: anywhere; }
+.ga-entry-note { white-space: pre-wrap; }
+.ga-diary-entry time, .ga-diary-entry small { color: var(--muted, #9aaea8); font-size: .8rem; }
+.ga-diary-entry button { font-size: .75rem; }
+.ga-voided { opacity: .65; border-left: 2px solid #ae7944; padding-left: 1rem; }
+.ga-diary-filters { align-items: end; margin-bottom: 1.5rem; }
+.ga-diary-tasks, .ga-water-summary, .ga-sensor-summary { border-bottom: 1px solid var(--line, #334541); padding: 1.25rem 0; }
+.ga-water-summary article { padding: 1rem 0; }
+.ga-water-summary p { margin: .5rem 0; }
+.ga-finish-plant { border: 1px solid var(--line, #334541); border-radius: 8px; padding: 1rem; min-width: 0; }
+.ga-finish-plant legend { padding: 0 .5rem; font-weight: 700; }
+@media (max-width: 700px) {
+  .ga-diary-entry { grid-template-columns: 1fr; gap: .5rem; }
+  .ga-diary-entry button { justify-self: start; }
+  .ga-task-row { flex-wrap: wrap; }
+  .ga-daily-panel .page-actions { align-items: start; }
+}
+.ga-diary-filters .ga-checkbox { display: flex; align-items: center; align-self: center; gap: .6rem; }
+.ga-diary-filters .ga-checkbox input { flex: 0 0 auto; }

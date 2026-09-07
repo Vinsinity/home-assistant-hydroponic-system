@@ -211,6 +211,8 @@ function render() {
   else {
     renderToday();
     viewContent.insertAdjacentHTML("afterbegin", monitoringStrip());
+    viewContent.insertAdjacentHTML("afterbegin", gaDailyPanel());
+    gaBindDailyPanel();
     viewContent.querySelector("[data-open-monitor]").onclick = () => navigateTo("monitoring");
   }
 }
@@ -256,7 +258,8 @@ function renderToday() {
   const stages = plan.map((item, index) => `<button class="stage-node ${index < activeIndex ? "done" : ""} ${index === activeIndex ? "active" : ""}" data-stage="${html(item.stage)}">
     <i></i><b>${html(state.stage_labels[item.stage] || item.stage)}</b><small>${html(item.planned_days)} gün</small>
   </button>`).join("");
-  const events = recentEvents();
+  const voided = gaVoidIds();
+  const events = recentEvents().filter(e => !voided.has(e.id) && e.type !== "journal_voided");
   const snapshot = grow.system_snapshot || state.system_profile || {};
   const lighting = snapshot.lighting || {};
   const stageTarget = grow.grow_profile_snapshot?.stages?.[state.active_stage] || {};
@@ -272,17 +275,11 @@ function renderToday() {
   viewContent.innerHTML = `<section class="grow-head">
     <div><span class="grow-meta">${html(state.stage_labels[state.active_stage] || "Aktif yetiştirme")} · aşama günü ${stageDay}</span>
       <h2>${html(identity.cultivar || identity.plant_species || grow.name)}</h2>
-      <p>${html(grow.name)} · ${html(identity.plant_count || 1)} bitki · ${html(identity.breeder_name || identity.botanical_name || "Kaynak belirtilmedi")}</p>
+      <p>${html(grow.name)} · ${gaActualPlantCount(grow.id)} kayıtlı bitki · ${html(identity.breeder_name || identity.botanical_name || "Kaynak belirtilmedi")}</p>
     </div>
     <div class="day-dial"><span><b>${totalDay}</b><small>yetiştirme günü</small></span></div>
   </section>
   <section class="stage-waterline stage-count-${Math.max(1, Math.min(6, plan.length))}">${stages}</section>
-  <section class="quick-strip"><span>Bugüne ekle</span>
-    <button class="quick-action" data-quick="user_note">Not</button>
-    <button class="quick-action" data-quick="water_added">Su ekledim</button>
-    <button class="quick-action" data-quick="nutrient_dose">Besin verdim</button>
-    <button class="quick-action" data-quick="maintenance">Bakım yaptım</button>
-  </section>
   <div class="dashboard-grid">
     <section><header class="section-head"><h3>Son kayıtlar</h3><button class="text-button" data-open-journal>Tümünü aç</button></header>
       <div class="event-list">${events.length ? events.map(eventRow).join("") : '<p class="empty-list">İlk günlük kaydınızı ekleyin.</p>'}</div>
@@ -1140,43 +1137,7 @@ async function submitStartGrow(formData) {
 }
 
 function openJournalDialog(type = "user_note") {
-  const amountTypes = { water_added: "L", water_changed: "L", nutrient_dose: "ml", ph_dose: "ml", reservoir_volume: "L" };
-  const types = [["user_note","Not"],["water_added","Su ekleme"],["water_changed","Su değişimi"],["nutrient_dose","Besin dozu"],["ph_dose","pH dozu"],["reservoir_volume","Rezervuar hacmi"],["calibration","Kalibrasyon"],["maintenance","Bakım"]];
-  openDialog({
-    kicker: "Günlük",
-    title: "Bugüne kayıt ekle",
-    submitLabel: "Günlüğe ekle",
-    body: `<input type="hidden" name="cultivation_id" value="${html(state.active_cultivation?.id || "")}"><p class="dialog-note">Kaydedilen olay değiştirilmez. Yanlış bir bilgi olursa açıklayan yeni bir not ekleyin.</p><div class="dialog-grid">
-      <label><span>Kayıt türü</span><select name="type" data-event-type>${types.map(([value,label]) => `<option value="${value}" ${value === type ? "selected" : ""}>${label}</option>`).join("")}</select></label>
-      <label><span>Tarih</span><input name="local_date" type="date" value="${localDate()}" max="${localDate()}" required></label>
-      <label data-amount-field hidden><span>Miktar · <i data-event-unit></i></span><input name="amount" type="number" min="0.01" step="0.01"></label>
-      <label class="full"><span>Açıklama</span><textarea name="note" placeholder="Ne yaptınız veya ne gözlemlediniz?" required></textarea></label>
-    </div>`,
-    onSubmit: submitJournalEvent,
-  });
-  const typeSelect = dialogBody.querySelector("[data-event-type]");
-  const updateAmount = () => {
-    const unit = amountTypes[typeSelect.value];
-    const field = dialogBody.querySelector("[data-amount-field]");
-    field.hidden = !unit;
-    field.querySelector("input").required = Boolean(unit);
-    dialogBody.querySelector("[data-event-unit]").textContent = unit || "";
-  };
-  typeSelect.addEventListener("change", updateAmount);
-  updateAmount();
-}
-
-async function submitJournalEvent(formData) {
-  const type = String(formData.get("type"));
-  const amount = formData.get("amount");
-  const units = { water_added: "L", water_changed: "L", nutrient_dose: "ml", ph_dose: "ml", reservoir_volume: "L" };
-  const values = units[type] ? { amount: Number(amount), unit: units[type] } : {};
-  await api("/api/v1/journal/events", { method: "POST", body: JSON.stringify({
-    cultivation_id:formData.get("cultivation_id"), type, local_date: formData.get("local_date"), note: formData.get("note"), values, event_id: id(),
-  }) });
-  dialog.close();
-  await loadState();
-  showToast("Kayıt kalıcı günlüğe eklendi.");
+  gaOpenEntry(type, {cultivation_id:state.active_cultivation?.id || ""});
 }
 
 async function changeStage(stage) {
@@ -1190,14 +1151,7 @@ async function changeStage(stage) {
   } catch (error) { showToast(error.message, true); }
 }
 
-async function finishGrow() {
-  if (!confirm("Aktif yetiştirme tamamlanıp arşive alınsın mı? Günlük kayıtları silinmeyecek.")) return;
-  try {
-    await api("/api/v1/cultivations/finish", { method: "POST", body: JSON.stringify({ local_date: localDate(), cultivation_id:state.active_cultivation?.id, expected_area_id:gaSelectedArea()?.id || "" }) });
-    await loadState();
-    showToast("Yetiştirme arşive alındı; günlük korundu.");
-  } catch (error) { showToast(error.message, true); }
-}
+function finishGrow() { gaFinishCycle(); }
 
 async function saveSetup(event) {
   event.preventDefault();

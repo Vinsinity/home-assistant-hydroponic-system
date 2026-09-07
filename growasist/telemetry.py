@@ -218,9 +218,12 @@ class TelemetryStore:
             args.extend([item["circuit_id"], start, end])
         return "(" + " OR ".join(clauses) + ")" if clauses else "0", args
 
-    def days(self, *, timezone_name="Europe/Istanbul", cultivation_id="", before="", placements=None):
+    def days(self, *, timezone_name="Europe/Istanbul", cultivation_id="", before="", placements=None, area_id=""):
         tz = ZoneInfo(timezone_name)
         conditions, args = ["1"], []
+        if area_id:
+            conditions.append("json_extract(payload, '$.area_id')=?")
+            args.append(area_id)
         if cultivation_id:
             conditions.append("cultivation_id=?")
             args.append(cultivation_id)
@@ -240,7 +243,7 @@ class TelemetryStore:
         return {"days": days, "timezone": timezone_name, "next_before": days[-1]["day"] if len(rows) > 60 else ""}
 
     def daily_summary(self, day: str, *, timezone_name: str = "Europe/Istanbul",
-                      circuit_id: str = "", cultivation_id: str = "", placements=None) -> dict[str, Any]:
+                      circuit_id: str = "", cultivation_id: str = "", placements=None, area_id="") -> dict[str, Any]:
         selected = date.fromisoformat(day)
         tz = ZoneInfo(timezone_name)
         start = datetime.combine(selected, time.min, tz).timestamp()
@@ -249,6 +252,9 @@ class TelemetryStore:
         effective_end = max(start, min(now, end))
         conditions = ["observed_epoch >= ?", "observed_epoch < ?"]
         args: list[Any] = [start - 86400, end]
+        if area_id:
+            conditions.append("json_extract(payload, '$.area_id')=?")
+            args.append(area_id)
         for key, value in (("circuit_id", circuit_id), ("cultivation_id", cultivation_id)):
             if value:
                 conditions.append(key + " = ?")
@@ -266,7 +272,7 @@ class TelemetryStore:
                 "SELECT payload FROM telemetry_daily WHERE day=? AND timezone=? AND circuit_id=? AND cultivation_id=?",
                 (day, timezone_name, circuit_id, cultivation_id),
             ).fetchone()
-        if not rows and cached and placements is None:
+        if not rows and cached and placements is None and not area_id:
             return json.loads(cached["payload"])
         groups: dict[tuple, list] = {}
         for row in rows:
@@ -313,7 +319,7 @@ class TelemetryStore:
         result = {"day": day, "timezone": timezone_name, "circuit_id": circuit_id,
                   "cultivation_id": cultivation_id, "generated_at": utc_now(),
                   "elapsed_seconds": round(effective_end - start), "metrics": metrics}
-        if placements is not None:
+        if placements is not None or area_id:
             return result
         with self.connection() as db:
             db.execute("INSERT OR REPLACE INTO telemetry_daily VALUES(?,?,?,?,?)",

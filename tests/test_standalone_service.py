@@ -61,7 +61,9 @@ def test_service_tracks_a_complete_grow_without_home_assistant(tmp_path):
             "values": {"amount": 5, "unit": "L"},
         }
     )
-    assert note["data"] == {"amount": 5.0, "unit": "L"}
+    assert note["data"]["amount"] == 5.0 and note["data"]["unit"] == "L"
+    assert note["data"]["cultivation_id"] == "standalone_grow"
+    assert note["data"]["time_precision"] == "day"
 
     restarted = GrowAsistService(GrowAsistStore(store.database_path))
     assert any(

@@ -12,6 +12,7 @@ async function gaUseArea(areaId) {
   await api("/api/v1/tracking/areas/select", {method:"POST", body:JSON.stringify({area_id:areaId})});
   gaTrackingUI.cultivationId = gaAreaCycle(areaId)?.id || "";
   gaTrackingUI.plantId = "";
+  gaDailyUI.allAreas = false;
   await loadState();
 }
 function gaRenderAreaSelector() {

@@ -16,6 +16,7 @@ from .media import MediaStore
 from .monitoring import MonitoringWorker
 from .telemetry import ConnectionStore, TelemetryStore
 from .tracking import TrackingService, _tracking, plant_in_cultivation
+from .journal_workflows import JournalWorkflows, task_projection, METRICS
 
 
 class GrowFeatures:
@@ -24,6 +25,7 @@ class GrowFeatures:
         self.connections = ConnectionStore(self.telemetry)
         self.media = MediaStore(self.telemetry)
         self.tracking = TrackingService(self.store)
+        self.journal = JournalWorkflows(self.store, self.tracking)
         self.monitoring = MonitoringWorker(self)
 
     def feature_bootstrap(self, state: dict) -> dict:
@@ -41,6 +43,8 @@ class GrowFeatures:
                 device["verified_capabilities"] = sorted({row.get("kind", "sensor") for row in valid})
         return {
             "tracking": self.tracking.overview(_state=state), "connections": self.connections.list(),
+            "care_tasks": task_projection(state),
+            "manual_metrics": {k: {"label": v[0], "unit": v[1], "min": v[2], "max": v[3]} for k, v in METRICS.items()},
             "device_registry": registry, "telemetry": readings,
             "monitoring": dict(self.monitoring.status),
             "media": self.media.list(), "channel_bindings": deepcopy(state.get("channel_bindings", {})),
@@ -70,6 +74,10 @@ class GrowFeatures:
                 self._validate_attachments(payload)
             return getattr(self.tracking, operation)(payload)
 
+    def journal_operation(self, payload: dict) -> dict:
+        with self._mutation_lock:
+            return self.journal.apply(payload.get("operation", "entry"), payload)
+
     def _validate_attachments(self, payload: dict) -> None:
         values = payload.get("values", payload)
         for attachment in values.get("attachments", []):
@@ -96,43 +104,15 @@ class GrowFeatures:
     def upload_photo(self, payload: dict) -> dict:
         with self._mutation_lock:
             state = self.store.load_state()
-            active = active_cultivation(state)
-            cultivation_id = str(payload.get("cultivation_id", (active or {}).get("id")) or "")
-            if cultivation_id and cultivation_id not in state.get("cultivations", {}).get("records", {}):
-                raise ValueError("Fotoğraf için bir yetiştirme seçin")
-            plant_id = str(payload.get("plant_id") or "")
-            circuit_id = str(payload.get("environment_id") or payload.get("circuit_id") or "")
+            from .journal_workflows import scope_for
+            chosen = dict(payload)
+            if "cultivation_id" not in chosen and not chosen.get("plant_id"):
+                chosen["cultivation_id"] = (active_cultivation(state) or {}).get("id", "")
+            scope, when = scope_for(state, chosen)
+            cultivation_id, plant_id, circuit_id = (scope[k] for k in ("cultivation_id", "plant_id", "circuit_id"))
+            occurred_at = when["occurred_at"]
+            occurred = datetime.fromisoformat(occurred_at)
             tracking = _tracking(state)
-            plant = tracking.get("plants", {}).get(plant_id)
-            if plant_id and (not plant or (cultivation_id and not plant_in_cultivation(tracking, plant, cultivation_id))):
-                raise ValueError("Bitki seçilen yetiştirmeye ait değil")
-            if circuit_id and circuit_id not in tracking.get("circuits", {}):
-                raise ValueError("Devre bulunamadı")
-            if not plant and not circuit_id:
-                circuit_id = (state.get("cultivations", {}).get("records", {}).get(cultivation_id, {}).get("environment_id", "")
-                    if cultivation_id else tracking.get("selected_environment_id", ""))
-            occurred_at = str(payload.get("occurred_at") or utc_now())
-            try:
-                occurred = datetime.fromisoformat(occurred_at.replace("Z", "+00:00"))
-                if occurred.tzinfo is None or occurred > datetime.now(timezone.utc):
-                    raise ValueError()
-            except ValueError:
-                raise ValueError("Fotoğraf zamanı geçerli ve geçmişte olmalı") from None
-            occurred_at = occurred.astimezone(timezone.utc).isoformat()
-            if plant:
-                placements = [entry for entry in tracking.get("placements", [])
-                              if entry.get("plant_id") == plant_id
-                              and datetime.fromisoformat(entry["started_at"].replace("Z", "+00:00")) <= occurred
-                              and (not entry.get("ended_at") or occurred < datetime.fromisoformat(entry["ended_at"].replace("Z", "+00:00")))]
-                placement = placements[-1] if placements else None
-                actual_circuit = (placement or {}).get("circuit_id") or ""
-                if circuit_id and circuit_id != actual_circuit:
-                    raise ValueError("Fotoğraf devresi, bitkinin o tarihteki konumuyla eşleşmiyor")
-                circuit_id = actual_circuit
-            zone = tracking.get("circuits", {}).get(circuit_id, {}).get("timezone") or "Europe/Istanbul"
-            start_date = state.get("cultivations", {}).get("records", {}).get(cultivation_id, {}).get("start_date", "")
-            if occurred.astimezone(ZoneInfo(zone)).date().isoformat() < start_date:
-                raise ValueError("Fotoğraf yetiştirme başlangıcından önce olamaz")
             item = self.media.save({**payload, "cultivation_id": cultivation_id, "plant_id": plant_id,
                                     "circuit_id": circuit_id, "occurred_at": occurred_at})
             try:
@@ -141,7 +121,7 @@ class GrowFeatures:
                     event_type="media_attachment", cultivation_id=cultivation_id,
                     local_date=occurred.astimezone(ZoneInfo(zone)).date().isoformat(),
                     note=str(payload.get("note") or "Fotoğraf eklendi"),
-                    data={"media_id": item["id"], "plant_id": plant_id, "circuit_id": circuit_id},
+                    data={"media_id": item["id"], **scope, "timezone": when["timezone"]},
                     source="user", created_by="standalone_ui",
                 )
                 event["occurred_at"] = occurred_at
@@ -291,13 +271,15 @@ class GrowFeatures:
                         if item["channel_id"] == channel_id and item.get("kind") == "switch"), None)
         if channel is None or channel.get("quality") != "valid" or not channel.get("controllable"):
             raise ValueError("Önce anahtarın güncel durumu ve kontrol yeteneği doğrulanmalı")
+        context = self.monitoring._context({"device_id": device_id, "channel_id": channel_id}, state, 30)
         try:
             result = set_switch(device, connection, channel_id, payload["on"])
         except Exception as error:
             raise ValueError(f"Anahtar işlemi doğrulanamadı ({type(error).__name__})") from None
         self._audit_action("Anahtar açıldı" if payload["on"] else "Anahtar kapatıldı",
-                           {"device_id": device_id, "channel_id": channel_id, "on": payload["on"]})
-        self.telemetry.record(self.monitoring._poll_network(device))
+                           {"device_id": device_id, "channel_id": channel_id, "on": payload["on"]}, context=context)
+        self.telemetry.record([self.monitoring._context(row, state, int(state.get("hardware", {}).get("poll_interval") or 30))
+                               for row in self.monitoring._poll_network(device)])
         return result
 
     def camera_snapshot(self, device_id: str, channel_id: str = "") -> tuple[bytes, str]:
@@ -355,13 +337,19 @@ class GrowFeatures:
         })
         return result
 
-    def _audit_action(self, note: str, data: dict) -> None:
+    def _audit_action(self, note: str, data: dict, *, context=None) -> None:
         with self._mutation_lock:
             state = self.store.load_state()
-            active = active_cultivation(state)
-            event = make_event(event_type="maintenance", cultivation_id=(active or {}).get("id"),
-                               local_date=datetime.now(ZoneInfo("Europe/Istanbul")).date().isoformat(),
-                               note=note, data=data, source="hardware", created_by="standalone_ui")
+            if context is None:
+                device_id = data.get("device_id", "")
+                if "address" in data:
+                    device_id = f"i2c_{int(state.get('hardware', {}).get('i2c_bus', 1))}_{int(data['address']):02x}"
+                context = self.monitoring._context({"device_id": device_id, "channel_id": data.get("channel_id", "")}, state, 30)
+            scope = {k: context.get(k, "") for k in ("area_id", "environment_id", "circuit_id", "cultivation_id")}
+            zone = state.get("tracking", {}).get("circuits", {}).get(scope["circuit_id"], {}).get("timezone", "Europe/Istanbul")
+            event = make_event(event_type="maintenance", cultivation_id=scope["cultivation_id"] or None,
+                               local_date=datetime.now(ZoneInfo(zone)).date().isoformat(),
+                               note=note, data={**data, **scope}, source="hardware", created_by="standalone_ui")
             append_event(state, event)
             self.store.save_state(state)
 

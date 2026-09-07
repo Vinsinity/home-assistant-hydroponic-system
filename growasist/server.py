@@ -48,6 +48,7 @@ def build_handler(
         "/assets/workspaces.js": (web_root / "workspaces.js", "text/javascript; charset=utf-8"),
         "/assets/workspaces.css": (web_root / "workspaces.css", "text/css; charset=utf-8"),
         "/assets/tracking.js": (web_root / "tracking.js", "text/javascript; charset=utf-8"),
+        "/assets/daily.js": (web_root / "daily.js", "text/javascript; charset=utf-8"),
         "/assets/areas.js": (web_root / "areas.js", "text/javascript; charset=utf-8"),
         "/assets/tracking.css": (web_root / "tracking.css", "text/css; charset=utf-8"),
     }
@@ -155,6 +156,7 @@ def build_handler(
                     return
                 if path == "/api/v1/telemetry/days":
                     self._send_json(HTTPStatus.OK, application.telemetry.days(
+                        area_id=query.get("area_id", ""),
                         timezone_name=query.get("timezone", "Europe/Istanbul"), cultivation_id=query.get("cultivation_id", ""),
                         before=query.get("before", ""), placements=application.telemetry_placements(query.get("plant_id", "")),
                     ))
@@ -166,6 +168,7 @@ def build_handler(
                     selected_day = query.get("day") or datetime.now(ZoneInfo(zone)).date().isoformat()
                     self._send_json(HTTPStatus.OK, application.telemetry.daily_summary(
                         selected_day, timezone_name=zone, placements=application.telemetry_placements(query.get("plant_id", "")), circuit_id=query.get("circuit_id", ""),
+                        area_id=query.get("area_id", ""),
                         cultivation_id=query.get("cultivation_id", ""),
                     ))
                     return
@@ -214,6 +217,7 @@ def build_handler(
                     "/api/v1/cultivations/finish": application.finish_cultivation,
                     "/api/v1/cultivations/stage": application.select_stage,
                     "/api/v1/journal/events": application.append_journal_event,
+                    "/api/v1/journal/workflows": application.journal_operation,
                     "/api/v1/system-profile": application.update_system_profile,
                     "/api/v1/grow-profiles": application.update_grow_profile,
                     "/api/v1/grow-profiles/remove": application.remove_grow_profile,
