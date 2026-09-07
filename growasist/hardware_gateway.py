@@ -379,6 +379,8 @@ class I2CHardwareGateway:
                 queries["calibration_status"] = model.calibration_query
             if model.model in {"PH", "EC", "DO"}:
                 queries["temperature_setting"] = "T,?"
+            if model.model == "PH":
+                queries["extended_scale"] = "pHext,?"
             if model.model == "EC":
                 queries.update({"probe_k": "K,?", "tds_factor": "TDS,?"})
             if model.model == "DO":
@@ -410,22 +412,26 @@ class I2CHardwareGateway:
                 if channel.channel_id not in parsed:
                     continue
                 value = parsed[channel.channel_id]
-                error = ""
-                if model.model == "RTD":
-                    if value == -1023:
-                        error = "RTD probu bağlı değil (-1023)"
-                    elif scale == "F":
+                from .probe_diagnostics import interpret
+                row_metadata = deepcopy(metadata)
+                quality, error = interpret(model.model, value, row_metadata)
+                if model.model == "RTD" and quality != "invalid":
+                    if scale == "F":
                         value = (value - 32) * 5 / 9
                     elif scale == "K":
                         value -= 273.15
+                minimum, maximum = channel.minimum, channel.maximum
+                if model.model == "PH" and row_metadata.get("measurement_range", {}).get("verified"):
+                    minimum = row_metadata["measurement_range"]["minimum"]
+                    maximum = row_metadata["measurement_range"]["maximum"]
                 if not math.isfinite(value):
                     error = "Ölçüm sonlu bir sayı değil"
-                elif channel.minimum is not None and value < channel.minimum:
+                elif minimum is not None and value < minimum:
                     error = error or "Ölçüm sensör aralığının altında"
-                elif channel.maximum is not None and value > channel.maximum:
+                elif maximum is not None and value > maximum:
                     error = "Ölçüm sensör aralığının üstünde"
                 row = self._row(assignment, channel, None if error else round(value, 6),
-                                "invalid" if error else "valid", error, metadata)
+                                "invalid" if error and quality != "suspect" else quality, error, row_metadata)
                 if model.model == "PRS":
                     row["unit"] = {"kpa": "kPa", "inh2o": "inH₂O", "cmh2o": "cmH₂O"}.get(metadata["native_unit"], metadata["native_unit"])
                 if model.model == "FLO":

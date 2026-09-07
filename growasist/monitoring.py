@@ -59,7 +59,10 @@ class MonitoringWorker:
             for plant in state.get("tracking", {}).get("plants", {}).values()
             if plant.get("circuit_id") == item["circuit_id"] and plant.get("status") != "archived"
         } if item["circuit_id"] else set()
-        item["cultivation_id"] = active if active and active in circuit_grows else ""
+        active_record = state.get("cultivations", {}).get("records", {}).get(active, {})
+        environment_matches = bool(item["circuit_id"] and active_record.get("environment_id") == item["circuit_id"])
+        item["environment_id"] = item["circuit_id"]
+        item["cultivation_id"] = active if active and (environment_matches or active in circuit_grows) else ""
         item.setdefault("stale_after_seconds", interval * 3)
         return item
 

@@ -15,7 +15,7 @@ from .hardware_gateway import I2CHardwareGateway
 from .media import MediaStore
 from .monitoring import MonitoringWorker
 from .telemetry import ConnectionStore, TelemetryStore
-from .tracking import TrackingService
+from .tracking import TrackingService, _tracking, plant_in_cultivation
 
 
 class GrowFeatures:
@@ -62,7 +62,7 @@ class GrowFeatures:
         self.monitoring.stop()
 
     def tracking_operation(self, operation: str, payload: dict) -> dict:
-        allowed = {"upsert_circuit", "upsert_plant", "move_plant", "archive_plant", "record_observation"}
+        allowed = {"upsert_circuit", "upsert_plant", "move_plant", "archive_plant", "record_observation", "select_environment"}
         if operation not in allowed:
             raise ValueError("Takip işlemi bulunamadı")
         with self._mutation_lock:
@@ -97,17 +97,20 @@ class GrowFeatures:
         with self._mutation_lock:
             state = self.store.load_state()
             active = active_cultivation(state)
-            cultivation_id = str(payload.get("cultivation_id") or (active or {}).get("id") or "")
-            if cultivation_id not in state.get("cultivations", {}).get("records", {}):
+            cultivation_id = str(payload.get("cultivation_id", (active or {}).get("id")) or "")
+            if cultivation_id and cultivation_id not in state.get("cultivations", {}).get("records", {}):
                 raise ValueError("Fotoğraf için bir yetiştirme seçin")
             plant_id = str(payload.get("plant_id") or "")
-            circuit_id = str(payload.get("circuit_id") or "")
-            tracking = state.get("tracking", {})
+            circuit_id = str(payload.get("environment_id") or payload.get("circuit_id") or "")
+            tracking = _tracking(state)
             plant = tracking.get("plants", {}).get(plant_id)
-            if plant_id and (not plant or plant.get("cultivation_id") != cultivation_id):
+            if plant_id and (not plant or (cultivation_id and not plant_in_cultivation(tracking, plant, cultivation_id))):
                 raise ValueError("Bitki seçilen yetiştirmeye ait değil")
             if circuit_id and circuit_id not in tracking.get("circuits", {}):
                 raise ValueError("Devre bulunamadı")
+            if not plant and not circuit_id:
+                circuit_id = (state.get("cultivations", {}).get("records", {}).get(cultivation_id, {}).get("environment_id", "")
+                    if cultivation_id else tracking.get("selected_environment_id", ""))
             occurred_at = str(payload.get("occurred_at") or utc_now())
             try:
                 occurred = datetime.fromisoformat(occurred_at.replace("Z", "+00:00"))
@@ -127,7 +130,7 @@ class GrowFeatures:
                     raise ValueError("Fotoğraf devresi, bitkinin o tarihteki konumuyla eşleşmiyor")
                 circuit_id = actual_circuit
             zone = tracking.get("circuits", {}).get(circuit_id, {}).get("timezone") or "Europe/Istanbul"
-            start_date = state["cultivations"]["records"][cultivation_id].get("start_date", "")
+            start_date = state.get("cultivations", {}).get("records", {}).get(cultivation_id, {}).get("start_date", "")
             if occurred.astimezone(ZoneInfo(zone)).date().isoformat() < start_date:
                 raise ValueError("Fotoğraf yetiştirme başlangıcından önce olamaz")
             item = self.media.save({**payload, "cultivation_id": cultivation_id, "plant_id": plant_id,
@@ -149,10 +152,18 @@ class GrowFeatures:
                 raise
             return item
 
+    def telemetry_placements(self, plant_id: str):
+        if not plant_id:
+            return None
+        tracking = self.tracking.overview()
+        if plant_id not in tracking["plants"]:
+            raise ValueError("Bitki bulunamadı")
+        return [p for p in tracking["placements"] if p["plant_id"] == plant_id]
+
     def save_channel_binding(self, payload: dict) -> dict:
         device_id = str(payload.get("device_id") or "")
         channel_id = str(payload.get("channel_id") or "")
-        circuit_id = str(payload.get("circuit_id") or "")
+        circuit_id = str(payload.get("environment_id") or payload.get("circuit_id") or "")
         with self._mutation_lock:
             state = self.store.load_state()
             if device_id not in self._device_ids(state):
@@ -161,7 +172,7 @@ class GrowFeatures:
                 raise ValueError("Devre bulunamadı")
             key = device_id + ("/" + channel_id if channel_id else "")
             bindings = state.setdefault("channel_bindings", {})
-            bindings[key] = {"device_id": device_id, "channel_id": channel_id, "circuit_id": circuit_id, "updated_at": utc_now()}
+            bindings[key] = {"device_id": device_id, "channel_id": channel_id, "circuit_id": circuit_id, "environment_id": circuit_id, "updated_at": utc_now()}
             self.store.save_state(state)
             return deepcopy(bindings[key])
 

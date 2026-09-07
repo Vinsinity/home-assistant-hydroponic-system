@@ -144,11 +144,11 @@ def test_circuit_archiving_requires_no_remaining_plants(tracking):
         tracking.upsert_circuit({"circuit_id": "rdwc_a", "status": "archived"})
     tracking.archive_plant({"plant_id": "plant_1", "occurred_at": stamp(4)})
     assert tracking.upsert_circuit({"circuit_id": "rdwc_a", "status": "archived"})["status"] == "archived"
-    with pytest.raises(ValueError, match="Arşivlenmiş devre"):
+    with pytest.raises(ValueError, match="Arşivlenmiş ortam"):
         register(tracking, plant_id="plant_2", label="T-02")
 
 
-@pytest.mark.parametrize("volume", [0, -1, float("nan"), float("inf"), True, "wrong"])
+@pytest.mark.parametrize("volume", [-1, float("nan"), float("inf"), True, "wrong"])
 def test_circuit_volume_is_validated(tracking, volume):
     with pytest.raises(ValueError, match="hacmi"):
         tracking.upsert_circuit({"circuit_id": "rdwc_a", "working_volume_l": volume})
@@ -242,12 +242,12 @@ def test_automatic_plant_registration_and_finish_use_one_commit(tmp_path):
     assert store.health()["revision_count"] == before + 1
     plants = tracking.overview()["plants"]
     assert sorted(item["label"] for item in plants.values()) == ["T-01", "T-02"]
-    assert sorted(item["slot"] for item in plants.values()) == ["Kova 1", "Kova 2"]
+    assert sorted(item["slot"] for item in plants.values()) == ["", ""]
     before_finish = store.health()["revision_count"]
     service.finish_cultivation({})
     finished = tracking.overview()
     assert store.health()["revision_count"] == before_finish + 1
-    assert all(item["status"] == "archived" for item in finished["plants"].values())
+    assert all(item["status"] == "active" and not item["cultivation_id"] for item in finished["plants"].values())
     assert all(item["ended_at"] for item in finished["placements"])
     service.start_cultivation({**payload, "cultivation_id": "second", "name": "İkinci parti"})
     assert len(tracking.overview()["plants"]) == 4
@@ -266,14 +266,14 @@ def test_invalid_auto_registration_never_starts_partial_party(tmp_path, invalid)
     assert store.load_state() == before
 
 
-def test_occupied_circuit_rejects_entire_registration_batch(tracking):
+def test_auto_batch_does_not_invent_occupied_bucket_positions(tracking):
     from growasist.service import GrowAsistService
     register(tracking)
     state = tracking.store.load_state()
     finish_cultivation(state, local_date=stamp(2)[:10])
     tracking.store.save_state(state)
-    before = tracking.store.load_state()
-    with pytest.raises(ValueError, match="başka bir bitkiye"):
-        GrowAsistService(tracking.store).start_cultivation({"cultivation_id": "overlap", "plant_id": "tomato",
-            "grow_profile_id": "extended_fruiting", "plant_count": 2, "register_plants": True, "circuit_id": "rdwc_a"})
-    assert tracking.store.load_state() == before
+    GrowAsistService(tracking.store).start_cultivation({"cultivation_id": "next", "plant_id": "tomato",
+        "grow_profile_id": "extended_fruiting", "plant_count": 2, "register_plants": True})
+    view = tracking.overview()
+    assert view["plants"]["plant_1"]["slot"] == "Kova 1"
+    assert all(p["slot"] == "" for p in view["plants"].values() if p["id"] != "plant_1")

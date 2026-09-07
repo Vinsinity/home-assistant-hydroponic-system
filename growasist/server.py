@@ -152,13 +152,19 @@ def build_handler(
                         hours=float(query.get("hours", 24)), limit=int(query.get("limit", 1600)),
                     )})
                     return
+                if path == "/api/v1/telemetry/days":
+                    self._send_json(HTTPStatus.OK, application.telemetry.days(
+                        timezone_name=query.get("timezone", "Europe/Istanbul"), cultivation_id=query.get("cultivation_id", ""),
+                        before=query.get("before", ""), placements=application.telemetry_placements(query.get("plant_id", "")),
+                    ))
+                    return
                 if path == "/api/v1/telemetry/summary":
                     from datetime import datetime
                     from zoneinfo import ZoneInfo
                     zone = query.get("timezone", "Europe/Istanbul")
                     selected_day = query.get("day") or datetime.now(ZoneInfo(zone)).date().isoformat()
                     self._send_json(HTTPStatus.OK, application.telemetry.daily_summary(
-                        selected_day, timezone_name=zone, circuit_id=query.get("circuit_id", ""),
+                        selected_day, timezone_name=zone, placements=application.telemetry_placements(query.get("plant_id", "")), circuit_id=query.get("circuit_id", ""),
                         cultivation_id=query.get("cultivation_id", ""),
                     ))
                     return
@@ -224,6 +230,8 @@ def build_handler(
                     "/api/v1/dosing/test": application.test_pump,
                     "/api/v1/dosing/calibration/start": application.start_pump_calibration,
                     "/api/v1/dosing/calibration/complete": application.complete_pump_calibration,
+                    "/api/v1/tracking/environments/save": lambda p: application.tracking_operation("upsert_circuit", p),
+                    "/api/v1/tracking/environments/select": lambda p: application.tracking_operation("select_environment", p),
                     "/api/v1/tracking/circuits/save": lambda p: application.tracking_operation("upsert_circuit", p),
                     "/api/v1/tracking/plants/save": lambda p: application.tracking_operation("upsert_plant", p),
                     "/api/v1/tracking/plants/move": lambda p: application.tracking_operation("move_plant", p),

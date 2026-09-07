@@ -93,6 +93,13 @@ def _same_network_device(left: dict[str, Any], right: dict[str, Any]) -> bool:
 
 def _normalize_network_record(item: dict[str, Any]) -> None:
     """Backfill discovery v3 fields while retaining historical sightings."""
+    if item.get("protocol") == "network_neighbor" and item.get("identity_source") != "user_confirmed":
+        item["oui_manufacturer"] = item.get("manufacturer", "")
+        item["vendor"] = "Unknown"
+        item["model"] = ""
+        item["name"] = "Ağ cihazı · " + str(item.get("host", ""))
+        item["identity_source"] = "network_module"
+        item["category"] = "unknown"
     vendor = str(item.get("vendor") or "Unknown")
     known_iot = vendor in {"Shelly", "Tuya", "TP-Link / Tapo", "Dreo", "Matter"}
     item.setdefault("manufacturer", "")
@@ -159,6 +166,9 @@ class GrowAsistService(GrowFeatures):
     def bootstrap(self) -> dict[str, Any]:
         """Return the authenticated standalone UI bootstrap payload."""
         state = self.store.load_state()
+        for group in ("candidates", "devices"):
+            for device in state.get("device_registry", {}).get(group, {}).values():
+                _normalize_network_record(device)
         active = active_cultivation(state)
         return {
             "service": "growasist-core",
@@ -340,6 +350,17 @@ class GrowAsistService(GrowFeatures):
             if active_cultivation(state) is not None:
                 raise ValueError("Önce aktif yetiştirmeyi tamamlayın")
 
+            from .tracking import _tracking, _circuit
+            tracking = _tracking(state)
+            environment_id = tracking.get("selected_environment_id", "")
+            environment = _circuit(tracking, environment_id, active=True) if environment_id else {}
+            expected_environment = payload.get("expected_environment_id")
+            if expected_environment is not None and expected_environment != environment_id:
+                raise ValueError("Seçili ortam değişti; ekranı yenileyin")
+            if environment:
+                payload = {**payload, "growing_method": environment["growing_method"],
+                    "growing_medium": environment["growing_medium"], "circuit_id": environment_id,
+                    "system_volume_l": environment.get("working_volume_l", 0)}
             start_date = self._local_date(
                 payload.get("start_date"), field="Başlangıç tarihi"
             )
@@ -360,6 +381,17 @@ class GrowAsistService(GrowFeatures):
                 or system.get("system", {}).get("growing_medium")
                 or ""
             )[:96]
+            if environment:
+                system["system"].update(growing_method=growing_method, growing_medium=growing_medium,
+                    system_volume_l=environment.get("working_volume_l", 0), reservoir_volume_l=environment.get("reservoir_volume_l", 0))
+            tracked_ids = payload.get("tracked_plant_ids", [])
+            if not isinstance(tracked_ids, list):
+                raise ValueError("Seçilen bitkiler liste olmalı")
+            tracked_count = len(tracked_ids)
+            identity_count = payload.get("plant_count", 1)
+            if tracked_count:
+                extra = _required_number(payload.get("plant_count", 1), field="Yeni bitki sayısı", low=1, high=10000, integer=True) if payload.get("register_plants") is True else 0
+                identity_count = tracked_count + extra
             catalog = state.get("nutrient_catalog", {})
             selected_program_id = _text(
                 payload.get("nutrient_set_id") or payload.get("nutrient_program_id"),
@@ -462,7 +494,7 @@ class GrowAsistService(GrowFeatures):
                 "grow_profile_name": selected_grow_profile["name"],
                 "plant_species": selected_plant["name"],
                 "botanical_name": selected_plant.get("botanical_name", ""),
-                "plant_count": payload.get("plant_count", 1),
+                "plant_count": identity_count,
                 "growing_method": growing_method,
                 "growing_medium": growing_medium,
                 "reservoir_volume_l": payload.get(
@@ -529,6 +561,8 @@ class GrowAsistService(GrowFeatures):
                 initial_stage=str(payload.get("initial_stage") or "") or None,
                 cultivation_id=payload.get("cultivation_id"),
             )
+            cultivation["environment_id"] = environment_id
+            cultivation["environment_snapshot"] = deepcopy(environment)
             start_cultivation(state, cultivation, created_by="standalone_ui")
             from .tracking import TrackingService
             TrackingService(self.store).register_cultivation_plants(state, cultivation, payload)
@@ -542,24 +576,29 @@ class GrowAsistService(GrowFeatures):
             cultivation_id = str(payload.get("cultivation_id") or "")
             cultivation = (state.get("cultivations", {}).get("records", {}).get(cultivation_id)
                            if cultivation_id else active_cultivation(state))
-            if cultivation is None:
-                raise ValueError("Günlük kaydı için bir yetiştirme seçin")
+            if "cultivation_id" in payload and not cultivation_id:
+                cultivation = None
+            if cultivation_id and cultivation is None:
+                raise ValueError("Yetiştirme bulunamadı")
             event_type = str(payload.get("type") or "user_note")
             note = str(payload.get("note") or "").strip()
             if event_type != "photo" and not note:
                 raise ValueError("Günlük notu boş olamaz")
+            environment_id = cultivation.get("environment_id", "") if cultivation else state.get("tracking", {}).get("selected_environment_id", "")
             event = make_event(
                 event_type=event_type,
-                cultivation_id=cultivation["id"],
+                cultivation_id=cultivation["id"] if cultivation else None,
                 local_date=self._local_date(payload.get("local_date")),
                 note=note,
-                data=normalize_user_event_values(event_type, payload.get("values")),
+                data={**normalize_user_event_values(event_type, payload.get("values")),
+                      **({"environment_id": environment_id} if environment_id else {})},
                 source="user",
                 created_by="standalone_ui",
                 event_id=payload.get("event_id"),
             )
             append_event(state, event)
-            cultivation["updated_at"] = event["created_at"]
+            if cultivation:
+                cultivation["updated_at"] = event["created_at"]
             saved = self.store.save_state(state)
             return deepcopy(next(item for item in saved["events"] if item["id"] == event["id"]))
 
@@ -594,7 +633,7 @@ class GrowAsistService(GrowFeatures):
             if cultivation is None:
                 raise ValueError("There is no active cultivation")
             from .tracking import TrackingService
-            TrackingService(self.store).archive_cultivation_plants(
+            TrackingService(self.store).finish_cultivation_plants(
                 state, cultivation["id"], occurred_at=payload.get("occurred_at")
             )
             result = finish_cultivation(
@@ -1238,7 +1277,11 @@ class GrowAsistService(GrowFeatures):
     def discover_network(self, payload: dict[str, Any]) -> dict[str, Any]:
         """Discover read-only LAN candidates and persist the scan inventory."""
         timeout = _bounded_number(payload.get("timeout"), 3, 1, 8)
-        result = NetworkDiscovery(timeout=float(timeout)).scan()
+        mode = payload.get("mode", "iot")
+        if mode not in {"iot", "inventory"}:
+            raise ValueError("Tarama kapsamı iot veya inventory olmalı")
+        discovery = NetworkDiscovery(timeout=float(timeout))
+        result = discovery.scan() if mode == "iot" else discovery.scan(mode=mode)
         with self._mutation_lock:
             state = self.store.load_state()
             registry = state.setdefault("device_registry", {})
@@ -1256,7 +1299,6 @@ class GrowAsistService(GrowFeatures):
                             candidate[key] = deepcopy(override[key])
                     candidate["identity_source"] = "user_confirmed"
                     candidate["identity_confidence"] = 100
-                    candidate["supported"] = True
                     candidate["evidence"] = list(dict.fromkeys([
                         *(candidate.get("evidence") or []), "Kullanıcı tarafından doğrulandı"
                     ]))[:24]
@@ -1275,7 +1317,7 @@ class GrowAsistService(GrowFeatures):
                         "generation", "capabilities", "supported", "requires_auth",
                         "source", "last_seen", "hostname", "manufacturer", "protocol",
                         "discovery_methods", "identity_confidence", "identity_source",
-                        "evidence", "category", "adapter_available", "mac_local",
+                        "evidence", "category", "adapter_available", "mac_local", "oui_manufacturer",
                     ):
                         if key in candidate:
                             if enrolled.get("connection_id") and key in {"capabilities", "adapter_available"}:
@@ -1304,6 +1346,7 @@ class GrowAsistService(GrowFeatures):
                 _normalize_network_record(candidate)
                 if candidate_id not in seen_ids:
                     candidate["online"] = False
+                    candidate["discovery_status"] = "not_seen_this_scan"
             for device_id, device in devices.items():
                 _normalize_network_record(device)
                 if device_id not in seen_ids:
@@ -1356,7 +1399,7 @@ class GrowAsistService(GrowFeatures):
                     "model": requested_model,
                     "identity_source": "user_confirmed",
                     "identity_confidence": 100,
-                    "supported": True,
+                    "supported": bool(candidate.get("supported")) if requested_vendor == candidate.get("vendor") and requested_model == candidate.get("model") else False,
                     "category": "grow_iot" if requested_vendor != "Diğer" else "other",
                 })
                 evidence = list(dict.fromkeys([

@@ -84,3 +84,10 @@
 }
 @media (max-width: 390px) { .ga-gallery { grid-template-columns: 1fr; } }
 @media (prefers-reduced-motion: reduce) { .ga-plant-row, .ga-photo-image img { transition: none; } }
+
+.ga-day-index { display: flex; flex-wrap: wrap; gap: 12px; margin: 20px 0; }
+.ga-environment-selection { padding: 20px 0; border-bottom: 1px solid var(--line, #344846); }
+.ga-cycle-plants { margin: 24px 0; padding: 16px; border: 1px solid var(--line, #344846); }
+.ga-toolbar button[aria-pressed="true"] { border-color: var(--accent, #35b3cb); color: var(--accent, #35b3cb); }
+
+.nav-item[data-view="environments"] span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

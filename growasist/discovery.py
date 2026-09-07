@@ -197,6 +197,7 @@ def _candidate(
         "protocol": _safe_text(protocol),
         "discovery_methods": _unique_text(methods or [protocol]),
         "identity_confidence": max(0, min(100, int(confidence))),
+        "identity_source": "device_response" if protocol in {"shelly_rpc", "tplink_discovery", "upnp_description"} and model and confidence >= 85 else "protocol_hint",
         "evidence": _unique_text(evidence or []),
         "category": _device_category(vendor, name, model),
         "generation": "",
@@ -960,10 +961,10 @@ class NetworkDiscovery:
                 vendor, protocol, supported, name = "TP-Link / Tapo", "tplink_local", True, "TP-Link / Tapo adayı"
                 confidence = 72
             else:
-                vendor = _manufacturer_vendor(manufacturer)
+                vendor = "Unknown"
                 protocol = "network_neighbor"
                 supported = False
-                name = manufacturer or "Ağ cihazı"
+                name = "Ağ cihazı · " + host
                 confidence = 48 if manufacturer else 20
             port_evidence = f"Açık yerel portlar: {', '.join(str(port) for port in ports)}" if ports else "Yerel ağ komşu tablosunda görüldü"
             candidates.append(_candidate(
@@ -987,8 +988,10 @@ class NetworkDiscovery:
             ))
         return candidates
 
-    def scan(self) -> dict[str, Any]:
+    def scan(self, *, mode: str = "iot") -> dict[str, Any]:
         """Run all read-only discovery methods and return de-duplicated candidates."""
+        if mode not in {"iot", "inventory"}:
+            raise ValueError("Tarama kapsamı iot veya inventory olmalı")
         started_at = utc_now()
         started_clock = time.monotonic()
         candidates: dict[str, dict[str, Any]] = {}
@@ -999,8 +1002,7 @@ class NetworkDiscovery:
             self._discover_onvif,
             self._discover_tplink,
             self._discover_tuya,
-            self._scan_subnet,
-        )
+        ) + ((self._scan_subnet,) if mode == "inventory" else ())
         with ThreadPoolExecutor(max_workers=len(methods)) as executor:
             future_map = {executor.submit(method): method.__name__ for method in methods}
             for future in as_completed(future_map):
@@ -1016,6 +1018,14 @@ class NetworkDiscovery:
                 ipaddress.ip_address(str(item.get("host"))),
             ),
         )
+        # Enrich only protocol responders. OUI identifies the network module's
+        # registrant; it never supplies a retail brand, model or capability.
+        neighbors = self._arp_table()
+        for item in items:
+            if not item.get("mac"):
+                item["mac"] = neighbors.get(item["host"], "")
+            item["oui_manufacturer"] = self.oui.lookup(item.get("mac"))
+            item["scan_mode"] = mode
         protocol_counts: dict[str, int] = {}
         for item in items:
             for method in item.get("discovery_methods") or [item.get("protocol")]:
@@ -1024,6 +1034,8 @@ class NetworkDiscovery:
             "started_at": started_at,
             "finished_at": utc_now(),
             "network": str(self.network),
+            "mode": mode,
+            "port_sweep": mode == "inventory",
             "local_ip": self.local_ip,
             "candidate_count": len(items),
             "observed_host_count": len(items),

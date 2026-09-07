@@ -27,7 +27,7 @@ _ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 def empty_tracking() -> dict[str, Any]:
     """Return a fresh projection; existing cultivations need no destructive migration."""
-    return {"schema_version": TRACKING_SCHEMA_VERSION, "circuits": {}, "plants": {}, "placements": []}
+    return {"schema_version": TRACKING_SCHEMA_VERSION, "circuits": {}, "plants": {}, "placements": [], "memberships": [], "selected_environment_id": "", "domain_version": 2}
 
 
 def _identifier(value: Any, field: str, *, optional: bool = False) -> str:
@@ -63,9 +63,30 @@ def _tracking(state: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("Desteklenmeyen bitki takip şeması")
     for key, default in empty_tracking().items():
         tracking.setdefault(key, deepcopy(default))
-    if not isinstance(tracking["circuits"], dict) or not isinstance(tracking["plants"], dict) or not isinstance(tracking["placements"], list):
+    if not isinstance(tracking["circuits"], dict) or not isinstance(tracking["plants"], dict) or not isinstance(tracking["placements"], list) or not isinstance(tracking["memberships"], list):
         raise ValueError("Bitki takip verisi geçersiz")
+    # Keep legacy circuit identifiers so existing telemetry, photos and journal
+    # references remain valid. They now describe reusable growing environments.
+    for environment in tracking["circuits"].values():
+        environment.setdefault("growing_method", "RDWC")
+        environment.setdefault("growing_medium", "Water only")
+    if not tracking.get("memberships_migrated"):
+        for plant in tracking["plants"].values():
+            if plant.get("cultivation_id"):
+                cultivation = state.get("cultivations", {}).get("records", {}).get(plant["cultivation_id"], {})
+                tracking["memberships"].append({"id": "legacy_" + plant["id"], "plant_id": plant["id"],
+                    "cultivation_id": plant["cultivation_id"], "environment_id": plant.get("circuit_id", ""),
+                    "started_at": plant["registered_at"], "ended_at": plant.get("archived_at") or
+                    (cultivation.get("updated_at") if not cultivation.get("active", True) else None)})
+                if not cultivation.get("active", True) and plant.get("status") != "archived":
+                    plant["cultivation_id"] = ""
+        tracking["memberships_migrated"] = True
     return tracking
+
+
+def plant_in_cultivation(tracking, plant, cultivation_id):
+    return bool(cultivation_id and (plant.get("cultivation_id") == cultivation_id or any(
+        m["plant_id"] == plant["id"] and m["cultivation_id"] == cultivation_id for m in tracking.get("memberships", []))))
 
 
 def _zone(name: str) -> ZoneInfo:
@@ -119,9 +140,9 @@ def _cultivation(state: dict[str, Any], cultivation_id: str) -> dict[str, Any]:
 def _circuit(tracking: dict[str, Any], circuit_id: str, *, active: bool = False) -> dict[str, Any]:
     record = tracking["circuits"].get(circuit_id)
     if not isinstance(record, dict):
-        raise ValueError("RDWC devresi bulunamadı")
+        raise ValueError("Yetiştirme ortamı bulunamadı")
     if active and record.get("status") == "archived":
-        raise ValueError("Arşivlenmiş devreye bitki yerleştirilemez")
+        raise ValueError("Arşivlenmiş ortama bitki yerleştirilemez")
     return record
 
 
@@ -158,30 +179,47 @@ class TrackingService:
         values = _payload(payload)
         state = self.store.load_state()
         tracking = _tracking(state)
-        circuit_id = _identifier(values.get("circuit_id") or values.get("id") or uuid4().hex, "Devre kimliği")
+        circuit_id = _identifier(values.get("environment_id") or values.get("circuit_id") or values.get("id") or uuid4().hex, "Devre kimliği")
         previous = deepcopy(tracking["circuits"].get(circuit_id, {}))
         merged = {**previous, **values}
         zone_name = _text(merged.get("timezone", "UTC"), "Saat dilimi", required=True)
         when = _when(values, zone_name)
         try:
-            volume = float(merged.get("working_volume_l"))
+            volume = float(merged.get("working_volume_l") or 0)
         except (ValueError, TypeError) as error:
             raise ValueError("Çalışma hacmi litre olarak gerekli") from error
-        if isinstance(merged.get("working_volume_l"), bool) or not math.isfinite(volume) or not 0 < volume <= 100000:
-            raise ValueError("Çalışma hacmi 0'dan büyük ve en fazla 100000 L olmalı")
+        if isinstance(merged.get("working_volume_l"), bool) or not math.isfinite(volume) or not 0 <= volume <= 100000:
+            raise ValueError("Çalışma hacmi 0–100000 L arasında olmalı; bilinmiyorsa boş bırakın")
         status = merged.get("status", "active")
         if not isinstance(status, str) or status not in {"active", "archived"}:
             raise ValueError("Geçersiz devre durumu")
+        if status == "archived" and any(c.get("active") and c.get("environment_id") == circuit_id for c in state.get("cultivations", {}).get("records", {}).values()):
+            raise ValueError("Ortamı arşivlemeden önce aktif döngüyü tamamlayın")
         if status == "archived" and any(item["circuit_id"] == circuit_id and not item.get("ended_at") for item in tracking["placements"]):
             raise ValueError("Devreyi arşivlemeden önce bitkileri taşıyın veya arşivleyin")
         record = {"id": circuit_id, "name": _text(merged.get("name"), "Devre adı", required=True),
                   "area": _text(merged.get("area"), "Alan"), "working_volume_l": round(volume, 3),
                   "timezone": zone_name, "status": status,
+                  "growing_method": _text(merged.get("growing_method", "RDWC"), "Yöntem", 64, required=True),
+                  "growing_medium": _text(merged.get("growing_medium", "Water only"), "Medya", 96),
                   "created_at": previous.get("created_at", when["created_at"]), "updated_at": when["created_at"]}
         event = self._event(state, "circuit_updated", None, when, f"Devre: {record['name']}",
                             {"circuit_id": circuit_id, "previous": previous, "current": record}, values.get("event_id"))
         record["last_event_id"] = event["id"]
         tracking["circuits"][circuit_id] = record
+        if status == "archived" and tracking.get("selected_environment_id") == circuit_id:
+            tracking["selected_environment_id"] = ""
+        elif status == "active" and not tracking.get("selected_environment_id"):
+            tracking["selected_environment_id"] = circuit_id
+        self.store.save_state(state)
+        return deepcopy(record)
+
+    def select_environment(self, payload: dict[str, Any]) -> dict[str, Any]:
+        state = self.store.load_state()
+        tracking = _tracking(state)
+        environment_id = _identifier(payload.get("environment_id"), "Ortam kimliği")
+        record = _circuit(tracking, environment_id, active=True)
+        tracking["selected_environment_id"] = environment_id
         self.store.save_state(state)
         return deepcopy(record)
 
@@ -212,8 +250,8 @@ class TrackingService:
         plant_id = _identifier(values.get("plant_id") or values.get("id") or uuid4().hex, "Bitki kimliği")
         previous = deepcopy(tracking["plants"].get(plant_id, {}))
         merged = {**previous, **values}
-        cultivation_id = _identifier(merged.get("cultivation_id"), "Parti kimliği")
-        cultivation = _cultivation(state, cultivation_id)
+        cultivation_id = _identifier(merged.get("cultivation_id"), "Parti kimliği", optional=True)
+        cultivation = _cultivation(state, cultivation_id) if cultivation_id else {}
         if previous and previous["cultivation_id"] != cultivation_id:
             raise ValueError("Bitkinin parti kimliği değiştirilemez")
         if previous.get("status") == "archived":
@@ -226,7 +264,7 @@ class TrackingService:
         if previous and (circuit_id != previous.get("circuit_id", "") or slot != previous.get("slot", "")):
             raise ValueError("Konumu değiştirmek için bitki taşıma işlemini kullanın")
         when = _when(values, circuit.get("timezone", previous.get("timezone", "UTC")))
-        if when["local_date"] < cultivation["start_date"]:
+        if cultivation and when["local_date"] < cultivation["start_date"]:
             raise ValueError("Bitki kaydı parti başlangıcından önce olamaz")
         status = merged.get("status", "active")
         if not isinstance(status, str) or status not in {"active", "archived"}:
@@ -236,8 +274,8 @@ class TrackingService:
         if previous and status == "archived" and when["occurred_at"] < previous.get("location_changed_at", previous["registered_at"]):
             raise ValueError("Arşivleme önceki yerleşim işleminden önce olamaz")
         label = _text(merged.get("label"), "Bitki etiketi", 64, required=True)
-        if any(item["id"] != plant_id and item["cultivation_id"] == cultivation_id and item["label"].casefold() == label.casefold() for item in tracking["plants"].values()):
-            raise ValueError("Bu parti içinde bitki etiketi zaten kullanılıyor")
+        if any(item["id"] != plant_id and item["label"].casefold() == label.casefold() for item in tracking["plants"].values()):
+            raise ValueError("Bu bitki etiketi zaten kullanılıyor")
         catalog_plant_id = _identifier(merged.get("catalog_plant_id"), "Katalog kimliği", optional=True)
         if catalog_plant_id and catalog_plant_id not in state.get("plant_catalog", {}).get("records", {}):
             raise ValueError("Katalog bitkisi bulunamadı")
@@ -255,6 +293,13 @@ class TrackingService:
         event = self._event(state, kind, cultivation_id, when, _text(values.get("note"), "Not", 4000) or label,
                             {"plant_id": plant_id, "circuit_id": circuit_id, "previous": previous, "current": record}, values.get("event_id"))
         tracking["plants"][plant_id] = record
+        if not previous and cultivation_id:
+            tracking["memberships"].append({"id": uuid4().hex, "plant_id": plant_id, "cultivation_id": cultivation_id,
+                "environment_id": circuit_id, "started_at": when["occurred_at"], "ended_at": None})
+        if status == "archived":
+            for membership in tracking["memberships"]:
+                if membership["plant_id"] == plant_id and not membership.get("ended_at"):
+                    membership["ended_at"] = when["occurred_at"]
         if not previous or status == "archived":
             self._place(tracking, record, "" if status == "archived" else circuit_id,
                         "" if status == "archived" else slot, when, event["id"])
@@ -267,6 +312,28 @@ class TrackingService:
 
     def register_cultivation_plants(self, state: dict[str, Any], cultivation: dict[str, Any], payload: dict[str, Any]) -> None:
         """Validate a whole plant batch in memory; the caller commits it once."""
+        selected_ids = payload.get("tracked_plant_ids", [])
+        if not isinstance(selected_ids, list) or len(selected_ids) > 10000 or any(not isinstance(i, str) for i in selected_ids):
+            raise ValueError("Seçilen bitkiler liste olmalı")
+        if len(set(selected_ids)) != len(selected_ids):
+            raise ValueError("Bir bitki iki kez seçilemez")
+        tracking = _tracking(state)
+        environment_id = cultivation.get("environment_id") or payload.get("circuit_id") or ""
+        if environment_id:
+            _circuit(tracking, environment_id, active=True)
+        now = datetime.now(timezone.utc).isoformat()
+        for plant_id in selected_ids:
+            plant = _plant(tracking, _identifier(plant_id, "Bitki kimliği"))
+            if plant.get("status") != "active" or plant.get("cultivation_id"):
+                raise ValueError("Seçilen bitki arşivlenmiş veya başka bir döngüde")
+            plant["cultivation_id"] = cultivation["id"]
+            when = _when({"occurred_at": now}, plant.get("timezone", "Europe/Istanbul"))
+            membership = {"id": uuid4().hex, "plant_id": plant_id, "cultivation_id": cultivation["id"],
+                "environment_id": environment_id, "started_at": now, "ended_at": None}
+            tracking["memberships"].append(membership)
+            event = self._event(state, "plant_cycle_started", cultivation["id"], when, plant["label"],
+                {"plant_id": plant_id, "environment_id": environment_id, "membership_id": membership["id"]})
+            self._place(tracking, plant, environment_id, "", when, event["id"])
         enabled = payload.get("register_plants", False)
         if not isinstance(enabled, bool):
             raise ValueError("Bitki kaydı seçimi doğru/yanlış olmalı")
@@ -280,7 +347,7 @@ class TrackingService:
             valid_count = False
         if not valid_count:
             raise ValueError("Bitki sayısı 1–10000 arasında tam sayı olmalı")
-        circuit_id = _identifier(payload.get("circuit_id"), "Devre kimliği", optional=True)
+        circuit_id = _identifier(environment_id, "Ortam kimliği", optional=True)
         candidate = deepcopy(state)
         tracking = _tracking(candidate)
         zone_name = "UTC"
@@ -295,28 +362,40 @@ class TrackingService:
             registration = {"occurred_at": datetime.now(timezone.utc).isoformat()}
         else:
             registration = {"local_date": cultivation["start_date"]}
+        used_labels = {p["label"].casefold() for p in tracking["plants"].values()}
+        serial = 0
         for index in range(1, count + 1):
+            while True:
+                serial += 1
+                label = f"{prefix}-{serial:0{width}d}"
+                if label.casefold() not in used_labels:
+                    used_labels.add(label.casefold())
+                    break
             self.upsert_plant({
-                "cultivation_id": cultivation["id"], "label": f"{prefix}-{index:0{width}d}",
+                "cultivation_id": cultivation["id"], "label": label,
                 "catalog_plant_id": identity.get("plant_id", ""),
                 "species": identity.get("plant_species", ""), "cultivar": identity.get("cultivar", ""),
-                "circuit_id": circuit_id, "slot": f"Kova {index}" if circuit_id else "",
+                "circuit_id": circuit_id, "slot": "",
                 **registration,
             }, _state=candidate)
         state.clear()
         state.update(candidate)
 
-    def archive_cultivation_plants(self, state: dict[str, Any], cultivation_id: str, *, occurred_at: str | None = None) -> None:
-        """Close every open placement in the same transaction as party finish."""
-        candidate = deepcopy(state)
-        tracking = _tracking(candidate)
-        timestamp = occurred_at or datetime.now(timezone.utc).isoformat()
-        for plant in list(tracking["plants"].values()):
-            if plant["cultivation_id"] == cultivation_id and plant["status"] != "archived":
-                self.upsert_plant({"plant_id": plant["id"], "status": "archived", "occurred_at": timestamp,
-                                   "note": "Yetiştirme tamamlandı; bitki arşivlendi."}, _state=candidate)
-        state.clear()
-        state.update(candidate)
+    def finish_cultivation_plants(self, state: dict[str, Any], cultivation_id: str, *, occurred_at: str | None = None) -> None:
+        """Finish memberships; independent plant identities stay active."""
+        tracking = _tracking(state)
+        when = _when({"occurred_at": occurred_at} if occurred_at else {}, "Europe/Istanbul")
+        for membership in tracking["memberships"]:
+            if membership["cultivation_id"] == cultivation_id and not membership.get("ended_at"):
+                if when["occurred_at"] < membership["started_at"]:
+                    raise ValueError("Döngü bitişi bitkinin döngüye katılmasından önce olamaz")
+                membership["ended_at"] = when["occurred_at"]
+        for plant in tracking["plants"].values():
+            if plant.get("cultivation_id") == cultivation_id:
+                event = self._event(state, "plant_cycle_finished", cultivation_id, when, plant["label"],
+                    {"plant_id": plant["id"], "circuit_id": plant.get("circuit_id", "")})
+                self._place(tracking, plant, "", "", when, event["id"])
+                plant["cultivation_id"] = ""
 
     def move_plant(self, payload: dict[str, Any]) -> dict[str, Any]:
         values = _payload(payload)
@@ -349,14 +428,14 @@ class TrackingService:
         tracking = _tracking(state)
         plant_id = _identifier(values.get("plant_id"), "Bitki kimliği", optional=True)
         plant = _plant(tracking, plant_id) if plant_id else None
-        cultivation_id = _identifier(values.get("cultivation_id") or (plant or {}).get("cultivation_id"), "Parti kimliği")
-        cultivation = _cultivation(state, cultivation_id)
-        if plant and plant["cultivation_id"] != cultivation_id:
+        cultivation_id = _identifier(values.get("cultivation_id", (plant or {}).get("cultivation_id")), "Parti kimliği", optional=True)
+        cultivation = _cultivation(state, cultivation_id) if cultivation_id else {}
+        if plant and cultivation_id and not plant_in_cultivation(tracking, plant, cultivation_id):
             raise ValueError("Bitki bu partiye ait değil")
         circuit_id = _identifier(values.get("circuit_id"), "Devre kimliği", optional=True)
         circuit = _circuit(tracking, circuit_id) if circuit_id else tracking["circuits"].get((plant or {}).get("circuit_id"), {})
         when = _when(values, circuit.get("timezone", values.get("timezone", (plant or {}).get("timezone", "UTC"))))
-        if when["local_date"] < cultivation["start_date"]:
+        if cultivation and when["local_date"] < cultivation["start_date"]:
             raise ValueError("Gözlem parti başlangıcından önce olamaz")
         placement = _placement_at(tracking, plant_id, when["occurred_at"]) if plant else None
         if plant and circuit_id and (not placement or placement["circuit_id"] != circuit_id):
@@ -387,13 +466,15 @@ class TrackingService:
         tracking = deepcopy(_tracking(state))
         if cultivation_id:
             _cultivation(state, _identifier(cultivation_id, "Parti kimliği"))
-            tracking["plants"] = {key: value for key, value in tracking["plants"].items() if value["cultivation_id"] == cultivation_id}
+            tracking["plants"] = {key: value for key, value in tracking["plants"].items() if plant_in_cultivation(tracking, value, cultivation_id)}
             tracking["placements"] = [item for item in tracking["placements"] if item["cultivation_id"] == cultivation_id]
+            tracking["memberships"] = [item for item in tracking["memberships"] if item["cultivation_id"] == cultivation_id]
         bindings = {circuit_id: [] for circuit_id in tracking["circuits"]}
         for item in tracking["placements"]:
             if not item.get("ended_at"):
                 bindings.setdefault(item["circuit_id"], []).append({key: item[key] for key in ("plant_id", "cultivation_id", "slot", "started_at") } | {"placement_id": item["id"]})
         tracking["bindings"] = bindings
+        tracking["environments"] = deepcopy(tracking["circuits"])
         return tracking
 
 
@@ -423,6 +504,15 @@ def merge_tracking_import(state: dict[str, Any], incoming: Any, incoming_binding
         if placement_id not in placements:
             current["placements"].append(deepcopy(placement))
             placements[placement_id] = placement
+    memberships = {m["id"]: m for m in current["memberships"]}
+    for membership in other["memberships"]:
+        key = _identifier(membership.get("id"), "Döngü bağlantısı")
+        if key in memberships and memberships[key] != membership:
+            raise ValueError("Döngü bağlantısı içe aktarma çakışması")
+        if key not in memberships:
+            current["memberships"].append(deepcopy(membership))
+    if not current.get("selected_environment_id"):
+        current["selected_environment_id"] = other.get("selected_environment_id", "")
     _validate_tracking_import(current, state)
     bindings = deepcopy(state.get("channel_bindings", {}))
     if not isinstance(bindings, dict) or (incoming_bindings is not None and not isinstance(incoming_bindings, dict)):
@@ -459,16 +549,35 @@ def _validate_tracking_import(tracking: dict[str, Any], state: dict[str, Any]) -
         _text(circuit.get("name"), "Devre adı", required=True)
         _zone(circuit.get("timezone", "UTC"))
         volume = circuit.get("working_volume_l")
-        if isinstance(volume, bool) or not isinstance(volume, (int, float)) or not math.isfinite(volume) or not 0 < volume <= 100000:
+        if isinstance(volume, bool) or not isinstance(volume, (int, float)) or not math.isfinite(volume) or not 0 <= volume <= 100000:
             raise ValueError("Devre çalışma hacmi geçersiz")
         if circuit.get("status") not in ("active", "archived"):
             raise ValueError("Devre durumu geçersiz")
+    membership_ids = set()
+    for membership in tracking["memberships"]:
+        if not isinstance(membership, dict):
+            raise ValueError("Döngü bağlantısı geçersiz")
+        membership_id = _identifier(membership.get("id"), "Döngü bağlantısı")
+        if membership_id in membership_ids:
+            raise ValueError("Yinelenen döngü bağlantısı")
+        membership_ids.add(membership_id)
+        _plant(tracking, membership.get("plant_id"))
+        _cultivation(state, membership.get("cultivation_id"))
+        if membership.get("environment_id"):
+            _circuit(tracking, membership["environment_id"])
+        start = timestamp(membership.get("started_at"))
+        if membership.get("ended_at") and timestamp(membership["ended_at"]) < start:
+            raise ValueError("Döngü bağlantısının tarihleri geçersiz")
+    selected = tracking.get("selected_environment_id")
+    if selected:
+        _circuit(tracking, selected, active=True)
     labels = set()
     for key, plant in tracking["plants"].items():
         if not isinstance(plant, dict) or plant.get("id") != _identifier(key, "Bitki kimliği"):
             raise ValueError("Bitki kaydı kimliği uyuşmuyor")
-        cultivation_id = _identifier(plant.get("cultivation_id"), "Parti kimliği")
-        _cultivation(state, cultivation_id)
+        cultivation_id = _identifier(plant.get("cultivation_id"), "Parti kimliği", optional=True)
+        if cultivation_id:
+            _cultivation(state, cultivation_id)
         label = _text(plant.get("label"), "Bitki etiketi", 64, required=True)
         if (cultivation_id, label.casefold()) in labels:
             raise ValueError("İçe aktarma aynı partide yinelenen bitki etiketi oluşturur")
@@ -491,7 +600,7 @@ def _validate_tracking_import(tracking: dict[str, Any], state: dict[str, Any]) -
         seen_ids.add(placement_id)
         plant = _plant(tracking, _identifier(item.get("plant_id"), "Bitki kimliği"))
         _circuit(tracking, _identifier(item.get("circuit_id"), "Devre kimliği"))
-        if plant["cultivation_id"] != item.get("cultivation_id"):
+        if item.get("cultivation_id") and not plant_in_cultivation(tracking, plant, item["cultivation_id"]):
             raise ValueError("Yerleşim ve bitkinin parti bilgisi uyuşmuyor")
         _text(item.get("slot"), "Kova/konum", 64)
         start = timestamp(item.get("started_at"))

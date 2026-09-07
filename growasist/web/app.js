@@ -43,7 +43,7 @@ const growingMedia = [["","Seçin"],["Expanded clay","Kil bilyesi"],["Rockwool",
 const viewMeta = {
   today: ["Yetiştirme", "Genel Bakış"],
   journal: ["Yetiştirme", "Günlük"],
-  monitoring: ["Cihazlar", "İzleme"], tracking: ["Yetiştirme", "Bitkilerim"], photos: ["Yetiştirme", "Fotoğraflar"], connections: ["Cihazlar", "Bağlantılar"],
+  monitoring: ["Cihazlar", "İzleme"], tracking: ["Yetiştirme", "Bitkilerim"], environments: ["Yetiştirme", "Ortamlarım"], photos: ["Yetiştirme", "Fotoğraflar"], connections: ["Cihazlar", "Bağlantılar"],
   dosing: ["Yetiştirme", "Dozaj"],
   setup: ["Sistem", "Alan ve ışık"],
 };
@@ -154,7 +154,7 @@ document.querySelector("[data-lock]").addEventListener("click", () => {
 
 function applyRoute() {
   const [view, setupView] = window.location.hash.replace(/^#/, "").split("/");
-  currentView = ["journal", "dosing", "setup", "monitoring", "tracking", "photos", "connections"].includes(view) ? view : "today";
+  currentView = ["journal", "dosing", "setup", "monitoring", "tracking", "environments", "photos", "connections"].includes(view) ? view : "today";
   if (currentView === "setup") {
     currentSetupView = setupViewIds.has(setupView) ? setupView : "overview";
   }
@@ -168,6 +168,9 @@ function syncNavigation() {
   document.querySelector('[data-rail-count="profiles"]').textContent = `${growProfileOptions().length} profil`;
   document.querySelector('[data-rail-count="nutrients"]').textContent = `${ownedNutrients().length} ürün`;
   document.querySelector('[data-rail-count="hardware"]').textContent = `${state.hardware?.device_assignments?.length || 0} cihaz`;
+  const environment = state.tracking?.circuits?.[state.tracking?.selected_environment_id];
+  const environmentNav = document.querySelector('[data-view="environments"] span:last-child');
+  if (environmentNav) { environmentNav.textContent = environment ? `Ortam: ${environment.name}` : "Ortamlarım"; environmentNav.title = environment?.name || "Ortamlarım"; }
   const iotCount = Object.values(state.device_registry?.devices || {}).length;
   document.querySelector('[data-rail-count="iot"]').textContent = `${iotCount} tanımlı`;
 }
@@ -200,6 +203,7 @@ function render() {
   document.title = `${title} · GrowAsist`;
   if (typeof cleanupWorkspaceMedia === "function") cleanupWorkspaceMedia();
   if (currentView === "journal") renderJournalWorkspace();
+  else if (currentView === "environments") renderEnvironmentsWorkspace();
   else if (currentView === "tracking") renderTrackingWorkspace();
   else if (currentView === "photos") renderPhotosWorkspace();
   else if (currentView === "monitoring") renderMonitoringWorkspace();
@@ -364,12 +368,7 @@ function renderSetupOverview(panel) {
   const lightDevices = Object.values(state.device_registry?.devices || {}).filter((item) => ["light_dimmer","light_power"].includes(item.role));
   const lightChoices = [["", lightDevices.length ? "Işık kontrolü seçin" : "Henüz ışık kontrolü eklenmedi"], ...lightDevices.map((item) => [item.id, `${item.name || item.model || item.host} · ${item.role === "light_dimmer" ? "Dimmer" : "Aç / kapat"}`])];
   panel.innerHTML = `<form data-setup-form>
-    <section class="setup-section"><header><h3>Yetiştirme sistemi</h3><p>Yeni yetiştirmelerde hazır gelecek temel bilgiler.</p></header><div class="field-grid simple-grid">
-      ${field("system","growing_method","Yetiştirme yöntemi",system.growing_method,{choices:cultivationMethods})}
-      ${field("system","growing_medium","Yetiştirme medyası",system.growing_medium,{choices:growingMedia})}
-      ${field("system","system_volume_l","Toplam su hacmi · L",system.system_volume_l,{type:"number",min:0,step:"0.1"})}
-      ${field("system","plant_capacity","Bitki kapasitesi",system.plant_capacity,{type:"number",min:1})}
-    </div></section>
+    <section class="setup-section"><header><h3>Yetiştirme ortamı</h3><p>Yöntem, medya ve çalışma hacmi seçili ortamda saklanır.</p></header><button class="secondary-button" type="button" data-setup-environment>Ortamlarımı düzenle →</button></section>
     <section class="setup-section"><header><h3>Işık</h3><p>Kullandığın armatürün temel bilgileri.</p></header><div class="field-grid simple-grid">
       ${field("lighting","device_id","Bağlı ışık kontrolü",light.device_id,{choices:lightChoices})}${field("lighting","model","Armatür / model",light.model)}
       ${field("lighting","fixture_count","Armatür sayısı",light.fixture_count,{type:"number",min:1})}
@@ -379,12 +378,12 @@ function renderSetupOverview(panel) {
       ${field("cabin","width_cm","Alan genişliği · cm",area.width_cm,{type:"number",min:0,step:"0.1"})}
       ${field("cabin","depth_cm","Alan derinliği · cm",area.depth_cm,{type:"number",min:0,step:"0.1"})}
       ${field("cabin","height_cm","Alan yüksekliği · cm",area.height_cm,{type:"number",min:0,step:"0.1"})}
-      ${field("system","reservoir_volume_l","Rezervuar hacmi · L",system.reservoir_volume_l,{type:"number",min:0,step:"0.1"})}
       ${field("lighting","brand","Işık markası",light.brand)}
       ${field("lighting","height_cm","Işığın bitkiye uzaklığı · cm",light.height_cm,{type:"number",min:0,step:"0.1"})}
     </div></details>
     <div class="setup-save"><button class="primary-button" type="submit">Kurulumu kaydet</button></div>
   </form>`;
+  panel.querySelector("[data-setup-environment]").onclick = () => navigateTo("environments");
   panel.querySelector("[data-setup-form]").addEventListener("submit", saveSetup);
 }
 
@@ -719,14 +718,14 @@ function renderIoT(panel) {
   panel.innerHTML = `<section class="iot-workbench">
     <header class="iot-scan-hero">
       <div class="network-radar ${scan ? "has-scan" : ""}" aria-hidden="true"><i></i><i></i><span>RF</span></div>
-      <div class="iot-scan-copy"><span class="kicker">YEREL AĞ ENVANTERİ</span><h3>IoT cihazlarını bul</h3><p>Wi-Fi cihazlarını tek listede gör. Bir cihaz sen doğrulamadan yetiştirme sistemine eklenmez.</p><div class="protocol-strip">${methods || "<span>mDNS</span><span>SSDP</span><span>Tapo</span><span>Tuya</span><span>MAC üreticisi</span>"}</div></div>
-      <div class="scan-actions"><dl><div><dt>Ağda görülen</dt><dd>${html(scan?.observed_host_count ?? "—")}</dd></div><div><dt>Kimliği bulunan</dt><dd>${html(scan?.recognized_count ?? "—")}</dd></div><div><dt>IoT adayı</dt><dd>${html(scan?.grow_candidate_count ?? "—")}</dd></div></dl><button class="primary-button" type="button" data-network-scan>${scan ? "Yeniden tara" : "Ağı tara"}</button></div>
+      <div class="iot-scan-copy"><span class="kicker">YEREL IoT KEŞFİ</span><h3>IoT cihazlarını bul</h3><p>Cihazların yerel keşif yanıtlarından marka, model ve bağlantı türünü bul. Kontrol yeteneği bağlantı kurulunca doğrulanır.</p><div class="protocol-strip">${methods || "<span>mDNS</span><span>SSDP</span><span>Tapo</span><span>Tuya</span><span>MAC üreticisi</span>"}</div></div>
+      <div class="scan-actions"><dl><div><dt>Son taramada görülen</dt><dd>${html(scan?.observed_host_count ?? "—")}</dd></div><div><dt>Kimliği bulunan</dt><dd>${html(scan?.recognized_count ?? "—")}</dd></div><div><dt>Son taramadaki IoT</dt><dd>${html(scan?.grow_candidate_count ?? "—")}</dd></div></dl><label><span>Tarama kapsamı</span><select data-network-mode><option value="iot">IoT keşfi · önerilen</option><option value="inventory">Geniş ağ envanteri · adreslerde port kontrolü</option></select></label><button class="primary-button" type="button" data-network-scan>${scan ? "Yeniden tara" : "Ağı tara"}</button></div>
     </header>
-    <div class="iot-scan-note"><span>${scan ? `Son tarama ${html(String(scan.finished_at || "").replace("T", " ").slice(0, 16))} · ${html(scan.duration_ms || 0)} ms` : "İlk taramada tüm yerel ağ komşuları envantere alınır."}</span><small>Pilli sensörleri uyandırıp tarayın; uyuyan cihazların önceki kaydı korunur.</small></div>
-    <div class="ga-actions"><button type="button" class="secondary-button" data-open-connections>Bağlantı bilgileri ve sürücüler →</button></div><div class="iot-tools"><label><span>Cihaz ara</span><input type="search" placeholder="Ad, üretici, IP veya MAC" data-iot-search></label><label><span>Göster</span><select data-iot-filter><option value="all">Tüm cihazlar</option><option value="grow">IoT adayları</option><option value="identified">Kimliği bulunanlar</option><option value="unknown">Kimliği belirsizler</option></select></label></div>
+    <div class="iot-scan-note"><span>${scan ? `Son tarama ${html(String(scan.finished_at || "").replace("T", " ").slice(0, 16))} · ${html(scan.duration_ms || 0)} ms` : "IoT keşfi, ağın tüm adreslerinde port taraması yapmaz."}</span><small>${scan?.mode === "inventory" || (scan && !scan.mode) ? "Son tarama: geniş ağ envanteri. " : "Son tarama: protokol keşfi. "}Pilli sensörleri uyandırıp tarayın; uyuyan cihazların önceki kaydı korunur.</small></div>
+    <div class="ga-actions"><button type="button" class="secondary-button" data-open-connections>Bağlantı bilgileri ve sürücüler →</button></div><div class="iot-tools"><label><span>Cihaz ara</span><input type="search" placeholder="Ad, marka, model, IP veya MAC" data-iot-search></label><label><span>Göster</span><select data-iot-filter><option value="all">Tüm cihazlar</option><option value="grow">IoT adayları</option><option value="identified">Kimliği bulunanlar</option><option value="unknown">Kimliği belirsizler</option></select></label></div>
     ${devices.length ? `<section class="iot-list-section approved-iot"><div class="subsection-label"><b>Tanımladığım cihazlar</b><small>${devices.length}</small></div><div class="record-ledger">${devices.map(networkDeviceRow).join("")}</div></section>` : ""}
     <section class="iot-list-section"><div class="subsection-label"><b>Yetiştirmede kullanılabilecek adaylar</b><small>${growCandidates.length}</small></div><div class="record-ledger">${growCandidates.length ? growCandidates.map(networkCandidateRow).join("") : '<p class="empty-list">Henüz bir IoT adayı bulunamadı. Cihazı uyandırıp yeniden tarayın.</p>'}</div></section>
-    <details class="network-inventory" open><summary><span>Ağdaki diğer cihazlar</span><small>${inventory.length} cihaz · yanlış marka tahmini yapılmadan listelenir</small></summary><div class="record-ledger">${inventory.length ? inventory.map(networkCandidateRow).join("") : '<p class="empty-list">Başka ağ cihazı görülmedi.</p>'}</div></details>
+    <details class="network-inventory"><summary><span>Ağdaki diğer cihazlar</span><small>${inventory.length} cihaz · yanlış marka tahmini yapılmadan listelenir</small></summary><div class="record-ledger">${inventory.length ? inventory.map(networkCandidateRow).join("") : '<p class="empty-list">Başka ağ cihazı görülmedi.</p>'}</div></details>
   </section>`;
   panel.querySelector("[data-open-connections]").onclick = () => navigateTo("connections");
   panel.querySelector("[data-network-scan]").addEventListener("click", scanNetwork);
@@ -749,11 +748,12 @@ function renderIoT(panel) {
 
 function networkCandidateRow(item) {
   const confidence = Number(item.identity_confidence || 0);
-  const support = !item.online ? "Önceki taramada görüldü" : confidence >= 85 ? "Kimliği güçlü" : confidence >= 70 ? "Cihaz ailesi bulundu" : item.manufacturer ? "Üretici bulundu" : "Kimlik doğrulaması gerekli";
+  const identitySource = item.identity_source || (["shelly_rpc", "tplink_discovery"].includes(item.protocol) ? "device_response" : "protocol_hint");
+  const support = !item.online ? "Son taramada görülmedi · önceki kayıt" : identitySource === "user_confirmed" ? "Kullanıcının tanımı" : identitySource === "device_response" ? "Cihazın bildirdiği kimlik" : "Ürün kimliği doğrulanmadı";
   const mark = item.vendor === "Unknown" ? "?" : (item.vendor || "?").slice(0,2).toUpperCase();
   const evidence = (item.evidence || [item.protocol]).slice(0,2).join(" · ");
   const search = `${item.name || ""} ${item.vendor || ""} ${item.manufacturer || ""} ${item.model || ""} ${item.host || ""} ${item.mac || ""}`.toLocaleLowerCase("tr");
-  return `<button type="button" class="network-row ${item.online ? "" : "offline"}" data-network-candidate="${html(item.id)}" data-iot-row data-iot-search="${html(search)}" data-iot-category="${html(item.category || "unknown")}" data-iot-confidence="${confidence}"><span class="vendor-mark">${html(mark)}</span><span><b>${html(item.name || item.model || item.host)}</b><small>${html(item.vendor === "Unknown" ? (item.manufacturer || "Üretici bilinmiyor") : item.vendor)}${item.model ? ` · ${html(item.model)}` : ""}</small></span><span><b>${html(item.host)}</b><small>${html(item.mac || "MAC bilinmiyor")}</small></span><span><small>${html(evidence)}</small><span class="support-state ${confidence >= 70 ? "supported" : "limited"}">${html(support)} · ${confidence}/100</span></span><em>${confidence >= 70 ? "İncele ve tanımla" : "Kimliği doğrula"}</em></button>`;
+  return `<button type="button" class="network-row ${item.online ? "" : "offline"}" data-network-candidate="${html(item.id)}" data-iot-row data-iot-search="${html(search)}" data-iot-category="${html(item.category || "unknown")}" data-iot-confidence="${confidence}"><span class="vendor-mark">${html(mark)}</span><span><b>${html(item.name || item.model || item.host)}</b><small>${html(item.vendor === "Unknown" ? "Ürün markası bilinmiyor" : item.vendor)}${item.model ? ` · ${html(item.model)}` : ""}</small></span><span><b>${html(item.host)}</b><small>${html(item.mac || "MAC bilinmiyor")}</small></span><span><small>${html(evidence)}</small><span class="support-state ${confidence >= 70 ? "supported" : "limited"}">${html(support)}</span></span><em>${confidence >= 70 ? "İncele ve tanımla" : "Kimliği doğrula"}</em></button>`;
 }
 
 function networkDeviceRow(item) {
@@ -781,7 +781,7 @@ async function scanNetwork(event) {
   button.disabled = true;
   button.textContent = "Ağ taranıyor…";
   try {
-    const payload = await api("/api/v1/network/discover", { method: "POST", body: JSON.stringify({ timeout: 6 }) });
+    const payload = await api("/api/v1/network/discover", { method: "POST", body: JSON.stringify({ timeout: 6, mode: document.querySelector("[data-network-mode]")?.value || "iot" }) });
     await loadState(); currentSetupView = "iot";
     const observed = Number(payload.result?.last_scan?.observed_host_count || 0);
     const recognized = Number(payload.result?.last_scan?.recognized_count || 0);
@@ -801,7 +801,7 @@ function openNetworkDeviceDialog(item) {
   const evidence = (item.evidence || []).map((value) => `<li>${html(value)}</li>`).join("");
   openDialog({
     kicker: "Ağ cihazı", title: edit ? "Cihazı düzenle" : "Cihazı tanımla", submitLabel: edit ? "Kaydet" : "Cihaz listesine ekle",
-    body: `<div class="device-fingerprint"><span class="vendor-mark large-mark">${html((item.vendor || "?").slice(0,2).toUpperCase())}</span><div><b>${html(item.name || item.model || item.host)}</b><small>${html(item.host)} · ${html(item.mac || "MAC bilinmiyor")} · kimlik güveni ${html(item.identity_confidence || 0)}/100</small></div></div>${manualIdentity ? '<p class="identity-warning">Bu cihaz ağda bulundu fakat ürün kimliği kesin değil. Üzerindeki marka ve modeli bir kez doğruladığınızda sonraki taramalarda hatırlanır.</p>' : ""}<div class="dialog-grid"><label class="full"><span>Cihaz adı</span><input name="name" value="${html(item.name || item.model || item.host)}" required></label><label><span>Üretici</span><select name="vendor">${vendors.map((vendor) => `<option value="${html(vendor)}" ${selectedVendor === vendor ? "selected" : ""}>${html(vendor)}</option>`).join("")}</select></label><label><span>Model</span><input name="model" value="${html(item.model || "")}" placeholder="Cihaz üzerindeki model"></label><label class="full"><span>Ne için kullanılacak?</span><select name="role">${roles.map(([role,label]) => `<option value="${role}" ${(item.role || item.suggested_role || "unassigned") === role ? "selected" : ""}>${label}</option>`).join("")}</select></label>${manualIdentity ? '<label class="identity-confirm full"><input name="confirm_identity" type="checkbox" required><span>Üretici ve cihazı kontrol ederek doğruladım</span></label>' : ""}</div><details class="advanced-settings dialog-advanced"><summary>Nasıl bulundu?</summary>${evidence ? `<ul class="evidence-list">${evidence}</ul>` : ""}<dl class="fingerprint-grid"><div><dt>Protokol</dt><dd>${html(item.protocol)}</dd></div><div><dt>MAC üreticisi</dt><dd>${html(item.manufacturer || "Bilinmiyor")}</dd></div><div><dt>Keşif yöntemleri</dt><dd>${html((item.discovery_methods || []).join(", ") || "Ağ komşusu")}</dd></div><div><dt>Bağlantı</dt><dd>Bağlantılar bölümünde erişim bilgilerini tamamla</dd></div></dl></details>${edit ? '<button class="secondary-button" type="button" data-connect-network>Yerel bağlantı kur</button><button class="danger-button dialog-remove" type="button" data-remove-network>Bu tanımı kaldır</button>' : ""}`,
+    body: `<div class="device-fingerprint"><span class="vendor-mark large-mark">${html((item.vendor || "?").slice(0,2).toUpperCase())}</span><div><b>${html(item.name || item.model || item.host)}</b><small>${html(item.host)} · ${html(item.mac || "MAC bilinmiyor")} · kimlik güveni ${html(item.identity_confidence || 0)}/100</small></div></div>${manualIdentity ? '<p class="identity-warning">Bu cihaz ağda bulundu fakat ürün kimliği kesin değil. Üzerindeki marka ve modeli bir kez doğruladığınızda sonraki taramalarda hatırlanır.</p>' : ""}<div class="dialog-grid"><label class="full"><span>Cihaz adı</span><input name="name" value="${html(item.name || item.model || item.host)}" required></label><label><span>Ürün markası</span><select name="vendor">${vendors.map((vendor) => `<option value="${html(vendor)}" ${selectedVendor === vendor ? "selected" : ""}>${html(vendor)}</option>`).join("")}</select></label><label><span>Model</span><input name="model" value="${html(item.model || "")}" placeholder="Cihaz üzerindeki model"></label><label class="full"><span>Ne için kullanılacak?</span><select name="role">${roles.map(([role,label]) => `<option value="${role}" ${(item.role || item.suggested_role || "unassigned") === role ? "selected" : ""}>${label}</option>`).join("")}</select></label>${manualIdentity ? '<label class="identity-confirm full"><input name="confirm_identity" type="checkbox" required><span>Üretici ve cihazı kontrol ederek doğruladım</span></label>' : ""}</div><details class="advanced-settings dialog-advanced"><summary>Nasıl bulundu?</summary>${evidence ? `<ul class="evidence-list">${evidence}</ul>` : ""}<dl class="fingerprint-grid"><div><dt>Protokol</dt><dd>${html(item.protocol)}</dd></div><div><dt>Ağ modülü / MAC kayıt sahibi</dt><dd>${html(item.oui_manufacturer || item.manufacturer || "Bilinmiyor")}<small>Bu bilgi ürünün markasını veya modelini kanıtlamaz.</small></dd></div><div><dt>Keşif yöntemleri</dt><dd>${html((item.discovery_methods || []).join(", ") || "Ağ komşusu")}</dd></div><div><dt>Bağlantı</dt><dd>Bağlantılar bölümünde erişim bilgilerini tamamla</dd></div></dl></details>${["Shelly","TP-Link / Tapo","ONVIF","Camera"].includes(item.vendor) && item.category !== "infrastructure" ? '<button class="secondary-button" type="button" data-connect-network>Yerel bağlantı kur ve özelliklerini doğrula</button>' : '<p class="ga-field-note">Modelin yerel bağlantı desteğini Bağlantılar bölümünden incele.</p>'}${edit ? '<button class="danger-button dialog-remove" type="button" data-remove-network>Bu tanımı kaldır</button>' : ""}`,
     onSubmit: async (data) => {
       const vendor = data.get("vendor");
       const model = data.get("model");
@@ -955,6 +955,9 @@ function growProfileOptions() {
 }
 
 function openStartDialog() {
+  const environment = gaSelectedEnvironment();
+  if (!environment) { navigateTo("environments"); showToast("İlk ortamını bir kez tanımla; sonraki döngülerde otomatik kullanılır."); return; }
+  const availablePlants = Object.values(state.tracking?.plants || {}).filter((p) => p.status === "active" && !p.cultivation_id);
   const plants = plantOptions();
   const profiles = growProfileOptions();
   const today = localDate();
@@ -963,12 +966,13 @@ function openStartDialog() {
     kicker: "Yeni yetiştirme",
     title: "Yetiştirmeyi başlat",
     submitLabel: "Yetiştirmeyi başlat",
-    body: `<p class="start-lead">Bitkini, bağımsız yetiştirme profilini ve kullanacağın besinleri seç. Tanımlı IoT ve I²C cihazları da o günkü halleriyle bu yetiştirmenin kaydına eklenir.</p>
+    body: `<p class="start-lead">Seçili ortam: <b>${html(environment.name)}</b> · ${html(environment.growing_method)} · ${html(environment.growing_medium)}. Bu ortam otomatik kullanılacak.</p><input type="hidden" name="expected_environment_id" value="${html(environment.id)}">
+      ${availablePlants.length ? `<fieldset class="ga-cycle-plants"><legend>Kayıtlı bitkilerimi dahil et</legend>${availablePlants.map((p) => `<label class="ga-checkbox"><input type="checkbox" name="tracked_plant_ids" value="${html(p.id)}"><span>${html(p.label)} · ${html(p.species)}</span></label>`).join("")}</fieldset>` : ""}
       <div class="dialog-grid start-core">
-        <label><span>Bitki türü</span><select name="plant_id" data-plant-select>${plants.map((plant) => `<option value="${html(plant.id)}">${html(plant.name)}</option>`).join("")}<option value="">Diğer / kendi bitkim</option></select></label>
+        <label><span>Döngü planının türü</span><select name="plant_id" data-plant-select>${plants.map((plant) => `<option value="${html(plant.id)}">${html(plant.name)}</option>`).join("")}<option value="">Diğer / kendi bitkim</option></select></label>
         <label data-custom-plant hidden><span>Bitkinin adı</span><input name="plant_species" maxlength="96" placeholder="Tür veya yaygın adı"></label>
-        <label><span>Bitki sayısı</span><input name="plant_count" type="number" min="1" value="1" required></label>
-        <label><span>Bitkilerin devresi</span><select name="circuit_id">${optionRows([["","Daha sonra yerleştir"], ...Object.values(state.tracking?.circuits || {}).filter((c) => c.status !== "archived").map((c) => [c.id,c.name])], "")}</select></label><label class="ga-checkbox full"><input type="checkbox" name="register_plants" checked><span>Her bitkiye ayrı takip kaydı oluştur</span></label><label data-cannabis-only hidden><span>Büyüme tipi</span><select name="growth_type" data-growth-type><option value="">Seçin</option><option value="photoperiod">Photoperiod</option><option value="autoflower">Autoflower</option></select></label>
+        <label><span>Yeni bitki sayısı</span><input name="plant_count" type="number" min="1" value="1" required></label>
+        <label class="ga-checkbox full"><input type="checkbox" name="register_plants" ${availablePlants.length ? "" : "checked"}><span>Belirtilen sayıda yeni bitki kaydı oluştur</span></label><label data-cannabis-only hidden><span>Büyüme tipi</span><select name="growth_type" data-growth-type><option value="">Seçin</option><option value="photoperiod">Photoperiod</option><option value="autoflower">Autoflower</option></select></label>
         <label data-cannabis-only hidden class="full"><span>Çeşit / strain</span><input name="cultivar_choice" data-cultivar-input list="start-cultivar-options" autocomplete="off" placeholder="Yazarak ara"><datalist id="start-cultivar-options" data-cultivar-list></datalist></label>
         <label data-non-cannabis-only><span>Çeşit / cultivar</span><input name="cultivar" placeholder="İsteğe bağlı"></label>
         <label><span>Kaynak</span><input name="source" placeholder="Üretici, mağaza veya parti"></label>
@@ -976,8 +980,7 @@ function openStartDialog() {
         <label class="full"><span>Yetiştirme profili</span><select name="grow_profile_id" data-grow-profile-select required>${profiles.length ? profiles.map((profile) => `<option value="${html(profile.id)}">${html(profile.name)}</option>`).join("") : '<option value="">Önce Profiller bölümünden profil oluşturun</option>'}</select></label>
         <label><span>İlk aşama</span><select name="initial_stage" data-initial-stage></select></label>
         <div class="profile-preview full" data-profile-preview></div>
-        <label><span>Yetiştirme yöntemi</span><select name="growing_method" data-start-method>${optionRows(cultivationMethods, system.growing_method || "RDWC")}</select></label>
-        <label><span>Yetiştirme medyası</span><select name="growing_medium" data-start-medium>${optionRows(growingMedia, system.growing_medium || "")}</select></label>
+        <input type="hidden" name="growing_method" data-start-method value="${html(environment.growing_method)}"><input type="hidden" name="growing_medium" data-start-medium value="${html(environment.growing_medium)}">
         <section class="start-program-picker full"><header><span>Bu yetiştirmenin besinleri</span><small>İsteğe bağlıdır; profil kütüphanesini değiştirmez.</small></header><div class="dialog-grid">
           <label><span>Marka</span><select name="nutrient_brand" data-start-nutrient-brand></select></label>
           <label><span>Ürün serisi</span><select name="nutrient_set_id" data-start-nutrient-set></select></label>
@@ -990,6 +993,20 @@ function openStartDialog() {
       </div></details>`,
     onSubmit: submitStartGrow,
   });
+  const registerPlants = dialogBody.querySelector('[name="register_plants"]');
+  const newCount = dialogBody.querySelector('[name="plant_count"]');
+  const updateBatch = () => { newCount.disabled = !registerPlants.checked; newCount.required = registerPlants.checked; };
+  registerPlants.addEventListener("change", updateBatch); updateBatch();
+  dialogBody.querySelectorAll('[name="tracked_plant_ids"]').forEach((box) => box.addEventListener("change", () => {
+    const selectedId = dialogBody.querySelector('[name="tracked_plant_ids"]:checked')?.value;
+    const instance = availablePlants.find((p) => p.id === selectedId);
+    if (!instance) return;
+    const catalog = plants.find((p) => p.id === instance.catalog_plant_id || p.name.toLocaleLowerCase("tr") === instance.species.toLocaleLowerCase("tr"));
+    dialogBody.querySelector('[data-plant-select]').value = catalog?.id || "";
+    updateStartPlantFields();
+    if (!catalog) dialogBody.querySelector('[name="plant_species"]').value = instance.species;
+    dialogBody.querySelector('[name="cultivar"]').value = instance.cultivar || "";
+  }));
   const plantSelect = dialogBody.querySelector("[data-plant-select]");
   const profileSelect = dialogBody.querySelector("[data-grow-profile-select]");
   const growthSelect = dialogBody.querySelector("[data-growth-type]");
@@ -1130,6 +1147,7 @@ async function submitStartGrow(formData) {
   payload.nutrient_ids = [];
   payload.plant_count = Number(payload.plant_count || 1);
   payload.register_plants = formData.get("register_plants") === "on";
+  payload.tracked_plant_ids = formData.getAll("tracked_plant_ids");
   payload.cultivation_id = id();
   payload.name ||= `${plant?.name || payload.plant_species || "Yetiştirme"} · ${payload.start_date}`;
   if (cultivar) {

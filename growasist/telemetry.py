@@ -70,7 +70,45 @@ class TelemetryStore:
                     plant_id TEXT NOT NULL DEFAULT '', circuit_id TEXT NOT NULL DEFAULT '',
                     created_at TEXT NOT NULL, payload TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS telemetry_migrations (
+                    version TEXT PRIMARY KEY, applied_at TEXT NOT NULL
+                );
             """)
+            self._migrate_probe_quality(db)
+
+    @staticmethod
+    def _migrate_probe_quality(db):
+        """Reassess legacy boundary readings, retaining their original response.
+
+        This is an atomic, one-time interpretation change, not a fabricated new
+        sample. Unknown historical pHext settings stay unknown.
+        """
+        version = "atlas-probe-quality-v2"
+        if db.execute("SELECT 1 FROM telemetry_migrations WHERE version=?", (version,)).fetchone():
+            return
+        from .probe_diagnostics import interpret
+        changed = False
+        for table in ("telemetry_samples", "telemetry_latest"):
+            rows = db.execute("SELECT rowid AS row_key,payload FROM " + table + " WHERE "
+                "json_extract(payload,'$.metadata.model')='PH' AND "
+                "json_extract(payload,'$.quality')='valid' AND json_extract(payload,'$.value') IN (0,14)")
+            for row in rows:
+                item = json.loads(row["payload"])
+                meta = item.setdefault("metadata", {})
+                quality, error = interpret("PH", item["value"], meta)
+                if quality == "valid":
+                    continue
+                meta.update(previous_quality=item["quality"], quality_reassessed_at=utc_now(), interpretation_version=version)
+                item.update(quality=quality, error=error, value=None)
+                encoded = json.dumps(item, ensure_ascii=False)
+                if table == "telemetry_samples":
+                    db.execute("UPDATE telemetry_samples SET quality=?,payload=? WHERE rowid=?", (quality, encoded, row["row_key"]))
+                else:
+                    db.execute("UPDATE telemetry_latest SET payload=? WHERE rowid=?", (encoded, row["row_key"]))
+                changed = True
+        if changed:
+            db.execute("DELETE FROM telemetry_daily")
+        db.execute("INSERT INTO telemetry_migrations VALUES(?,?)", (version, utc_now()))
 
     @contextmanager
     def connection(self):
@@ -168,8 +206,41 @@ class TelemetryStore:
             ).fetchall()
         return [json.loads(row["payload"]) for row in reversed(rows)]
 
+    @staticmethod
+    def _placement_conditions(placements):
+        if placements is None:
+            return "", []
+        clauses, args = [], []
+        for item in placements:
+            start = datetime.fromisoformat(item["started_at"].replace("Z", "+00:00")).timestamp()
+            end = datetime.fromisoformat(item["ended_at"].replace("Z", "+00:00")).timestamp() if item.get("ended_at") else 1e12
+            clauses.append("(circuit_id=? AND observed_epoch>=? AND observed_epoch<?)")
+            args.extend([item["circuit_id"], start, end])
+        return "(" + " OR ".join(clauses) + ")" if clauses else "0", args
+
+    def days(self, *, timezone_name="Europe/Istanbul", cultivation_id="", before="", placements=None):
+        tz = ZoneInfo(timezone_name)
+        conditions, args = ["1"], []
+        if cultivation_id:
+            conditions.append("cultivation_id=?")
+            args.append(cultivation_id)
+        if before:
+            conditions.append("observed_epoch<?")
+            args.append(datetime.combine(date.fromisoformat(before), time.min, tz).timestamp())
+        scope, scope_args = self._placement_conditions(placements)
+        if scope:
+            conditions.append(scope)
+            args.extend(scope_args)
+        with self.connection() as db:
+            db.create_function("local_day", 1, lambda epoch: datetime.fromtimestamp(epoch, tz).date().isoformat(), deterministic=True)
+            rows = db.execute("SELECT local_day(observed_epoch) AS day, COUNT(*) AS samples, "
+                "SUM(CASE WHEN quality='valid' THEN 1 ELSE 0 END) AS valid_samples FROM telemetry_samples WHERE "
+                + " AND ".join(conditions) + " GROUP BY day ORDER BY day DESC LIMIT 61", args).fetchall()
+        days = [dict(row) for row in rows[:60]]
+        return {"days": days, "timezone": timezone_name, "next_before": days[-1]["day"] if len(rows) > 60 else ""}
+
     def daily_summary(self, day: str, *, timezone_name: str = "Europe/Istanbul",
-                      circuit_id: str = "", cultivation_id: str = "") -> dict[str, Any]:
+                      circuit_id: str = "", cultivation_id: str = "", placements=None) -> dict[str, Any]:
         selected = date.fromisoformat(day)
         tz = ZoneInfo(timezone_name)
         start = datetime.combine(selected, time.min, tz).timestamp()
@@ -182,6 +253,10 @@ class TelemetryStore:
             if value:
                 conditions.append(key + " = ?")
                 args.append(value)
+        scope, scope_args = self._placement_conditions(placements)
+        if scope:
+            conditions.append(scope)
+            args.extend(scope_args)
         with self.connection() as db:
             rows = db.execute(
                 "SELECT observed_epoch,payload FROM telemetry_samples WHERE "
@@ -191,7 +266,7 @@ class TelemetryStore:
                 "SELECT payload FROM telemetry_daily WHERE day=? AND timezone=? AND circuit_id=? AND cultivation_id=?",
                 (day, timezone_name, circuit_id, cultivation_id),
             ).fetchone()
-        if not rows and cached:
+        if not rows and cached and placements is None:
             return json.loads(cached["payload"])
         groups: dict[tuple, list] = {}
         for row in rows:
@@ -213,7 +288,13 @@ class TelemetryStore:
                     valid_count += 1
                     values.append(value)
                 next_time = samples[index + 1][0] if index + 1 < len(samples) else effective_end
-                interval = max(0, min(next_time, stamp + item.get("stale_after_seconds", 90), effective_end) - max(start, stamp))
+                placement_end = effective_end
+                if placements is not None:
+                    matching_ends = [datetime.fromisoformat(p["ended_at"].replace("Z", "+00:00")).timestamp() if p.get("ended_at") else effective_end
+                        for p in placements if p["circuit_id"] == sample_circuit and datetime.fromisoformat(p["started_at"].replace("Z", "+00:00")).timestamp() <= stamp
+                        and (not p.get("ended_at") or stamp < datetime.fromisoformat(p["ended_at"].replace("Z", "+00:00")).timestamp())]
+                    placement_end = max(matching_ends, default=stamp)
+                interval = max(0, min(next_time, stamp + item.get("stale_after_seconds", 90), effective_end, placement_end) - max(start, stamp))
                 if interval:
                     coverage += interval
                     weighted += value * interval
@@ -232,6 +313,8 @@ class TelemetryStore:
         result = {"day": day, "timezone": timezone_name, "circuit_id": circuit_id,
                   "cultivation_id": cultivation_id, "generated_at": utc_now(),
                   "elapsed_seconds": round(effective_end - start), "metrics": metrics}
+        if placements is not None:
+            return result
         with self.connection() as db:
             db.execute("INSERT OR REPLACE INTO telemetry_daily VALUES(?,?,?,?,?)",
                        (day, timezone_name, circuit_id, cultivation_id, json.dumps(result, ensure_ascii=False)))

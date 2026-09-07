@@ -12,18 +12,45 @@ zorunlu değildir; mevcut Home Assistant istenirse cihaz köprüsü olur.
 2. **Bağlantılar**: Shelly, Tapo/Kasa, Home Assistant, MQTT veya kamerayı seç;
    erişim bilgilerini kaydet, cihazları bul ve kullanılacak olanları ekle.
    Kamera hesap bilgileri ile Tapo bulut hesabı aynı olmak zorunda değildir.
-3. **Bitkilerim**: suyu paylaşan RDWC devresini ve hacmini kaydet.
-4. **Genel Bakış**: yetiştirme başlat; tür, profil, başlangıç, bitki sayısı ve
-   devreyi seç. Her bitkiye ayrı kayıt seçeneği kalıcı etiketler ve kova
-   yerleşimleri oluşturur. Tür kütüphanesiyle gerçek bitki kayıtları ayrıdır.
-5. **İzleme**: sensör kanalını ilgili devreye bağla. pH/EC gibi ortak su
-   ölçümleri devreye ve o devredeki aktif yetiştirmeye işlenir. Geçmiş atamalar
-   yeni devre seçimiyle değiştirilmez. Bir ölçümün zamanı ve kalitesi görünür.
-6. **Günlük / Fotoğraflar**: not, miktarlı su/besin işlemi, gözlem veya fotoğraf
-   ekle. Geçmiş gün ve arşivli yetiştirme seçilebilir. Bitki taşınırsa fotoğraf
-   ve gözlemin devresi gerçekleşme tarihindeki yerleşimden belirlenir.
-7. Yetiştirmeyi bitirdiğinde bitkiler arşivlenir, kovalar boşalır; günlük,
-   fotoğraflar, ölçümler ve eski yerleşimler korunur.
+3. **Ortamlarım**: yöntemi (RDWC, coco, toprak vb.), medyayı ve alanı bir kez
+   kaydet. Çalışma hacmi isteğe bağlıdır. “Bu ortamı kullan” seçimi kalıcıdır;
+   ilk eklenen ortam otomatik seçilir. Seçim menüde de görünür.
+4. **Bitkilerim**: döngü veya ortam zorunluluğu olmadan bitki kaydet; gözlem
+   ve fotoğraf ekle. Tür kütüphanesiyle gerçek bitki kayıtları ayrıdır.
+5. **Genel Bakış**: yetiştirme başlat. Seçili ortam otomatik kullanılır; her
+   döngüde yöntem/medya/ortam tekrar seçilmez. Kayıtlı bitkileri dahil edebilir
+   veya yeni bitki kayıtları oluşturabilirsin. Otomatik kova numarası uydurulmaz.
+6. **İzleme**: sensörü ölçtüğü ortama bağla. Ölçümler o ortamın aktif döngüsünde
+   saklanır. Bitki geçmişinde yalnızca o tarihte bulunduğu ortamın okumaları
+   gösterilir. Atama değişikliği eski ölçümleri değiştirmez.
+7. **Günlük / Fotoğraflar**: döngü başlamadan da not veya fotoğraf eklenebilir.
+   “Bugün” ve “Tüm günler” görünür seçimlerdir. Tüm günler ölçüm bulunan günleri
+   listeler; geçersiz okumalar da gün sayımında yer alır. 60 günden eski kayıtlar
+   “Daha eski günler” ile açılır. Gün seçimi ölçüm özetini ve günlük kayıtlarını
+   birlikte filtreler.
+8. Döngü bitince bitki kimliği aktif kalır, döngü bağlantısı ve yerleşimi kapanır.
+   Aynı bitki başka döngüye dahil edilebilir. Bitki arşivleme ayrı bir işlemdir;
+   önceki döngüler, gözlemler, fotoğraflar ve yerleşimler korunur.
+
+### 0.34.0.dev2 insan incelemesi düzeltmeleri
+
+- Ortamın döngü başlangıcındaki kopyası saklanır; sonraki ortam düzenlemeleri
+  eski döngüyü değiştirmez. Açık başlangıç formundan sonra seçili ortam değişirse
+  işlem durdurulur ve güncel ortamı görmen istenir.
+- IoT keşfi varsayılan olarak mDNS, SSDP/UPnP, ONVIF, Tapo ve Tuya keşif
+  yanıtlarını kullanır. Alt ağdaki bütün adreslerde TCP port kontrolü yalnızca
+  **Geniş ağ envanteri** seçildiğinde yapılır. MAC kayıt sahibi ürün markası,
+  model veya kontrol yeteneği olarak sunulmaz. Kullanıcı tanımı ve cihaz yanıtı
+  ayrıdır. Görülmeyen adaylar geçmiş kayıt olarak korunur.
+- Kart yanıtının zamanı, sayısal ölçüm kalitesi, kalibrasyon ve prob teşhisi
+  ayrıdır. RTD'nin belgeli `-1023` kodu prob yok bildirimi olarak yorumlanır.
+  pH için bağlantı tahmini yapılmaz; `pHext,?` ile sorgulanan ölçek sınırındaki
+  yanıtlar kontrol gerektiren okuma sayılır, günlük ortalamaya katılmaz. Ham
+  yanıt görünür. Önceki sürümün Atlas pH sınır okumaları bir kez yeniden
+  değerlendirilir; ham değer, önceki kalite ve değerlendirme zamanı korunur.
+  Kart prob bağlantısını ayrı bildirmiyorsa bu açıkça yazılır.
+  Kaynaklar: [Atlas pH veri sayfası](https://files.atlas-scientific.com/pH_EZO_Datasheet.pdf),
+  [Atlas RTD veri sayfası](https://files.atlas-scientific.com/EZO_RTD_Datasheet.pdf).
 
 ## Gerçek destek kapsamı
 
@@ -64,7 +91,7 @@ ayrı gösterir. Protokol testinden geçmek fiziksel ürün sertifikasyonu deği
 
 ## Veri ve geliştirme
 
-Çalışma alanları aynı yetkili API'yi kullanır. `tracking.py` bitki/devre ve
+Çalışma alanları aynı yetkili API'yi kullanır. `tracking.py` ortam, bağımsız bitki, döngü bağlantısı ve
 konum geçmişini; `telemetry.py` ölçümleri ve günlük özetleri; `media.py` fotoğraf
 dosyalarını; `monitoring.py` okuma döngüsünü; `features.py` uygulama işlemlerini
 yönetir. Adaptörler `growasist/adapters/`, model kataloğu `atlas_catalog.py`
@@ -82,3 +109,15 @@ Resmi protokol kaynakları: [Atlas veri sayfaları](https://atlas-scientific.com
 [Home Assistant REST](https://developers.home-assistant.io/docs/api/rest/),
 [Paho MQTT](https://eclipse.dev/paho/files/paho.mqtt.python/html/),
 [ONVIF Media](https://www.onvif.org/specs/srv/media/ONVIF-Media-Service-Spec-v1606.pdf).
+
+Geriye uyumluluk için eski `circuits` / `circuit_id` anahtarları ve kimlikleri
+korunur; yeni ortam uçları `/tracking/environments/save` ve
+`/tracking/environments/select` kullanılır. Projeksiyonun `domain_version: 2`
+alanı `memberships` ve `selected_environment_id` içerir. Eski devreler RDWC/su
+ortamı olarak okunur; kimlikleri, ölçümleri ve geçmiş olayları değiştirilmez.
+Daha önce arşivlenmiş bitkiler kendiliğinden yeniden açılmaz.
+
+0.34.0.dev2 doğrulaması: 302 otomatik test; masaüstü ve mobil Chromium'da
+boş günlük, bağımsız bitki/gözlem/fotoğraf, kalıcı ortam seçimi, aynı bitkiyle iki
+döngü, eski günlük, sensör kalite ayrımı ve tarama kapsamı akışları kontrol edildi.
+Fiziksel motor veya priz çalıştırılmadı.
