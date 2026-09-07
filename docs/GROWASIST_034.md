@@ -12,15 +12,19 @@ zorunlu değildir; mevcut Home Assistant istenirse cihaz köprüsü olur.
 2. **Bağlantılar**: Shelly, Tapo/Kasa, Home Assistant, MQTT veya kamerayı seç;
    erişim bilgilerini kaydet, cihazları bul ve kullanılacak olanları ekle.
    Kamera hesap bilgileri ile Tapo bulut hesabı aynı olmak zorunda değildir.
-3. **Ortamlarım**: yöntemi (RDWC, coco, toprak vb.), medyayı ve alanı bir kez
-   kaydet. Çalışma hacmi isteğe bağlıdır. “Bu ortamı kullan” seçimi kalıcıdır;
-   ilk eklenen ortam otomatik seçilir. Seçim menüde de görünür.
+3. **Alanlarım → Alan ekle**: çadır, oda, sera veya raf için ayrı bir kayıt
+   oluştur. Ölçüler ve birden fazla ışık grubu bu alana aittir. İlk ortamı
+   (RDWC, coco, toprak vb.) aynı formda ekleyebilirsin; sonradan aynı alana
+   başka ortamlar da eklenebilir. Ölçüler, ışıklar ve çalışma hacmi isteğe bağlıdır.
+   Üstteki **Seçili alan** menüsü kalıcıdır. Her alanın varsayılan ortamı ayrı hatırlanır.
 4. **Bitkilerim**: döngü veya ortam zorunluluğu olmadan bitki kaydet; gözlem
    ve fotoğraf ekle. Tür kütüphanesiyle gerçek bitki kayıtları ayrıdır.
-5. **Genel Bakış**: yetiştirme başlat. Seçili ortam otomatik kullanılır; her
+5. **Genel Bakış**: seçili alanda yetiştirme başlat. Varsayılan ortam otomatik kullanılır; her
    döngüde yöntem/medya/ortam tekrar seçilmez. Kayıtlı bitkileri dahil edebilir
    veya yeni bitki kayıtları oluşturabilirsin. Otomatik kova numarası uydurulmaz.
-6. **İzleme**: sensörü ölçtüğü ortama bağla. Ölçümler o ortamın aktif döngüsünde
+   Her alan aynı anda kendi aktif döngüsünü yürütebilir. Aynı alanda ikinci aktif
+   döngü başlatılmaz. Bir alanın aşama geçişi veya döngü bitişi diğer alanı etkilemez.
+6. **İzleme**: sensörü ölçtüğü ortama bağla. Ölçümler o ortamın alanındaki aktif döngüde
    saklanır. Bitki geçmişinde yalnızca o tarihte bulunduğu ortamın okumaları
    gösterilir. Atama değişikliği eski ölçümleri değiştirmez.
 7. **Günlük / Fotoğraflar**: döngü başlamadan da not veya fotoğraf eklenebilir.
@@ -51,6 +55,22 @@ zorunlu değildir; mevcut Home Assistant istenirse cihaz köprüsü olur.
   Kart prob bağlantısını ayrı bildirmiyorsa bu açıkça yazılır.
   Kaynaklar: [Atlas pH veri sayfası](https://files.atlas-scientific.com/pH_EZO_Datasheet.pdf),
   [Atlas RTD veri sayfası](https://files.atlas-scientific.com/EZO_RTD_Datasheet.pdf).
+
+### 0.34.0.dev3 alan ve bağımsız döngü düzeltmeleri
+
+- Global ölçü/ışık formu kaldırıldı. Alanlarım ile Alan ve ışık kısayolu aynı
+  alan kayıtlarını yönetir. Alan ve ilk ortam tek işlemle kaydolur; doğrulama
+  hatasında yarım alan veya ortam bırakılmaz.
+- Önceki genel ölçüler tek bir “Mevcut alan” kaydına taşınır. Yeni alanlara
+  kopyalanmaz. Boş ışık bilgisi sahte armatür oluşturmaz. Eski ortam kimlikleri,
+  bitkiler, günlükler ve döngü başlangıcındaki bilgiler korunur.
+- Döngünün başlangıcında alanın ölçüleri, tüm ışıkları ve ortam bilgileri
+  saklanır. Sonraki alan düzenlemeleri bu geçmişi değiştirmez.
+- Aktif döngüler alan bazında saklanır; yeniden başlatma, yedek ve içe aktarma
+  bir alanın döngüsünü diğerinin yerine geçirmez. Açık formdan sonra alan veya
+  döngü değişmişse eski ekranın aşama/bitiş işlemi reddedilir.
+- Sensör kayıtları arayüzde seçili alandan bağımsız olarak bağlı ortamın
+  alanına ve onun aktif döngüsüne yazılır. Aynı ışık kontrolü iki aktif alana atanamaz.
 
 ## Gerçek destek kapsamı
 
@@ -112,8 +132,12 @@ Resmi protokol kaynakları: [Atlas veri sayfaları](https://atlas-scientific.com
 
 Geriye uyumluluk için eski `circuits` / `circuit_id` anahtarları ve kimlikleri
 korunur; yeni ortam uçları `/tracking/environments/save` ve
-`/tracking/environments/select` kullanılır. Projeksiyonun `domain_version: 2`
-alanı `memberships` ve `selected_environment_id` içerir. Eski devreler RDWC/su
+`/tracking/environments/select` kullanılır. Alanlar için `/tracking/areas/save`
+ve `/tracking/areas/select` uçları vardır. `domain_version: 3` projeksiyonu
+`areas`, `selected_area_id`, alan başına `selected_environment_id`, ortamda
+`area_id` ve bitki döngü bağlantılarını içerir. Döngü koleksiyonunda `scope: area`
+ve `selected_area_id` bulunur; `active_id` yalnız seçili alanın aktif döngüsüdür.
+Eski devreler RDWC/su
 ortamı olarak okunur; kimlikleri, ölçümleri ve geçmiş olayları değiştirilmez.
 Daha önce arşivlenmiş bitkiler kendiliğinden yeniden açılmaz.
 
@@ -121,3 +145,9 @@ Daha önce arşivlenmiş bitkiler kendiliğinden yeniden açılmaz.
 boş günlük, bağımsız bitki/gözlem/fotoğraf, kalıcı ortam seçimi, aynı bitkiyle iki
 döngü, eski günlük, sensör kalite ayrımı ve tarama kapsamı akışları kontrol edildi.
 Fiziksel motor veya priz çalıştırılmadı.
+
+0.34.0.dev3 doğrulaması: 313 otomatik test; son küçük düzenlemelerden sonra
+alan, bitki takibi ve HTTP servisinin ilgili 62 testi yeniden geçti. Chromium'da
+iki farklı alan/ışık kurulumu, eşzamanlı döngüler, yeniden açılma, bağımsız aşama
+ve bitiş, aynı alanda ikinci ortam ve kalıcı varsayılan seçimi kontrol edildi.
+390 px mobil ekranda boş ölçü ve ışıkla alan oluşturma da doğrulandı.

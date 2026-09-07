@@ -91,3 +91,33 @@
 .ga-toolbar button[aria-pressed="true"] { border-color: var(--accent, #35b3cb); color: var(--accent, #35b3cb); }
 
 .nav-item[data-view="environments"] span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Area selection remains visible while following any area's independent cycle. */
+.ga-area-context { width: min(320px, 42%); }
+.ga-area-context label { display: grid; gap: 6px; }
+.ga-area-context label > span, .ga-area-context small { color: var(--muted); font-size: 12px; }
+.ga-area-context select { width: 100%; padding: 10px 12px; }
+.ga-area-context small { display: block; margin-top: 6px; overflow-wrap: anywhere; }
+.ga-area { padding: 28px 0; border-top: 1px solid var(--line); }
+.ga-area.is-selected { border-top-color: var(--water); }
+.ga-area-kind { font-size: 12px; color: var(--muted); }
+.ga-area.is-selected .ga-area-kind { color: var(--water); }
+.ga-area h2 { margin: 6px 0; }
+.ga-area-lights { display: flex; gap: 12px 24px; flex-wrap: wrap; padding: 20px 0; font-size: 13px; }
+.ga-area-lights span { color: var(--muted); }
+.ga-area-environment, .ga-area-cycle { display: flex; justify-content: space-between; align-items: center; gap: 20px; padding: 18px 0; }
+.ga-area-environment { border-top: 1px solid var(--line); }
+.ga-area-environment small, .ga-area-cycle small { display: block; color: var(--muted); margin-top: 6px; }
+.ga-area-cycle { margin-top: 18px; padding: 18px; background: var(--reservoir); border-radius: 8px; }
+.ga-area-form-section { margin: 24px 0; padding-top: 18px; border-top: 1px solid var(--line); }
+.ga-dimensions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.ga-light-fields { border: 1px solid var(--line); border-radius: 8px; padding: 18px; margin: 18px 0; min-width: 0; }
+.ga-light-fields legend { color: var(--muted); padding: 0 8px; }
+.ga-light-fields [data-remove-light] { margin-top: 14px; }
+.ga-first-environment { border: 0; padding: 16px 0 0; min-width: 0; }
+@media (max-width: 640px) {
+  .topbar { flex-wrap: wrap; gap: 18px; }
+  .ga-area-context { width: 100%; }
+  .ga-area-environment, .ga-area-cycle { align-items: flex-start; flex-direction: column; gap: 14px; }
+  .ga-dimensions { grid-template-columns: 1fr; }
+  .ga-area .ga-section-head { flex-wrap: wrap; }
+}

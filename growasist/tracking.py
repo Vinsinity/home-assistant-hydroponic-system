@@ -16,6 +16,7 @@ from uuid import uuid4
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from custom_components.hydroponic_system.journal import append_event, make_event
+from .areas import migrate_areas, sync_selected_area, validate_area, number
 
 if TYPE_CHECKING:
     from .storage import GrowAsistStore
@@ -27,7 +28,7 @@ _ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 def empty_tracking() -> dict[str, Any]:
     """Return a fresh projection; existing cultivations need no destructive migration."""
-    return {"schema_version": TRACKING_SCHEMA_VERSION, "circuits": {}, "plants": {}, "placements": [], "memberships": [], "selected_environment_id": "", "domain_version": 2}
+    return {"schema_version": TRACKING_SCHEMA_VERSION, "circuits": {}, "plants": {}, "placements": [], "memberships": [], "selected_environment_id": "", "domain_version": 3, "areas": {}, "selected_area_id": ""}
 
 
 def _identifier(value: Any, field: str, *, optional: bool = False) -> str:
@@ -63,6 +64,8 @@ def _tracking(state: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("Desteklenmeyen bitki takip şeması")
     for key, default in empty_tracking().items():
         tracking.setdefault(key, deepcopy(default))
+    if not isinstance(tracking['areas'], dict):
+        raise ValueError('Alan kayıtları geçersiz')
     if not isinstance(tracking["circuits"], dict) or not isinstance(tracking["plants"], dict) or not isinstance(tracking["placements"], list) or not isinstance(tracking["memberships"], list):
         raise ValueError("Bitki takip verisi geçersiz")
     # Keep legacy circuit identifiers so existing telemetry, photos and journal
@@ -81,6 +84,7 @@ def _tracking(state: dict[str, Any]) -> dict[str, Any]:
                 if not cultivation.get("active", True) and plant.get("status") != "archived":
                     plant["cultivation_id"] = ""
         tracking["memberships_migrated"] = True
+    migrate_areas(state, tracking)
     return tracking
 
 
@@ -175,14 +179,95 @@ class TrackingService:
         append_event(state, event)
         return event
 
-    def upsert_circuit(self, payload: dict[str, Any]) -> dict[str, Any]:
+    def upsert_area(self, payload: dict[str, Any]) -> dict[str, Any]:
         values = _payload(payload)
         state = self.store.load_state()
+        tracking = _tracking(state)
+        area_id = _identifier(values.get("area_id") or values.get("id") or uuid4().hex, "Alan kimliği")
+        previous = deepcopy(tracking["areas"].get(area_id, {}))
+        merged = {**previous, **values}
+        when = _when({}, merged.get("timezone", "Europe/Istanbul"))
+        dimensions = merged.get("dimensions", {})
+        if not isinstance(dimensions, dict):
+            raise ValueError("Alan ölçüleri bir nesne olmalı")
+        record = {"id": area_id, "name": _text(merged.get("name"), "Alan adı", required=True),
+            "kind": merged.get("kind", "tent"), "location": _text(merged.get("location"), "Konum"),
+            "dimensions": {k: number(dimensions.get(k), label, 10000) for k,label in
+                (("width_cm","Genişlik"),("depth_cm","Derinlik"),("height_cm","Yükseklik"))},
+            "timezone": when["timezone"], "lights": [], "status": merged.get("status", "active"),
+            "selected_environment_id": previous.get("selected_environment_id", ""),
+            "created_at": previous.get("created_at", when["created_at"]), "updated_at": when["created_at"]}
+        if not isinstance(record["status"], str) or record["status"] not in {"active", "archived"}:
+            raise ValueError("Alan durumu geçersiz")
+        if any(a["id"] != area_id and a["name"].casefold() == record["name"].casefold() for a in tracking["areas"].values()):
+            raise ValueError("Bu alan adı zaten kullanılıyor")
+        if record["status"] == "archived":
+            if any(g.get("active") and g.get("area_id") == area_id for g in state.get("cultivations", {}).get("records", {}).values()):
+                raise ValueError("Alanı arşivlemeden önce döngüsünü tamamlayın")
+            if any(e.get("area_id") == area_id and e.get("status") != "archived" for e in tracking["circuits"].values()):
+                raise ValueError("Alanı arşivlemeden önce ortamlarını taşıyın veya arşivleyin")
+        lights = merged.get("lights", [])
+        if not isinstance(lights, list) or len(lights) > 100:
+            raise ValueError("Işıklar liste olmalı; en fazla 100 grup eklenebilir")
+        for light in lights:
+            if not isinstance(light, dict):
+                raise ValueError("Işık kaydı geçersiz")
+            record["lights"].append({**deepcopy(light), "id": _identifier(light.get("id") or uuid4().hex, "Işık kimliği"),
+                **{k: _text(light.get(k), k, 128) for k in ("device_id","brand","model")},
+                "fixture_count": number(light.get("fixture_count", 1), "Armatür sayısı", 1000, integer=True) or 1,
+                "power_w_each": number(light.get("power_w_each"), "Armatür gücü", 100000),
+                "height_cm": number(light.get("height_cm"), "Işık uzaklığı", 10000)})
+        validate_area(record, tracking, state)
+        tracking["areas"][area_id] = record
+        for environment in tracking["circuits"].values():
+            if environment.get("area_id") == area_id:
+                environment["area"] = record["name"]
+        self._event(state, "area_updated", None, when, record["name"],
+            {"area_id": area_id, "previous": previous, "current": deepcopy(record)})
+        if values.get("environment") is not None:
+            if previous or not isinstance(values["environment"], dict):
+                raise ValueError("İlk ortam yalnızca yeni alanla birlikte eklenebilir")
+            if any(values["environment"].get(k) for k in ("id", "environment_id", "circuit_id")):
+                raise ValueError("Yeni alanla birlikte yeni bir ortam oluşturun; mevcut ortamı Düzenle ile taşıyın")
+            environment = {**values["environment"], "area_id": area_id,
+                "name": values["environment"].get("name") or record["name"] + " ortamı", "timezone": record["timezone"]}
+            self.upsert_circuit(environment, _state=state)
+        if record["status"] == "active" and (values.get("select_after_save") is True or not tracking.get("selected_area_id")):
+            tracking["selected_area_id"] = area_id
+        elif record["status"] == "archived" and tracking.get("selected_area_id") == area_id:
+            tracking["selected_area_id"] = ""
+        sync_selected_area(state, tracking)
+        self.store.save_state(state)
+        return deepcopy(tracking["areas"][area_id])
+
+    def select_area(self, payload: dict[str, Any]) -> dict[str, Any]:
+        state = self.store.load_state()
+        tracking = _tracking(state)
+        area_id = _identifier(payload.get("area_id"), "Alan kimliği")
+        area = tracking["areas"].get(area_id)
+        if not area or area.get("status") == "archived":
+            raise ValueError("Aktif bir yetiştirme alanı seçin")
+        tracking["selected_area_id"] = area_id
+        sync_selected_area(state, tracking)
+        self.store.save_state(state)
+        return deepcopy(area)
+
+    def upsert_circuit(self, payload: dict[str, Any], *, _state=None) -> dict[str, Any]:
+        values = _payload(payload)
+        state = _state if _state is not None else self.store.load_state()
         tracking = _tracking(state)
         circuit_id = _identifier(values.get("environment_id") or values.get("circuit_id") or values.get("id") or uuid4().hex, "Devre kimliği")
         previous = deepcopy(tracking["circuits"].get(circuit_id, {}))
         merged = {**previous, **values}
-        zone_name = _text(merged.get("timezone", "UTC"), "Saat dilimi", required=True)
+        area_id = _identifier(merged.get("area_id"), "Alan kimliği", optional=True)
+        area = tracking["areas"].get(area_id, {})
+        if area_id and (not area or area.get("status") == "archived"):
+            raise ValueError("Aktif bir yetiştirme alanı seçin")
+        if previous and area_id != previous.get("area_id", "") and (
+                any(g.get("active") and g.get("environment_id") == circuit_id for g in state.get("cultivations", {}).get("records", {}).values())
+                or any(p.get("circuit_id") == circuit_id and not p.get("ended_at") for p in tracking["placements"])):
+            raise ValueError("Kullanımdaki ortamı başka alana taşımadan önce döngüyü ve yerleşimleri tamamlayın")
+        zone_name = _text(merged.get("timezone", area.get("timezone", "UTC")), "Saat dilimi", required=True)
         when = _when(values, zone_name)
         try:
             volume = float(merged.get("working_volume_l") or 0)
@@ -198,7 +283,7 @@ class TrackingService:
         if status == "archived" and any(item["circuit_id"] == circuit_id and not item.get("ended_at") for item in tracking["placements"]):
             raise ValueError("Devreyi arşivlemeden önce bitkileri taşıyın veya arşivleyin")
         record = {"id": circuit_id, "name": _text(merged.get("name"), "Devre adı", required=True),
-                  "area": _text(merged.get("area"), "Alan"), "working_volume_l": round(volume, 3),
+                  "area_id": area_id, "area": area.get("name") or _text(merged.get("area"), "Alan"), "working_volume_l": round(volume, 3),
                   "timezone": zone_name, "status": status,
                   "growing_method": _text(merged.get("growing_method", "RDWC"), "Yöntem", 64, required=True),
                   "growing_medium": _text(merged.get("growing_medium", "Water only"), "Medya", 96),
@@ -211,7 +296,14 @@ class TrackingService:
             tracking["selected_environment_id"] = ""
         elif status == "active" and not tracking.get("selected_environment_id"):
             tracking["selected_environment_id"] = circuit_id
-        self.store.save_state(state)
+        if area_id and status == "active" and not area.get("selected_environment_id"):
+            area["selected_environment_id"] = circuit_id
+        for a in tracking["areas"].values():
+            if a.get("selected_environment_id") == circuit_id and (a["id"] != area_id or status == "archived"):
+                a["selected_environment_id"] = next((e["id"] for e in tracking["circuits"].values() if e.get("area_id") == a["id"] and e.get("status") != "archived" and e["id"] != circuit_id), "")
+        sync_selected_area(state, tracking)
+        if _state is None:
+            self.store.save_state(state)
         return deepcopy(record)
 
     def select_environment(self, payload: dict[str, Any]) -> dict[str, Any]:
@@ -220,6 +312,14 @@ class TrackingService:
         environment_id = _identifier(payload.get("environment_id"), "Ortam kimliği")
         record = _circuit(tracking, environment_id, active=True)
         tracking["selected_environment_id"] = environment_id
+        area_id = record.get("area_id")
+        if area_id:
+            area = tracking["areas"].get(area_id)
+            if not area or area.get("status") == "archived":
+                raise ValueError("Ortamın alanı aktif değil")
+            area["selected_environment_id"] = environment_id
+            tracking["selected_area_id"] = area_id
+            sync_selected_area(state, tracking)
         self.store.save_state(state)
         return deepcopy(record)
 
@@ -258,6 +358,8 @@ class TrackingService:
             raise ValueError("Arşivlenmiş bitki değiştirilemez; gözlem ekleyebilirsiniz")
         circuit_id = _identifier(merged.get("circuit_id"), "Devre kimliği", optional=True)
         circuit = _circuit(tracking, circuit_id, active=True) if circuit_id else {}
+        if circuit and cultivation.get("active") and cultivation.get("area_id") and circuit.get("area_id") != cultivation["area_id"]:
+            raise ValueError("Bitkinin ortamı aktif döngüsünün alanında olmalı")
         slot = _text(merged.get("slot"), "Kova/konum", 64)
         if slot and not circuit_id:
             raise ValueError("Kova/konum için devre seçin")
@@ -406,6 +508,9 @@ class TrackingService:
             raise ValueError("Arşivlenmiş bitki taşınamaz")
         circuit_id = _identifier(values.get("circuit_id"), "Devre kimliği", optional=True)
         circuit = _circuit(tracking, circuit_id, active=True) if circuit_id else tracking["circuits"].get(plant.get("circuit_id"), {})
+        cultivation = state.get("cultivations", {}).get("records", {}).get(plant.get("cultivation_id"), {})
+        if circuit_id and cultivation.get("active") and cultivation.get("area_id") and circuit.get("area_id") != cultivation["area_id"]:
+            raise ValueError("Aktif döngüdeki bitkiyi başka bir alana taşımadan önce döngüsünü tamamlayın")
         slot = _text(values.get("slot"), "Kova/konum", 64)
         if slot and not circuit_id:
             raise ValueError("Kova/konum için devre seçin")
@@ -461,8 +566,8 @@ class TrackingService:
         self.store.save_state(state)
         return deepcopy(event)
 
-    def overview(self, cultivation_id: str | None = None) -> dict[str, Any]:
-        state = self.store.load_state()
+    def overview(self, cultivation_id: str | None = None, *, _state=None) -> dict[str, Any]:
+        state = _state if _state is not None else self.store.load_state()
         tracking = deepcopy(_tracking(state))
         if cultivation_id:
             _cultivation(state, _identifier(cultivation_id, "Parti kimliği"))
@@ -488,8 +593,8 @@ def merge_tracking_import(state: dict[str, Any], incoming: Any, incoming_binding
     if not isinstance(incoming, dict):
         raise ValueError("İçe aktarılan takip verisi bir nesne olmalı")
     current = deepcopy(_tracking(state))
-    other = deepcopy(_tracking({"tracking": incoming}))
-    for key in ("circuits", "plants"):
+    other = deepcopy(_tracking({**deepcopy(state), "tracking": deepcopy(incoming)}))
+    for key in ("areas", "circuits", "plants"):
         for record_id, record in other[key].items():
             if record_id in current[key] and current[key][record_id] != record:
                 raise ValueError(f"İçe aktarma çakışması: {key}/{record_id}; mevcut takip kaydı korunuyor")
@@ -513,6 +618,8 @@ def merge_tracking_import(state: dict[str, Any], incoming: Any, incoming_binding
             current["memberships"].append(deepcopy(membership))
     if not current.get("selected_environment_id"):
         current["selected_environment_id"] = other.get("selected_environment_id", "")
+    if not current.get("selected_area_id"):
+        current["selected_area_id"] = other.get("selected_area_id", "")
     _validate_tracking_import(current, state)
     bindings = deepcopy(state.get("channel_bindings", {}))
     if not isinstance(bindings, dict) or (incoming_bindings is not None and not isinstance(incoming_bindings, dict)):
@@ -531,6 +638,7 @@ def merge_tracking_import(state: dict[str, Any], incoming: Any, incoming_binding
         bindings.setdefault(key, deepcopy(record))
     state["tracking"] = current
     state["channel_bindings"] = bindings
+    sync_selected_area(state, current)
 
 
 def _validate_tracking_import(tracking: dict[str, Any], state: dict[str, Any]) -> None:
@@ -543,7 +651,23 @@ def _validate_tracking_import(tracking: dict[str, Any], state: dict[str, Any]) -
         except (ValueError, TypeError):
             raise ValueError("Yerleşim zamanı geçersiz") from None
 
+    for key, area in tracking["areas"].items():
+        if not isinstance(area, dict) or area.get("id") != _identifier(key, "Alan kimliği"):
+            raise ValueError("Alan kimliği uyuşmuyor")
+        _text(area.get("name"), "Alan adı", required=True)
+        _zone(area.get("timezone", "Europe/Istanbul"))
+        validate_area(area, tracking, state, importing=True)
+    for grow in state.get("cultivations", {}).get("records", {}).values():
+        if grow.get("area_id") and grow["area_id"] not in tracking["areas"]:
+            raise ValueError("Döngünün alanı bulunamadı")
+        env = tracking["circuits"].get(grow.get("environment_id"), {})
+        if grow.get("active") and grow.get("area_id") and env and env.get("area_id") != grow["area_id"]:
+            raise ValueError("Aktif döngünün ortamı ve alanı uyuşmuyor")
+    if tracking.get("selected_area_id") and tracking["selected_area_id"] not in tracking["areas"]:
+        raise ValueError("Seçili alan bulunamadı")
     for key, circuit in tracking["circuits"].items():
+        if circuit.get("area_id") and circuit["area_id"] not in tracking["areas"]:
+            raise ValueError("Ortamın alanı bulunamadı")
         if not isinstance(circuit, dict) or circuit.get("id") != _identifier(key, "Devre kimliği"):
             raise ValueError("Devre kaydı kimliği uyuşmuyor")
         _text(circuit.get("name"), "Devre adı", required=True)

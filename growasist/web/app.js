@@ -29,7 +29,7 @@ const eventLabels = {
   photo: "Fotoğraf",
   alarm: "Alarm",
   ai_recommendation: "Grow Assistant önerisi",
-  plant_registered: "Bitki eklendi", plant_updated: "Bitki güncellendi", plant_moved: "Bitki taşındı", plant_archived: "Bitki arşivlendi", plant_observation: "Bitki gözlemi", media_attachment: "Fotoğraf", circuit_updated: "Devre güncellendi",
+  plant_registered: "Bitki eklendi", plant_updated: "Bitki güncellendi", plant_moved: "Bitki taşındı", plant_archived: "Bitki arşivlendi", plant_observation: "Bitki gözlemi", media_attachment: "Fotoğraf", area_updated: "Alan güncellendi", circuit_updated: "Ortam güncellendi",
 };
 const eventSymbols = {
   cultivation_started: "↗", cultivation_finished: "■", stage_transition: "→",
@@ -43,7 +43,7 @@ const growingMedia = [["","Seçin"],["Expanded clay","Kil bilyesi"],["Rockwool",
 const viewMeta = {
   today: ["Yetiştirme", "Genel Bakış"],
   journal: ["Yetiştirme", "Günlük"],
-  monitoring: ["Cihazlar", "İzleme"], tracking: ["Yetiştirme", "Bitkilerim"], environments: ["Yetiştirme", "Ortamlarım"], photos: ["Yetiştirme", "Fotoğraflar"], connections: ["Cihazlar", "Bağlantılar"],
+  monitoring: ["Cihazlar", "İzleme"], tracking: ["Yetiştirme", "Bitkilerim"], environments: ["Yetiştirme", "Alanlarım"], photos: ["Yetiştirme", "Fotoğraflar"], connections: ["Cihazlar", "Bağlantılar"],
   dosing: ["Yetiştirme", "Dozaj"],
   setup: ["Sistem", "Alan ve ışık"],
 };
@@ -168,9 +168,7 @@ function syncNavigation() {
   document.querySelector('[data-rail-count="profiles"]').textContent = `${growProfileOptions().length} profil`;
   document.querySelector('[data-rail-count="nutrients"]').textContent = `${ownedNutrients().length} ürün`;
   document.querySelector('[data-rail-count="hardware"]').textContent = `${state.hardware?.device_assignments?.length || 0} cihaz`;
-  const environment = state.tracking?.circuits?.[state.tracking?.selected_environment_id];
-  const environmentNav = document.querySelector('[data-view="environments"] span:last-child');
-  if (environmentNav) { environmentNav.textContent = environment ? `Ortam: ${environment.name}` : "Ortamlarım"; environmentNav.title = environment?.name || "Ortamlarım"; }
+  gaRenderAreaSelector();
   const iotCount = Object.values(state.device_registry?.devices || {}).length;
   document.querySelector('[data-rail-count="iot"]').textContent = `${iotCount} tanımlı`;
 }
@@ -266,7 +264,7 @@ function renderToday() {
     ["Yöntem", identity.growing_method || "—"],
     ["Medya", identity.growing_medium || "—"],
     ["Işık hedefi", stageTarget.photoperiod != null ? `${stageTarget.photoperiod} saat · %${stageTarget.light_intensity}` : "—"],
-    ["Armatür", lighting.model || lighting.brand || "Henüz tanımlanmadı"],
+    ["Armatürler", (grow.area_snapshot?.lights || []).map((l) => `${l.model || l.brand || "Armatür"} · ${l.fixture_count || 1} adet`).join(", ") || lighting.model || lighting.brand || "Henüz tanımlanmadı"],
     ["Yetiştirme profili", identity.grow_profile_name || grow.grow_profile_snapshot?.name || "—"],
     ["Besin seçimi", identity.nutrient_program || "Henüz seçilmedi"],
   ];
@@ -325,7 +323,7 @@ function optionRows(choices, selected) {
 
 function renderSetup() {
   const modules = [
-    ["overview", "Alan ve ışık", "Yöntem, medya ve armatür"],
+    ["overview", "Alanlar ve ışıklar", "Çadır, oda ve ortamlar"],
     ["plants", "Bitki kütüphanesi", `${plantOptions().length} tür`],
     ["profiles", "Profiller", `${growProfileOptions().length} yetiştirme profili`],
     ["nutrients", "Besinler", `${ownedNutrients().length} ürün`],
@@ -333,7 +331,7 @@ function renderSetup() {
     ["iot", "IoT cihazları", `${Object.values(state.device_registry?.devices || {}).length} tanımlı`],
   ];
   const descriptions = {
-    overview: ["Sistem", "Yöntemini, yetiştirme medyanı ve ışığını tanımla."],
+    overview: ["Sistem", "Her alanın ölçülerini, ışıklarını ve ortamlarını ayrı yönet."],
     plants: ["Kütüphane", "Bitki türlerini, çeşitleri ve kaynakları yönet."],
     profiles: ["Kütüphane", "Bağımsız profiller oluştur, kopyala, düzenle veya sil."],
     nutrients: ["Kütüphane", "Marka ürünlerini incele ve gerçekten kullandıklarını kendi listene ekle."],
@@ -361,30 +359,7 @@ function renderSetup() {
 }
 
 function renderSetupOverview(panel) {
-  const profile = state.system_profile || {};
-  const area = profile.cabin || {};
-  const system = profile.system || {};
-  const light = profile.lighting || {};
-  const lightDevices = Object.values(state.device_registry?.devices || {}).filter((item) => ["light_dimmer","light_power"].includes(item.role));
-  const lightChoices = [["", lightDevices.length ? "Işık kontrolü seçin" : "Henüz ışık kontrolü eklenmedi"], ...lightDevices.map((item) => [item.id, `${item.name || item.model || item.host} · ${item.role === "light_dimmer" ? "Dimmer" : "Aç / kapat"}`])];
-  panel.innerHTML = `<form data-setup-form>
-    <section class="setup-section"><header><h3>Yetiştirme ortamı</h3><p>Yöntem, medya ve çalışma hacmi seçili ortamda saklanır.</p></header><button class="secondary-button" type="button" data-setup-environment>Ortamlarımı düzenle →</button></section>
-    <section class="setup-section"><header><h3>Işık</h3><p>Kullandığın armatürün temel bilgileri.</p></header><div class="field-grid simple-grid">
-      ${field("lighting","device_id","Bağlı ışık kontrolü",light.device_id,{choices:lightChoices})}${field("lighting","model","Armatür / model",light.model)}
-      ${field("lighting","fixture_count","Armatür sayısı",light.fixture_count,{type:"number",min:1})}
-      ${field("lighting","power_w_each","Her birinin gücü · W",light.power_w_each,{type:"number",min:0})}
-    </div></section>
-    <details class="advanced-settings"><summary>Diğer ölçüler</summary><div class="field-grid">
-      ${field("cabin","width_cm","Alan genişliği · cm",area.width_cm,{type:"number",min:0,step:"0.1"})}
-      ${field("cabin","depth_cm","Alan derinliği · cm",area.depth_cm,{type:"number",min:0,step:"0.1"})}
-      ${field("cabin","height_cm","Alan yüksekliği · cm",area.height_cm,{type:"number",min:0,step:"0.1"})}
-      ${field("lighting","brand","Işık markası",light.brand)}
-      ${field("lighting","height_cm","Işığın bitkiye uzaklığı · cm",light.height_cm,{type:"number",min:0,step:"0.1"})}
-    </div></details>
-    <div class="setup-save"><button class="primary-button" type="submit">Kurulumu kaydet</button></div>
-  </form>`;
-  panel.querySelector("[data-setup-environment]").onclick = () => navigateTo("environments");
-  panel.querySelector("[data-setup-form]").addEventListener("submit", saveSetup);
+  renderAreasWorkspace(panel);
 }
 
 function stageTargetFields(stage, target) {
@@ -966,7 +941,7 @@ function openStartDialog() {
     kicker: "Yeni yetiştirme",
     title: "Yetiştirmeyi başlat",
     submitLabel: "Yetiştirmeyi başlat",
-    body: `<p class="start-lead">Seçili ortam: <b>${html(environment.name)}</b> · ${html(environment.growing_method)} · ${html(environment.growing_medium)}. Bu ortam otomatik kullanılacak.</p><input type="hidden" name="expected_environment_id" value="${html(environment.id)}">
+    body: `<p class="start-lead">Alan: <b>${html(gaSelectedArea()?.name || "Alan atanmamış")}</b> · Ortam: <b>${html(environment.name)}</b> · ${html(environment.growing_method)} · ${html(environment.growing_medium)}. Bu ortam otomatik kullanılacak.</p><input type="hidden" name="expected_area_id" value="${html(gaSelectedArea()?.id || "")}"><input type="hidden" name="expected_environment_id" value="${html(environment.id)}">
       ${availablePlants.length ? `<fieldset class="ga-cycle-plants"><legend>Kayıtlı bitkilerimi dahil et</legend>${availablePlants.map((p) => `<label class="ga-checkbox"><input type="checkbox" name="tracked_plant_ids" value="${html(p.id)}"><span>${html(p.label)} · ${html(p.species)}</span></label>`).join("")}</fieldset>` : ""}
       <div class="dialog-grid start-core">
         <label><span>Döngü planının türü</span><select name="plant_id" data-plant-select>${plants.map((plant) => `<option value="${html(plant.id)}">${html(plant.name)}</option>`).join("")}<option value="">Diğer / kendi bitkim</option></select></label>
@@ -1158,6 +1133,7 @@ async function submitStartGrow(formData) {
     payload.cultivar = cultivarChoice;
   }
   await api("/api/v1/cultivations/start", { method: "POST", body: JSON.stringify(payload) });
+  gaTrackingUI.cultivationId = payload.cultivation_id;
   dialog.close();
   await loadState();
   showToast("Yetiştirme ve ilk aşama kalıcı günlüğe eklendi.");
@@ -1170,7 +1146,7 @@ function openJournalDialog(type = "user_note") {
     kicker: "Günlük",
     title: "Bugüne kayıt ekle",
     submitLabel: "Günlüğe ekle",
-    body: `<p class="dialog-note">Kaydedilen olay değiştirilmez. Yanlış bir bilgi olursa açıklayan yeni bir not ekleyin.</p><div class="dialog-grid">
+    body: `<input type="hidden" name="cultivation_id" value="${html(state.active_cultivation?.id || "")}"><p class="dialog-note">Kaydedilen olay değiştirilmez. Yanlış bir bilgi olursa açıklayan yeni bir not ekleyin.</p><div class="dialog-grid">
       <label><span>Kayıt türü</span><select name="type" data-event-type>${types.map(([value,label]) => `<option value="${value}" ${value === type ? "selected" : ""}>${label}</option>`).join("")}</select></label>
       <label><span>Tarih</span><input name="local_date" type="date" value="${localDate()}" max="${localDate()}" required></label>
       <label data-amount-field hidden><span>Miktar · <i data-event-unit></i></span><input name="amount" type="number" min="0.01" step="0.01"></label>
@@ -1196,7 +1172,7 @@ async function submitJournalEvent(formData) {
   const units = { water_added: "L", water_changed: "L", nutrient_dose: "ml", ph_dose: "ml", reservoir_volume: "L" };
   const values = units[type] ? { amount: Number(amount), unit: units[type] } : {};
   await api("/api/v1/journal/events", { method: "POST", body: JSON.stringify({
-    type, local_date: formData.get("local_date"), note: formData.get("note"), values, event_id: id(),
+    cultivation_id:formData.get("cultivation_id"), type, local_date: formData.get("local_date"), note: formData.get("note"), values, event_id: id(),
   }) });
   dialog.close();
   await loadState();
@@ -1208,7 +1184,7 @@ async function changeStage(stage) {
   const label = state.stage_labels[stage] || stage;
   if (!confirm(`${label} aşamasına geçilsin mi? Bu geçiş günlüğe eklenecek.`)) return;
   try {
-    await api("/api/v1/cultivations/stage", { method: "POST", body: JSON.stringify({ stage, local_date: localDate() }) });
+    await api("/api/v1/cultivations/stage", { method: "POST", body: JSON.stringify({ stage, local_date: localDate(), cultivation_id:state.active_cultivation?.id, expected_area_id:gaSelectedArea()?.id || "" }) });
     await loadState();
     showToast(`${label} aşamasına geçildi.`);
   } catch (error) { showToast(error.message, true); }
@@ -1217,7 +1193,7 @@ async function changeStage(stage) {
 async function finishGrow() {
   if (!confirm("Aktif yetiştirme tamamlanıp arşive alınsın mı? Günlük kayıtları silinmeyecek.")) return;
   try {
-    await api("/api/v1/cultivations/finish", { method: "POST", body: JSON.stringify({ local_date: localDate() }) });
+    await api("/api/v1/cultivations/finish", { method: "POST", body: JSON.stringify({ local_date: localDate(), cultivation_id:state.active_cultivation?.id, expected_area_id:gaSelectedArea()?.id || "" }) });
     await loadState();
     showToast("Yetiştirme arşive alındı; günlük korundu.");
   } catch (error) { showToast(error.message, true); }

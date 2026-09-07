@@ -53,16 +53,19 @@ class MonitoringWorker:
         key = item.get("device_id", "") + "/" + item.get("channel_id", "")
         binding = bindings.get(key) or bindings.get(item.get("device_id", "")) or {}
         item["circuit_id"] = binding.get("circuit_id", "")
-        active = state.get("cultivations", {}).get("active_id")
         circuit_grows = {
             plant.get("cultivation_id")
             for plant in state.get("tracking", {}).get("plants", {}).values()
             if plant.get("circuit_id") == item["circuit_id"] and plant.get("status") != "archived"
         } if item["circuit_id"] else set()
-        active_record = state.get("cultivations", {}).get("records", {}).get(active, {})
-        environment_matches = bool(item["circuit_id"] and active_record.get("environment_id") == item["circuit_id"])
+        environment = state.get("tracking", {}).get("circuits", {}).get(item["circuit_id"], {})
+        item["area_id"] = environment.get("area_id", "")
+        matches = [g["id"] for g in state.get("cultivations", {}).get("records", {}).values()
+                   if g.get("active") and item["circuit_id"] and
+                   ((item["area_id"] and g.get("area_id") == item["area_id"]) or
+                    g.get("environment_id") == item["circuit_id"] or g["id"] in circuit_grows)]
         item["environment_id"] = item["circuit_id"]
-        item["cultivation_id"] = active if active and (environment_matches or active in circuit_grows) else ""
+        item["cultivation_id"] = matches[0] if len(matches) == 1 else ""
         item.setdefault("stale_after_seconds", interval * 3)
         return item
 
@@ -115,4 +118,3 @@ class MonitoringWorker:
             return [{**item, "device_id": device["id"]} for item in rows]
         except Exception as error:
             return self.service.telemetry.mark_unavailable(device["id"], f"Bağlantı kurulamadı ({type(error).__name__})")
-

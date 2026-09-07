@@ -34,6 +34,7 @@ EVENT_TYPES = frozenset(
         "ai_recommendation",
         "ai_decision",
         "legacy_import",
+        "area_updated",
         "circuit_updated",
         "plant_cycle_started",
         "plant_cycle_finished",
@@ -399,9 +400,27 @@ def new_cultivation(
 def active_cultivation(data: dict[str, Any]) -> dict[str, Any] | None:
     """Return the active record, if the collection invariant is satisfied."""
     collection = data.get("cultivations", {})
+    if collection.get("scope") == "area":
+        return next((record for record in collection.get("records", {}).values()
+                     if record.get("active") and record.get("area_id", "") == collection.get("selected_area_id", "")), None)
     active_id = collection.get("active_id")
     record = collection.get("records", {}).get(active_id) if active_id else None
     return record if isinstance(record, dict) and record.get("active") else None
+
+
+def _normalize_area_activity(collection: dict[str, Any]) -> bool:
+    """Keep one active cycle per physical area; never close another area's cycle."""
+    active_by_area = {}
+    for record_id, record in collection.get("records", {}).items():
+        if record.get("active"):
+            area_id = record.get("area_id", "")
+            if area_id in active_by_area:
+                raise ValueError("Aynı alanda birden fazla aktif döngü var; kayıtlar korunarak çakışma çözülmeli")
+            active_by_area[area_id] = record_id
+    active_id = active_by_area.get(collection.get("selected_area_id", ""))
+    changed = collection.get("active_id") != active_id
+    collection["active_id"] = active_id
+    return changed
 
 
 def append_event(data: dict[str, Any], event: dict[str, Any]) -> dict[str, Any]:
@@ -421,6 +440,8 @@ def start_cultivation(
     if active_cultivation(data) is not None:
         raise ValueError("A cultivation is already active")
     collection = data.setdefault("cultivations", empty_cultivations())
+    if collection.get("scope") == "area" and record.get("area_id", "") != collection.get("selected_area_id", ""):
+        raise ValueError("Döngünün alanı seçili alanla uyuşmuyor")
     record_id = record["id"]
     if record_id in collection.setdefault("records", {}):
         raise ValueError("Cultivation id already exists")
@@ -447,6 +468,9 @@ def start_cultivation(
                 "nutrient_program_snapshot": record.get("nutrient_program_snapshot", {}),
                 "iot_snapshot": record.get("iot_snapshot", {}),
                 "i2c_snapshot": record.get("i2c_snapshot", {}),
+                "area_id": record.get("area_id", ""),
+                "area_snapshot": record.get("area_snapshot", {}),
+                "environment_snapshot": record.get("environment_snapshot", {}),
             },
             created_by=created_by,
             created_at=record["started_at"],
@@ -475,7 +499,7 @@ def select_stage(
     record = active_cultivation(data)
     if record is None:
         raise ValueError("A stage cannot be activated before cultivation starts")
-    previous = data.get("active_stage")
+    previous = record.get("transitions", [{}])[-1].get("stage")
     if previous == stage:
         return record
     timestamp = utc_now()
@@ -653,6 +677,8 @@ def migrate_journal(stored: dict[str, Any]) -> tuple[dict[str, Any], bool]:
 
     incoming_collection = stored.get("cultivations")
     if isinstance(incoming_collection, dict):
+        if incoming_collection.get("scope") == "area":
+            collection.update(scope="area", selected_area_id=incoming_collection.get("selected_area_id", ""))
         records = incoming_collection.get("records", {})
         if isinstance(records, dict):
             for raw_id, raw_record in records.items():
@@ -716,6 +742,10 @@ def migrate_journal(stored: dict[str, Any]) -> tuple[dict[str, Any], bool]:
         known_event_ids.add(event_id)
         unique_events.append(event)
 
+    if collection.get("scope") == "area":
+        changed = _normalize_area_activity(collection) or changed
+        return {"schema_version": JOURNAL_SCHEMA_VERSION, "cultivations": collection, "events": unique_events}, changed
+
     active_candidates = [
         record_id
         for record_id, record in collection["records"].items()
@@ -771,6 +801,14 @@ def merge_journal_recovery(
             merged["events"].append(deepcopy(event))
             known.add(event.get("id"))
             changed = True
+
+    if primary_collection.get("scope") == "area" or recovery_collection.get("scope") == "area":
+        if primary_collection.get("scope") != "area":
+            primary_collection.update(scope="area", selected_area_id=recovery_collection.get("selected_area_id", ""))
+            changed = True
+        changed = _normalize_area_activity(primary_collection) or changed
+        merged["schema_version"] = JOURNAL_SCHEMA_VERSION
+        return merged, changed
 
     active_candidates = [
         record_id
@@ -842,6 +880,9 @@ def cultivation_summaries(data: dict[str, Any]) -> list[dict[str, Any]]:
                 "id": record_id,
                 "active": bool(record.get("active")),
                 "name": record.get("name", ""),
+                "area_id": record.get("area_id", ""),
+                "environment_id": record.get("environment_id", ""),
+                "active_stage": record.get("transitions", [{}])[-1].get("stage"),
                 "identity": deepcopy(record.get("identity", {})),
                 "start_date": record.get("start_date", ""),
                 "completed_at": record.get("completed_at", ""),

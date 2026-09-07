@@ -48,6 +48,7 @@ def build_handler(
         "/assets/workspaces.js": (web_root / "workspaces.js", "text/javascript; charset=utf-8"),
         "/assets/workspaces.css": (web_root / "workspaces.css", "text/css; charset=utf-8"),
         "/assets/tracking.js": (web_root / "tracking.js", "text/javascript; charset=utf-8"),
+        "/assets/areas.js": (web_root / "areas.js", "text/javascript; charset=utf-8"),
         "/assets/tracking.css": (web_root / "tracking.css", "text/css; charset=utf-8"),
     }
 
@@ -230,6 +231,8 @@ def build_handler(
                     "/api/v1/dosing/test": application.test_pump,
                     "/api/v1/dosing/calibration/start": application.start_pump_calibration,
                     "/api/v1/dosing/calibration/complete": application.complete_pump_calibration,
+                    "/api/v1/tracking/areas/save": lambda p: application.tracking_operation("upsert_area", p),
+                    "/api/v1/tracking/areas/select": lambda p: application.tracking_operation("select_area", p),
                     "/api/v1/tracking/environments/save": lambda p: application.tracking_operation("upsert_circuit", p),
                     "/api/v1/tracking/environments/select": lambda p: application.tracking_operation("select_environment", p),
                     "/api/v1/tracking/circuits/save": lambda p: application.tracking_operation("upsert_circuit", p),

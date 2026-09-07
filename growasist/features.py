@@ -40,7 +40,7 @@ class GrowFeatures:
                 device["connection_status"] = "connected" if valid else ("unavailable" if device_readings else "awaiting_telemetry")
                 device["verified_capabilities"] = sorted({row.get("kind", "sensor") for row in valid})
         return {
-            "tracking": self.tracking.overview(), "connections": self.connections.list(),
+            "tracking": self.tracking.overview(_state=state), "connections": self.connections.list(),
             "device_registry": registry, "telemetry": readings,
             "monitoring": dict(self.monitoring.status),
             "media": self.media.list(), "channel_bindings": deepcopy(state.get("channel_bindings", {})),
@@ -62,7 +62,7 @@ class GrowFeatures:
         self.monitoring.stop()
 
     def tracking_operation(self, operation: str, payload: dict) -> dict:
-        allowed = {"upsert_circuit", "upsert_plant", "move_plant", "archive_plant", "record_observation", "select_environment"}
+        allowed = {"upsert_circuit", "upsert_plant", "move_plant", "archive_plant", "record_observation", "select_environment", "upsert_area", "select_area"}
         if operation not in allowed:
             raise ValueError("Takip işlemi bulunamadı")
         with self._mutation_lock:

@@ -297,6 +297,9 @@ class GrowAsistStore:
             state = self._load_state_from_connection(connection)
         if state is None:
             raise StorageError("Standalone state was not initialized")
+        from .tracking import _tracking
+        from .areas import sync_selected_area
+        sync_selected_area(state, _tracking(state))
         return state
 
     @staticmethod

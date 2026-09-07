@@ -347,13 +347,18 @@ class GrowAsistService(GrowFeatures):
         """Create one cultivation and its immutable lifecycle events."""
         with self._mutation_lock:
             state = self.store.load_state()
-            if active_cultivation(state) is not None:
-                raise ValueError("Önce aktif yetiştirmeyi tamamlayın")
-
             from .tracking import _tracking, _circuit
             tracking = _tracking(state)
+            self._check_area_context(state, payload)
+            if active_cultivation(state) is not None:
+                raise ValueError("Bu alanda zaten aktif bir döngü var; önce onu tamamlayın")
+            area = tracking.get("areas", {}).get(tracking.get("selected_area_id"), {})
+            if tracking.get("areas") and (not area or area.get("status") == "archived"):
+                raise ValueError("Döngü başlatmak için aktif bir alan seçin")
             environment_id = tracking.get("selected_environment_id", "")
             environment = _circuit(tracking, environment_id, active=True) if environment_id else {}
+            if area and (not environment or environment.get("area_id") != area["id"]):
+                raise ValueError("Bu alana bir yetiştirme ortamı ekleyin ve seçin")
             expected_environment = payload.get("expected_environment_id")
             if expected_environment is not None and expected_environment != environment_id:
                 raise ValueError("Seçili ortam değişti; ekranı yenileyin")
@@ -371,6 +376,10 @@ class GrowAsistService(GrowFeatures):
                 state, selected_plant, payload
             )
             system = normalize_system_profile(state.get("system_profile"))
+            if area:
+                system["cabin"] = {**deepcopy(area.get("dimensions", {})), "name": area["name"], "location": area.get("location", "")}
+                system["lighting"] = deepcopy(area.get("lights", [{}])[0]) if area.get("lights") else {}
+                system["lights"] = deepcopy(area.get("lights", []))
             growing_method = str(
                 payload.get("growing_method")
                 or system.get("system", {}).get("growing_method")
@@ -563,6 +572,8 @@ class GrowAsistService(GrowFeatures):
             )
             cultivation["environment_id"] = environment_id
             cultivation["environment_snapshot"] = deepcopy(environment)
+            cultivation["area_id"] = area.get("id", "")
+            cultivation["area_snapshot"] = deepcopy(area)
             start_cultivation(state, cultivation, created_by="standalone_ui")
             from .tracking import TrackingService
             TrackingService(self.store).register_cultivation_plants(state, cultivation, payload)
@@ -602,10 +613,21 @@ class GrowAsistService(GrowFeatures):
             saved = self.store.save_state(state)
             return deepcopy(next(item for item in saved["events"] if item["id"] == event["id"]))
 
+    @staticmethod
+    def _check_area_context(state, payload, *, cycle=False):
+        area_id = state.get("tracking", {}).get("selected_area_id", "")
+        if "expected_area_id" in payload and payload["expected_area_id"] != area_id:
+            raise ValueError("Seçili alan başka bir ekranda değişti; ekranı yenileyin")
+        if cycle and "cultivation_id" in payload:
+            active = active_cultivation(state)
+            if not active or active["id"] != payload["cultivation_id"]:
+                raise ValueError("Aktif döngü değişti; ekranı yenileyin")
+
     def select_stage(self, payload: dict[str, Any]) -> dict[str, Any]:
         """Append a valid stage transition to the active cultivation."""
         with self._mutation_lock:
             state = self.store.load_state()
+            self._check_area_context(state, payload, cycle=True)
             cultivation = active_cultivation(state)
             if cultivation is None:
                 raise ValueError("Aşama değiştirmek için aktif yetiştirme gerekli")
@@ -629,6 +651,7 @@ class GrowAsistService(GrowFeatures):
         """Archive the active cultivation without deleting its events."""
         with self._mutation_lock:
             state = self.store.load_state()
+            self._check_area_context(state, payload, cycle=True)
             cultivation = active_cultivation(state)
             if cultivation is None:
                 raise ValueError("There is no active cultivation")

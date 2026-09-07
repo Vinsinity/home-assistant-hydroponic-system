@@ -11,6 +11,7 @@
     <link rel="stylesheet" href="/assets/workspaces.css">
     <script src="/assets/app.js" defer></script>
     <script src="/assets/tracking.js" defer></script>
+    <script src="/assets/areas.js" defer></script>
     <script src="/assets/workspaces.js" defer></script>
   </head>
   <body>
@@ -26,7 +27,7 @@
             <span class="nav-icon">⌂</span><span>Genel Bakış</span>
           </button>
           <button class="nav-item" data-view="monitoring"><span class="nav-icon">◉</span><span>İzleme</span></button>
-          <button class="nav-item" data-view="environments"><span class="nav-icon">◇</span><span>Ortamlarım</span></button>
+          <button class="nav-item" data-view="environments"><span class="nav-icon">◇</span><span>Alanlarım</span></button>
           <button class="nav-item" data-view="tracking"><span class="nav-icon">♧</span><span>Bitkilerim</span></button>
           <button class="nav-item" data-view="photos"><span class="nav-icon">▧</span><span>Fotoğraflar</span></button>
           <button class="nav-item" data-view="connections"><span class="nav-icon">↔</span><span>Bağlantılar</span></button>
@@ -61,10 +62,7 @@
             <span class="page-context" data-view-kicker>Yetiştirme</span>
             <h1 data-view-title>Genel Bakış</h1>
           </div>
-          <div class="system-state">
-            <span class="status-dot"></span>
-            <span><b>Hazır</b></span>
-          </div>
+          <div class="ga-area-context" data-area-context></div>
         </header>
         <section class="view" data-view-content aria-live="polite"></section>
       </main>
