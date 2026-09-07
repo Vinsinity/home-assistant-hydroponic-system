@@ -1,0 +1,24 @@
+#!/bin/sh
+set -eu
+
+test "$#" -ge 1 || { echo "Usage: growasist-run-release RELEASE_DIR [ARGS...]" >&2; exit 2; }
+# Resolve current once: an activation cannot mix one release's code and another's venv.
+release_dir=$(CDPATH= cd -- "$1" && pwd -P)
+shift
+if [ -e "$release_dir/.growasist-requires-venv" ] && [ ! -f "$release_dir/.growasist-venv-ready" ]; then
+    echo "Release dependency installation did not finish: $release_dir" >&2
+    exit 1
+fi
+if [ -x "$release_dir/.venv/bin/python" ]; then
+    interpreter="$release_dir/.venv/bin/python"
+elif [ -e "$release_dir/.venv" ] || [ -e "$release_dir/.growasist-requires-venv" ]; then
+    echo "Release dependency environment is incomplete: $release_dir" >&2
+    exit 1
+else
+    # Images created before per-release environments remain valid rollback targets.
+    interpreter=/usr/bin/python3
+fi
+cd "$release_dir"
+export PYTHONPATH="$release_dir"
+export PYTHONNOUSERSITE=1
+exec "$interpreter" -m growasist "$@"

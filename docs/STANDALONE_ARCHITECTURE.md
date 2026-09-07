@@ -13,8 +13,8 @@ its local API without Home Assistant being installed or reachable.
 
 ## Initial runtime
 
-The standalone product intentionally contains no equipment command API yet. It
-provides:
+The standalone product exposes read-only monitoring and explicitly confirmed,
+bounded equipment operations. Automatic control remains disabled. It provides:
 
 - a Python service with no Home Assistant runtime dependency;
 - an authenticated local web panel and versioned mutation/read API;
@@ -37,33 +37,38 @@ discarding cultivation records or append-only events.
 ## Runtime layout
 
 ```text
-Browser (Overview / Journal / Library / System)
+Browser (Overview / Monitoring / My Plants / Photos / Journal / Connections)
   │
   ▼
 GrowAsist local API and web panel
   ├── cultivation service
   ├── independent plant, grow-profile, and nutrient catalogues
   ├── append-only journal store
-  ├── sensor history service
+  ├── individual plants, circuits, placements and authenticated local photos
+  ├── sensor history and time-weighted daily summary service
   ├── deterministic rules and safety engine (disabled initially)
   └── device registry
        ├── Shelly local RPC/mDNS adapter
-       ├── Tuya local adapter (qualified per model)
        ├── TP-Link/Tapo local adapter
        ├── MQTT adapter
-       ├── Bluetooth adapter
+       ├── ONVIF/HTTP/RTSP camera adapter
        ├── Atlas EZO/PCA9685 I²C gateway
        └── optional Home Assistant adapter
 ```
 
-Discovery and control remain separate. mDNS, SSDP, UDP broadcasts, Bluetooth
-advertisements, and address scans can identify candidates. A device is not
+Discovery and control remain separate. mDNS, SSDP, WS-Discovery, UDP broadcasts,
+and address scans can identify candidates. A device is not
 controllable until an adapter authenticates it, reads its capabilities, and the
 user assigns those capabilities to a grow-system role.
 
 ## Storage guarantees
 
-The database is stored outside the container at `/data/growasist.db`. Every
+The appliance database is `/var/lib/growasist/growasist.db`; containers use
+`/data/growasist.db`. Telemetry, private connection configuration and media
+metadata use separate tables; image bytes live under the adjacent `media/`
+directory. `backup-bundle` captures a consistent database plus every referenced
+image with checksums. JSON journal export does not contain credentials, telemetry
+or image bytes. Every
 state save and every newly observed journal event are committed in one
 transaction. A journal event ID cannot be updated or deleted. Saving a stale
 state merges missing historical events back in rather than removing them.
@@ -92,15 +97,22 @@ available for an explicit rollback.
 2. Standalone web shell, authentication, setup flow, cultivation and journal UI.
    **Usable first slice complete.**
 3. Device registry plus read-only Shelly/Tapo identity discovery and explicit
-   candidate enrolment. **Discovery and enrolment complete; monitoring pending.**
+   candidate enrolment. **Implemented with monitoring and qualified adapters.**
 4. Atlas EZO/PCA9685 hardware gateway and sensor history. **Bus discovery,
-   enrolment, bounded motor test, and measured calibration complete; continuous
-   sensor history pending.**
-5. Qualified Shelly, Tapo, and Tuya-local telemetry/control adapters; optional
-   Home Assistant adapter for remaining vendor integrations.
+   enrolment, model-qualified sensor readings, bounded motor test, calibration
+   and continuous history implemented.**
+5. Qualified Shelly, Tapo/Kasa, MQTT and camera telemetry/control adapters;
+   optional Home Assistant bridge for other integrations. **Implemented.**
+   Direct Tuya, BLE and other native transports remain separate work.
 6. Read-only Grow Assistant provider abstraction.
 7. Deterministic automation with interlocks, watchdogs, audit events, manual
    override, and fail-safe states.
 
 AI is never an actuator authority. It may summarize and recommend; only the
 deterministic safety engine may request device commands.
+
+Each application release has its own prepared `.venv` and dependency manifest.
+Activation and preflight use the same interpreter; legacy rollback retains the
+old interpreter fallback. A failed preparation never silently falls back to
+global dependencies. Physical device qualification remains separate from
+protocol and browser tests; see `GROWASIST_034.md`.

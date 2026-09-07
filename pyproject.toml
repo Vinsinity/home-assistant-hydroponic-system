@@ -4,13 +4,13 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "growasist"
-version = "0.33.0.dev8"
+version = "0.34.0.dev1"
 description = "Standalone Raspberry Pi grow tracking and hardware gateway core"
 readme = "README.md"
 requires-python = ">=3.11"
 license = {file = "LICENSE"}
 authors = [{name = "GrowAsist contributors"}]
-dependencies = []
+dependencies = ["python-kasa>=0.10.2,<0.11", "paho-mqtt>=2.1,<3", "av>=18,<19"]
 
 [project.scripts]
 growasist = "growasist.cli:main"

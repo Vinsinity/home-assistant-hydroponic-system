@@ -1,11 +1,24 @@
 #!/bin/sh
 set -eu
+umask 077
 
 backup_dir=/var/backups/growasist
-stamp=$(date -u +%Y%m%dT%H%M%SZ)
+stamp=$(date -u +%Y%m%dT%H%M%SZ)-$$
 install -d -m 0750 "$backup_dir"
 
-PYTHONPATH=/opt/growasist/current /usr/bin/python3 -m growasist \
-    --data-dir /var/lib/growasist backup "$backup_dir/growasist-$stamp.db"
+case "${1:-}" in
+    "") command=backup; suffix=db ;;
+    --bundle) command=backup-bundle; suffix=tar.gz ;;
+    *) echo "Usage: growasist-backup [--bundle]" >&2; exit 2 ;;
+esac
+if [ "$command" = backup-bundle ] && ! /usr/local/libexec/growasist-run-release \
+    /opt/growasist/current --help | grep -q 'backup-bundle'; then
+    echo "Legacy release: creating its supported database backup" >&2
+    command=backup
+    suffix=db
+fi
+/usr/local/libexec/growasist-run-release /opt/growasist/current \
+    --data-dir /var/lib/growasist "$command" "$backup_dir/growasist-$stamp.$suffix"
 
 find "$backup_dir" -type f -name 'growasist-*.db' -mtime +30 -delete
+find "$backup_dir" -type f -name 'growasist-*.tar.gz' -mtime +30 -delete

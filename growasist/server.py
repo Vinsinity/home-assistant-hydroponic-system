@@ -10,7 +10,8 @@ from importlib import resources
 import json
 import signal
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
+from zoneinfo import ZoneInfoNotFoundError
 
 from custom_components.hydroponic_system.journal import active_cultivation
 
@@ -44,6 +45,10 @@ def build_handler(
         "/assets/app.css": (web_root / "app.css", "text/css; charset=utf-8"),
         "/assets/app.js": (web_root / "app.js", "text/javascript; charset=utf-8"),
         "/assets/icon.svg": (web_root / "icon.svg", "image/svg+xml"),
+        "/assets/workspaces.js": (web_root / "workspaces.js", "text/javascript; charset=utf-8"),
+        "/assets/workspaces.css": (web_root / "workspaces.css", "text/css; charset=utf-8"),
+        "/assets/tracking.js": (web_root / "tracking.js", "text/javascript; charset=utf-8"),
+        "/assets/tracking.css": (web_root / "tracking.css", "text/css; charset=utf-8"),
     }
 
     class GrowAsistHandler(BaseHTTPRequestHandler):
@@ -62,7 +67,7 @@ def build_handler(
             self.send_header(
                 "Content-Security-Policy",
                 "default-src 'self'; script-src 'self'; style-src 'self'; "
-                "connect-src 'self'; img-src 'self' data:; "
+                "connect-src 'self'; img-src 'self' data: blob:; "
                 "frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
             )
             self.end_headers()
@@ -75,14 +80,14 @@ def build_handler(
         def _authorized(self) -> bool:
             supplied = self.headers.get("Authorization", "")
             expected = f"Bearer {api_token}"
-            return bool(api_token) and hmac.compare_digest(supplied, expected)
+            return bool(api_token) and hmac.compare_digest(supplied.encode("utf-8"), expected.encode("utf-8"))
 
-        def _read_json(self) -> dict[str, Any]:
+        def _read_json(self, maximum_bytes: int = 1_048_576) -> dict[str, Any]:
             try:
                 length = int(self.headers.get("Content-Length", "0"))
             except ValueError as error:
                 raise ValueError("Geçersiz Content-Length") from error
-            if not 0 < length <= 1_048_576:
+            if not 0 < length <= maximum_bytes:
                 raise ValueError("İstek gövdesi boş veya çok büyük")
             try:
                 value = json.loads(self.rfile.read(length))
@@ -102,7 +107,10 @@ def build_handler(
             return False
 
         def do_GET(self) -> None:  # noqa: N802 - stdlib handler API
-            path = urlsplit(self.path).path
+            self.connection.settimeout(20)
+            request_url = urlsplit(self.path)
+            path = request_url.path
+            query = {key: values[-1] for key, values in parse_qs(request_url.query).items()}
             try:
                 if path in assets:
                     asset, content_type = assets[path]
@@ -131,9 +139,56 @@ def build_handler(
                 if path == "/api/v1/journal/export":
                     self._send_json(HTTPStatus.OK, store.export_journal())
                     return
+                if path == "/api/v1/telemetry/latest":
+                    self._send_json(HTTPStatus.OK, {
+                        "readings": application.telemetry.latest(device_ids=application._device_ids(store.load_state())),
+                        "monitoring": dict(application.monitoring.status),
+                    })
+                    return
+                if path == "/api/v1/telemetry/history":
+                    self._send_json(HTTPStatus.OK, {"samples": application.telemetry.history(
+                        device_id=query.get("device_id", ""), channel_id=query.get("channel_id", ""),
+                        circuit_id=query.get("circuit_id", ""), cultivation_id=query.get("cultivation_id", ""),
+                        hours=float(query.get("hours", 24)), limit=int(query.get("limit", 1600)),
+                    )})
+                    return
+                if path == "/api/v1/telemetry/summary":
+                    from datetime import datetime
+                    from zoneinfo import ZoneInfo
+                    zone = query.get("timezone", "Europe/Istanbul")
+                    selected_day = query.get("day") or datetime.now(ZoneInfo(zone)).date().isoformat()
+                    self._send_json(HTTPStatus.OK, application.telemetry.daily_summary(
+                        selected_day, timezone_name=zone, circuit_id=query.get("circuit_id", ""),
+                        cultivation_id=query.get("cultivation_id", ""),
+                    ))
+                    return
+                if path == "/api/v1/tracking":
+                    self._send_json(HTTPStatus.OK, application.tracking.overview(query.get("cultivation_id")))
+                    return
+                if path.startswith("/api/v1/cultivations/"):
+                    self._send_json(HTTPStatus.OK, application.cultivation_detail(unquote(path.rsplit("/", 1)[-1])))
+                    return
+                if path == "/api/v1/connections":
+                    self._send_json(HTTPStatus.OK, {"connections": application.connections.list()})
+                    return
+                if path == "/api/v1/media":
+                    self._send_json(HTTPStatus.OK, {"media": application.media.list(
+                        cultivation_id=query.get("cultivation_id", ""), plant_id=query.get("plant_id", ""),
+                    )})
+                    return
+                if path.startswith("/api/v1/media/"):
+                    data, mime = application.media.read(path.rsplit("/", 1)[-1])
+                    self._send_bytes(HTTPStatus.OK, data, mime)
+                    return
+                if path == "/api/v1/camera/snapshot":
+                    data, mime = application.camera_snapshot(query.get("device_id", ""), query.get("channel_id", ""))
+                    self._send_bytes(HTTPStatus.OK, data, mime)
+                    return
                 self._send_json(HTTPStatus.NOT_FOUND, {"error": "Not found"})
             except (BrokenPipeError, ConnectionResetError):
                 return
+            except (ValueError, ZoneInfoNotFoundError) as error:
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid_request", "message": str(error)})
             except Exception as error:  # Keep health failures observable to the caller.
                 self._send_json(
                     HTTPStatus.INTERNAL_SERVER_ERROR,
@@ -141,11 +196,12 @@ def build_handler(
                 )
 
         def do_POST(self) -> None:  # noqa: N802 - stdlib handler API
+            self.connection.settimeout(20)
             path = urlsplit(self.path).path
             if not self._require_authorization():
                 return
             try:
-                payload = self._read_json()
+                payload = self._read_json(12 * 1024 * 1024 if path == "/api/v1/media/upload" else 1_048_576)
                 routes = {
                     "/api/v1/cultivations/start": application.start_cultivation,
                     "/api/v1/cultivations/finish": application.finish_cultivation,
@@ -168,6 +224,24 @@ def build_handler(
                     "/api/v1/dosing/test": application.test_pump,
                     "/api/v1/dosing/calibration/start": application.start_pump_calibration,
                     "/api/v1/dosing/calibration/complete": application.complete_pump_calibration,
+                    "/api/v1/tracking/circuits/save": lambda p: application.tracking_operation("upsert_circuit", p),
+                    "/api/v1/tracking/plants/save": lambda p: application.tracking_operation("upsert_plant", p),
+                    "/api/v1/tracking/plants/move": lambda p: application.tracking_operation("move_plant", p),
+                    "/api/v1/tracking/plants/archive": lambda p: application.tracking_operation("archive_plant", p),
+                    "/api/v1/tracking/observations": lambda p: application.tracking_operation("record_observation", p),
+                    "/api/v1/media/upload": application.upload_photo,
+                    "/api/v1/connections/save": application.save_connection,
+                    "/api/v1/connections/discover": application.discover_connection,
+                    "/api/v1/connections/enroll": application.enroll_connection_devices,
+                    "/api/v1/connections/bind": application.bind_connection,
+                    "/api/v1/connections/remove": application.remove_connection,
+                    "/api/v1/devices/switch": application.switch_device,
+                    "/api/v1/telemetry/refresh": lambda p: application.monitoring.poll_once(),
+                    "/api/v1/telemetry/bind": application.save_channel_binding,
+                    "/api/v1/i2c/calibrate": application.calibrate_probe,
+                    "/api/v1/dosing/atlas": application.run_atlas_pump,
+                    "/api/v1/dosing/atlas/calibration/run": application.run_atlas_pump_calibration,
+                    "/api/v1/dosing/atlas/calibration/complete": application.complete_atlas_pump_calibration,
                 }
                 operation = routes.get(path)
                 if operation is None:
@@ -206,6 +280,8 @@ def serve(
         raise ValueError("A non-empty API token is required")
     store.initialize()
     service = GrowAsistService(store)
+    from .hardware_gateway import allow_hardware_operations
+    allow_hardware_operations()
     try:
         service.discover_i2c({"automatic": True})
     except Exception as error:
@@ -215,9 +291,14 @@ def serve(
     server = ThreadingHTTPServer(
         (host, port), build_handler(store, api_token, service)
     )
-    server.daemon_threads = True
+    # Allow in-flight, bounded hardware requests to execute their stop paths.
+    server.daemon_threads = False
+    application = service
+    application.start_monitoring()
 
     def _request_stop(_signal_number: int, _frame: Any) -> None:
+        from .hardware_gateway import cancel_active_operations
+        cancel_active_operations(shutdown=True)
         raise KeyboardInterrupt
 
     previous_sigterm = signal.signal(signal.SIGTERM, _request_stop)
@@ -227,5 +308,10 @@ def serve(
     except KeyboardInterrupt:
         pass
     finally:
+        from .hardware_gateway import cancel_active_operations
+        from .iot import close_connections
+        cancel_active_operations(shutdown=True)
+        application.stop_monitoring()
+        close_connections()
         signal.signal(signal.SIGTERM, previous_sigterm)
         server.server_close()

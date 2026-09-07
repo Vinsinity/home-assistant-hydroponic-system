@@ -2,8 +2,8 @@
 set -eu
 
 run_core() {
-    runuser -u growasist -- env PYTHONPATH=/opt/growasist/current \
-        /usr/bin/python3 -m growasist --data-dir /var/lib/growasist "$@"
+    runuser -u growasist -- /usr/local/libexec/growasist-run-release \
+        /opt/growasist/current --data-dir /var/lib/growasist "$@"
 }
 
 command=${1:-help}
@@ -20,6 +20,9 @@ case "$command" in
         ;;
     backup)
         /usr/local/libexec/growasist-backup
+        ;;
+    backup-bundle)
+        /usr/local/libexec/growasist-backup --bundle
         ;;
     deploy-release)
         release_dir=${2:-}
@@ -57,7 +60,7 @@ case "$command" in
         journalctl -u growasist.service --no-pager -n 200
         ;;
     *)
-        echo "Usage: sudo growasistctl {status|token|check|backup|deploy-release DIR|rollback|releases|import-ha FILE|restart|logs}" >&2
+        echo "Usage: sudo growasistctl {status|token|check|backup|backup-bundle|deploy-release DIR|rollback|releases|import-ha FILE|restart|logs}" >&2
         exit 2
         ;;
 esac

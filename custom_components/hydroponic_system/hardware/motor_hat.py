@@ -51,6 +51,7 @@ class WaveshareMotorHatController:
                 bus = SMBus(bus_number)
         self._bus = bus
         self.address = address
+        self.stop_event = None
 
     def close(self) -> None:
         self._bus.close()
@@ -91,13 +92,18 @@ class WaveshareMotorHatController:
         if not 20 <= speed <= 100:
             raise ValueError("Motor test speed must be between 20 and 100 percent")
         layout = CHANNELS[channel]
-        self._set_frequency()
-        self.stop(channel)
         try:
+            self._set_frequency()
+            self.stop(channel)
+            if self.stop_event is not None and self.stop_event.is_set():
+                return
             self._set_level(layout["direction"][0], False)
             self._set_level(layout["direction"][1], True)
             self._set_pwm(layout["pwm"], 0, round(4095 * speed / 100))
-            time.sleep(seconds)
+            if self.stop_event is None:
+                time.sleep(seconds)
+            else:
+                self.stop_event.wait(seconds)
         finally:
             self.stop(channel)
 

@@ -34,6 +34,13 @@ EVENT_TYPES = frozenset(
         "ai_recommendation",
         "ai_decision",
         "legacy_import",
+        "circuit_updated",
+        "plant_registered",
+        "plant_updated",
+        "plant_moved",
+        "plant_archived",
+        "plant_observation",
+        "media_attachment",
     }
 )
 

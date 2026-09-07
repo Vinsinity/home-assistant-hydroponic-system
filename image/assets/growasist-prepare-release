@@ -1,0 +1,25 @@
+#!/bin/sh
+set -eu
+
+test "$#" -eq 1 || { echo "Usage: growasist-prepare-release RELEASE_DIR" >&2; exit 2; }
+release_dir=$(CDPATH= cd -- "$1" && pwd -P)
+test -f "$release_dir/pyproject.toml"
+test -f "$release_dir/growasist/__main__.py"
+if [ "$release_dir" = "$(readlink -f /opt/growasist/current 2>/dev/null || true)" ]; then
+    echo "Cannot change the active release's dependency environment" >&2
+    exit 2
+fi
+# Leave this marker on failure so the launcher cannot silently use global packages.
+touch "$release_dir/.growasist-requires-venv"
+rm -f "$release_dir/.growasist-venv-ready"
+/usr/bin/python3 -m venv "$release_dir/.venv"
+interpreter="$release_dir/.venv/bin/python"
+# PyAV wheels bundle FFmpeg; fail preparation if no wheel supports this appliance.
+"$interpreter" -m pip install --disable-pip-version-check --only-binary=av "$release_dir"
+"$interpreter" -m pip check
+"$interpreter" -c 'import kasa, paho.mqtt.client, av'
+"$interpreter" -m pip freeze > "$release_dir/dependencies.lock.txt"
+"$interpreter" -m compileall -q "$release_dir/growasist" "$release_dir/custom_components"
+touch "$release_dir/.growasist-venv-ready"
+chown -R root:root "$release_dir"
+chmod -R go-w "$release_dir"

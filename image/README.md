@@ -12,7 +12,8 @@ Assistant and Docker are not required on the target device.
 - a unique 256-bit API token generated on first boot;
 - SSH public-key-only access for `growasist-admin`;
 - I2C bus 1 enabled and bounded `/dev/i2c-1` service access;
-- daily consistent database backups retained for 30 days;
+- per-release Python environments, including Tapo, MQTT and camera dependencies;
+- daily consistent SQLite and photo backup bundles retained for 30 days;
 - root filesystem expansion on first boot;
 - mDNS discovery at `http://growasist.local`.
 
@@ -77,10 +78,47 @@ GROWASIST_SSH_IDENTITY_FILE="$HOME/.ssh/id_ed25519" \
 ./scripts/deploy-dev.sh growasist-admin@growasist.local
 ```
 
-Each deployment is installed beside the current release. Activation happens
-only after a backup and a preflight check against a copy of the live journal;
+For an appliance made before per-release environments were introduced, first run
+`./scripts/bootstrap-appliance.sh growasist-admin@growasist.local` with the same
+SSH environment variables. This installs `python3-venv` and updates the launcher,
+release manager, backup tools and systemd units. It does not restart the running
+application or change its current release. It requires Internet access to Debian
+package repositories and passwordless sudo, like development deployment.
+
+Each deployment is installed beside the current release. Its `.venv` is created
+at the final release path and dependencies from `pyproject.toml` are installed
+there. `dependencies.lock.txt` records the resolved versions for diagnostics.
+This is a deployment record, not a reproducible, hash-pinned dependency lock.
+Image builds and deployments need access to the Python package index; PyAV must
+have a compatible binary wheel (its FFmpeg libraries are bundled). A failed
+dependency install leaves the running release untouched. Do not copy `.venv`
+between release paths or install dependencies into the system Python.
+
+Activation happens only after dependency installation, import checks, a database
+backup and a preflight check against a copy of the live journal;
 failed service health automatically restores the previous release. Manual
-recovery is available with `sudo growasistctl rollback`.
+recovery is available with `sudo growasistctl rollback`. The service, CLI, backup
+and preflight all use the selected release's interpreter. Older releases without
+a virtual environment continue to use `/usr/bin/python3` on rollback; an incomplete
+new environment is an error. Rollback restores application code, not database data.
+
+`sudo growasistctl backup` retains the existing single `.db` backup interface used
+by release preflight. `sudo growasistctl backup-bundle` and the daily timer create
+a `.tar.gz` containing a consistent `growasist.db`, all photos referenced by that
+snapshot under `media/`, and a `manifest.json` with SHA-256 checksums. Measurements,
+IoT connection settings and journal tables are in the same SQLite snapshot. A
+missing or damaged referenced photo fails the bundle instead of producing a
+partial backup. Orphan media and `/etc/growasist/growasist.env` are not included.
+Keep the API token separately if preserving it is important. Backup files may
+contain IoT credentials and are created with owner-only permissions.
+
+To restore a trusted bundle, stop GrowAsist, verify every file against its manifest,
+and replace the database and `media/` together in a clean data directory. Remove
+old SQLite `-wal`/`-shm` companions while the service is stopped, restore ownership
+to `growasist:growasist`, run `growasistctl check`, then start the service. Keep the
+previous data directory until verification completes. Automatic restore is not
+provided by this release. A legacy rollback release without `backup-bundle`
+continues to make database-only daily backups.
 
 The daily backups are on the same physical disk. Configure an off-device backup
 before treating the appliance as the only copy of a cultivation journal.

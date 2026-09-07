@@ -7,15 +7,25 @@ explicitly confirmed, validated Home Assistant workflows.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import math
 import time
 from typing import Callable, Protocol
 
 
 DEFAULT_ADDRESSES = {
     0x61: "DO",
+    0x62: "ORP",
     0x63: "pH",
     0x64: "EC",
     0x66: "RTD",
+    0x67: "PMP",
+    0x68: "FLO",
+    0x69: "CO2",
+    0x6A: "PRS",
+    0x6C: "O2",
+    0x6D: "PMPL",
+    0x6F: "HUM",
+    0x70: "RGB",
 }
 
 STATUS_SUCCESS = 1
@@ -149,7 +159,9 @@ class AtlasEzoBus:
         clean = command.strip()
         if not clean or len(clean) > 48 or not clean.isascii():
             raise ValueError("Command must be 1-48 ASCII characters")
-        blocked = {"factory", "i2c", "baud", "sleep", "cal"}
+        # Generic commands must not start a pump or bypass calibration workflows.
+        blocked = {"factory", "i2c", "baud", "sleep", "cal", "tcal", "import",
+                   "d", "dc", "dstart", "p", "x", "invert"}
         root = clean.split(",", 1)[0].lower()
         if root in blocked:
             raise ValueError(f"{root} must use its dedicated protected workflow")
@@ -159,7 +171,7 @@ class AtlasEzoBus:
         """Identify a circuit using the read-only information command."""
         response = self.command(address, "i", processing_time=0.3)
         fields = [field.strip() for field in response.lstrip("?").split(",")]
-        if len(fields) < 2 or fields[0].upper() != "I":
+        if len(fields) < 2 or fields[0].upper() != "I" or not fields[1]:
             raise AtlasProtocolError(f"0x{address:02x}: invalid identity {response!r}")
         return AtlasDevice(
             address=address,
@@ -170,10 +182,10 @@ class AtlasEzoBus:
     def discover(self, addresses=None) -> list[AtlasDevice]:
         """Probe selected addresses; default to documented EZO addresses."""
         devices: list[AtlasDevice] = []
-        for address in addresses or DEFAULT_ADDRESSES:
+        for address in DEFAULT_ADDRESSES if addresses is None else addresses:
             try:
                 devices.append(self.identify(address))
-            except (AtlasProtocolError, OSError):
+            except (AtlasProtocolError, OSError, UnicodeError):
                 continue
         return devices
 
@@ -184,11 +196,31 @@ class AtlasEzoBus:
     def calibrate(self, device: AtlasDevice, operation: str, value=None) -> str:
         """Run one explicitly requested Atlas calibration command."""
         kind = device.device_type.lower()
+        supported = {
+            "ph": {"low", "mid", "high", "clear"},
+            "ec": {"dry", "one", "low", "high", "clear"},
+            "do": {"atmospheric", "zero", "clear"},
+            "rtd": {"reference", "clear"},
+            "orp": {"reference", "clear"},
+            "hum": {"temperature", "clear"},
+        }
+        if operation not in supported.get(kind, set()):
+            raise ValueError(f"Unsupported {device.device_type} calibration: {operation}")
+        if value is not None and (isinstance(value, bool) or not math.isfinite(float(value))):
+            raise ValueError("Calibration value must be a finite number")
+        if kind == "hum":
+            if operation == "clear":
+                return self.command(device.address, "Tcal,clear", processing_time=0.3)
+            if value is None or not -20 <= float(value) <= 80:
+                raise ValueError("Humidity temperature reference must be between -20 and 80 °C")
+            return self.command(device.address, f"Tcal,{float(value):g}", processing_time=0.3)
         if operation == "clear":
             command = "Cal,clear"
         elif kind == "ph" and operation in {"low", "mid", "high"}:
             if value is None:
                 raise ValueError("pH calibration requires a reference value")
+            if not 0 <= float(value) <= 14:
+                raise ValueError("pH calibration reference must be between 0 and 14")
             command = f"Cal,{operation},{float(value):g}"
         elif kind == "do" and operation == "atmospheric":
             command = "Cal"
@@ -199,14 +231,31 @@ class AtlasEzoBus:
         elif kind == "ec" and operation in {"one", "low", "high"}:
             if value is None:
                 raise ValueError("EC calibration requires a reference value")
-            command = f"Cal,{operation},{float(value):g}"
+            if not 0 < float(value) <= 500_000:
+                raise ValueError("EC calibration reference must be positive and at most 500000 µS/cm")
+            command = f"Cal,{float(value):g}" if operation == "one" else f"Cal,{operation},{float(value):g}"
         elif kind == "rtd" and operation == "reference":
             if value is None:
                 raise ValueError("RTD calibration requires a reference value")
             command = f"Cal,{float(value):g}"
+        elif kind == "orp" and operation == "reference":
+            if value is None or not -1020 <= float(value) <= 1020:
+                raise ValueError("ORP reference must be between -1020 and 1020 mV")
+            command = f"Cal,{float(value):g}"
         else:
             raise ValueError(f"Unsupported {device.device_type} calibration: {operation}")
         return self.command(device.address, command, processing_time=1.3)
+
+    def output_parameters(self, device: AtlasDevice) -> tuple[str, ...]:
+        """Read the enabled set; its order is not necessarily measurement order."""
+        response = self.command(device.address, "O,?", processing_time=0.3)
+        fields = [part.strip().upper() for part in response.lstrip("?,").split(",")]
+        if not fields or fields[0] != "O" or any(not part for part in fields):
+            raise AtlasProtocolError(f"Invalid output configuration: {response!r}")
+        outputs = tuple(fields[1:])
+        if len(outputs) != len(set(outputs)):
+            raise AtlasProtocolError("Duplicate output parameters")
+        return outputs
 
     def read_measurement(self, device: AtlasDevice) -> tuple[float, ...]:
         """Read the circuit and parse all numeric response fields."""

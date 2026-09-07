@@ -20,6 +20,7 @@ import select
 import socket
 import struct
 import time
+import uuid
 from typing import Any
 from urllib.parse import urlsplit
 from xml.etree import ElementTree
@@ -33,7 +34,7 @@ _TP_LINK_LEGACY_PORT = 9999
 _TP_LINK_DISCOVERY_PORTS = (20002, 20004)
 _TUYA_LISTEN_PORTS = (6666, 6667)
 _TUYA_TCP_PORTS = (6667, 6668, 6669)
-_SCAN_PORTS = (80, 443, 1883, 6667, 6668, 6669, 7000, 8080, 8883, 9999)
+_SCAN_PORTS = (80, 443, 554, 1883, 6667, 6668, 6669, 7000, 8080, 8883, 9999)
 _MAX_NETWORK_HOSTS = 1024
 _MDNS_SERVICE_TYPES = (
     "_shelly._tcp.local",
@@ -41,6 +42,7 @@ _MDNS_SERVICE_TYPES = (
     "_hap._tcp.local",
     "_matter._tcp.local",
     "_matterc._udp.local",
+    "_rtsp._tcp.local",
 )
 _OUI_PATHS = (
     Path("/var/lib/growasist/oui.csv"),
@@ -151,7 +153,7 @@ def _device_category(vendor: str, name: str = "", model: str = "") -> str:
     value = f"{vendor} {name} {model}".lower()
     if any(marker in value for marker in ("router", "gateway", "deco", "access point", "network infrastructure")):
         return "infrastructure"
-    if any(marker in value for marker in ("shelly", "tapo", "tuya", "dreo", "matter")):
+    if any(marker in value for marker in ("shelly", "tapo", "tuya", "dreo", "matter", "onvif", "camera", "kamera")):
         return "grow_iot"
     if any(marker in value for marker in ("broadlink", "fn-link", "high-flying", "espressif")):
         return "possible_iot"
@@ -220,6 +222,33 @@ def _tuya_packet_kind(packet: bytes) -> str:
     if marker == b"\x00\x00f\x99":
         return "tuya_6699"
     return ""
+
+
+def _onvif_candidate(packet: bytes, host: str) -> dict[str, Any] | None:
+    """Accept only a bounded, same-host ONVIF WS-Discovery endpoint."""
+    if len(packet) > 65536 or b"<!DOCTYPE" in packet or b"<!ENTITY" in packet:
+        return None
+    try:
+        root = ElementTree.fromstring(packet)
+        matches = [element for element in root.iter() if element.tag.rsplit("}", 1)[-1] == "ProbeMatch"]
+        for match in matches:
+            types = " ".join(element.text or "" for element in match if element.tag.rsplit("}", 1)[-1] == "Types")
+            if "NetworkVideoTransmitter" not in types and "Device" not in types:
+                continue
+            addresses = " ".join(element.text or "" for element in match if element.tag.rsplit("}", 1)[-1] == "XAddrs")
+            for address in addresses.split():
+                parsed = urlsplit(address)
+                if parsed.scheme not in {"http", "https"} or parsed.hostname != host or parsed.username or parsed.password:
+                    continue
+                port = parsed.port or (443 if parsed.scheme == "https" else 80)
+                return _candidate(host, vendor="ONVIF", name="ONVIF kamera", model="ONVIF kamera adayı",
+                                  protocol="onvif_ws_discovery", port=port, ports=[port], confidence=92,
+                                  evidence=["ONVIF WS-Discovery yanıtı"], methods=["onvif_ws_discovery"],
+                                  capabilities=["camera"], supported=True, requires_auth=True,
+                                  adapter="camera", adapter_available=True, onvif_url=address)
+    except (ElementTree.ParseError, ValueError):
+        pass
+    return None
 
 
 def _xml_values(payload: bytes) -> dict[str, str]:
@@ -536,8 +565,8 @@ class NetworkDiscovery:
         target[str(candidate["id"])] = candidate
 
     @staticmethod
-    def _http_json(host: str, path: str) -> tuple[dict[str, Any] | None, int, dict[str, str]]:
-        connection = http.client.HTTPConnection(host, 80, timeout=0.6)
+    def _http_json(host: str, path: str, port: int = 80) -> tuple[dict[str, Any] | None, int, dict[str, str]]:
+        connection = http.client.HTTPConnection(host, port, timeout=0.6)
         try:
             connection.request("GET", path, headers={"Accept": "application/json", "User-Agent": "GrowAsist-Discovery"})
             response = connection.getresponse()
@@ -576,7 +605,7 @@ class NetworkDiscovery:
 
     def _probe_shelly(self, host: str, port: int = 80) -> dict[str, Any] | None:
         for path in ("/rpc/Shelly.GetDeviceInfo", "/shelly"):
-            info, status, headers = self._http_json(host, path)
+            info, status, headers = self._http_json(host, path, port)
             if info and any(key in info for key in ("mac", "model", "type", "app", "gen")):
                 return _shelly_candidate(host, info, port=port)
             if status == 401 and "shelly" in headers.get("server", "").lower():
@@ -652,6 +681,11 @@ class NetworkDiscovery:
                     requires_auth=True,
                     hostname=target_name,
                 )
+            elif "._rtsp._tcp.local." in service_name:
+                candidate = _candidate(host, vendor="Camera", name=instance, model="RTSP kamera adayı",
+                                       protocol="rtsp_mdns", port=port, ports=[port], confidence=70,
+                                       evidence=["RTSP DNS-SD servisi"], methods=["rtsp_mdns"],
+                                       capabilities=["camera"], requires_auth=True, adapter="camera")
             else:
                 protocol = "homekit_mdns" if "._hap._tcp.local." in service_name else "http_mdns"
                 candidate = _candidate(
@@ -738,6 +772,40 @@ class NetworkDiscovery:
                 device_type=_safe_text(identity.get("device_type")),
             ))
         return result
+
+    def _discover_onvif(self) -> list[dict[str, Any]]:
+        message_id = f"uuid:{uuid.uuid4()}"
+        packet = (
+            '<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" '
+            'xmlns:a="http://schemas.xmlsoap.org/ws/2004/08/addressing" '
+            'xmlns:d="http://schemas.xmlsoap.org/ws/2005/04/discovery" '
+            'xmlns:dn="http://www.onvif.org/ver10/network/wsdl">'
+            f'<s:Header><a:MessageID>{message_id}</a:MessageID>'
+            '<a:To>urn:schemas-xmlsoap-org:ws:2005:04:discovery</a:To>'
+            '<a:Action>http://schemas.xmlsoap.org/ws/2005/04/discovery/Probe</a:Action></s:Header>'
+            '<s:Body><d:Probe><d:Types>dn:NetworkVideoTransmitter</d:Types></d:Probe></s:Body></s:Envelope>'
+        ).encode()
+        found = {}
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        sock.settimeout(0.2)
+        try:
+            sock.sendto(packet, ("239.255.255.250", 3702))
+            deadline = time.monotonic() + min(self.timeout, 2.0)
+            while time.monotonic() < deadline:
+                try:
+                    response, (host, _) = sock.recvfrom(65536)
+                except socket.timeout:
+                    continue
+                if host == self.local_ip or ipaddress.ip_address(host) not in self.network:
+                    continue
+                candidate = _onvif_candidate(response, host)
+                if candidate:
+                    found[host] = candidate
+        except OSError:
+            pass
+        finally:
+            sock.close()
+        return list(found.values())
 
     def _discover_tplink(self) -> list[dict[str, Any]]:
         if self.network.num_addresses > _MAX_NETWORK_HOSTS:
@@ -882,7 +950,10 @@ class NetworkDiscovery:
                         ])
                     candidates.append(shelly)
                     continue
-            if any(port in ports for port in _TUYA_TCP_PORTS):
+            if 554 in ports:
+                vendor, protocol, supported, name = "Camera", "rtsp_port", False, "RTSP kamera adayı"
+                confidence = 45
+            elif any(port in ports for port in _TUYA_TCP_PORTS):
                 vendor, protocol, supported, name = "Tuya", "tuya_lan_port", True, "Tuya tabanlı cihaz adayı"
                 confidence = 68
             elif _TP_LINK_LEGACY_PORT in ports:
@@ -925,6 +996,7 @@ class NetworkDiscovery:
         methods = (
             self._discover_mdns,
             self._discover_ssdp,
+            self._discover_onvif,
             self._discover_tplink,
             self._discover_tuya,
             self._scan_subnet,

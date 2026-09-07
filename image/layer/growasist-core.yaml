@@ -27,6 +27,7 @@ mmdebstrap:
     - i2c-tools
     - ieee-data
     - python3
+    - python3-venv
     - rsync
     - sqlite3
   customize-hooks:
@@ -45,7 +46,6 @@ mmdebstrap:
       install -m 0644 "$source_root/README.md" "$release_dir/"
       install -m 0644 "$source_root/LICENSE" "$release_dir/"
       chown -R root:root "$1/opt/growasist"
-      ln -s "releases/$release_name" "$1/opt/growasist/current"
     - |-
       set -eu
       assets="$IGconf_growasist_source_root/image/assets"
@@ -54,6 +54,8 @@ mmdebstrap:
       install -m 0755 "$assets/growasist-firstboot" "$1/usr/local/libexec/"
       install -m 0755 "$assets/growasist-backup" "$1/usr/local/libexec/"
       install -m 0755 "$assets/growasist-release-manager" "$1/usr/local/libexec/"
+      install -m 0755 "$assets/growasist-run-release" "$1/usr/local/libexec/"
+      install -m 0755 "$assets/growasist-prepare-release" "$1/usr/local/libexec/"
       install -m 0755 "$assets/growasistctl" "$1/usr/local/bin/"
       install -m 0644 "$assets/growasist-firstboot.service" "$1/etc/systemd/system/"
       install -m 0644 "$assets/growasist.service" "$1/etc/systemd/system/"
@@ -75,7 +77,9 @@ mmdebstrap:
       chroot "$1" install -d -m 0750 -o growasist -g growasist /var/lib/growasist
       chroot "$1" install -d -m 0750 -o growasist -g growasist /var/backups/growasist
       install -d -m 0700 "$1/etc/growasist"
-      chroot "$1" python3 -m compileall -q /opt/growasist/current
+      release_name="image-${IGconf_artefact_version}"
+      chroot "$1" /usr/local/libexec/growasist-prepare-release "/opt/growasist/releases/$release_name"
+      ln -s "releases/$release_name" "$1/opt/growasist/current"
     - |-
       set -eu
       config="$1/boot/firmware/config.txt"

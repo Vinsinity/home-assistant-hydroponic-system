@@ -7,20 +7,28 @@
     <title>GrowAsist</title>
     <link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
     <link rel="stylesheet" href="/assets/app.css">
+    <link rel="stylesheet" href="/assets/tracking.css">
+    <link rel="stylesheet" href="/assets/workspaces.css">
     <script src="/assets/app.js" defer></script>
+    <script src="/assets/tracking.js" defer></script>
+    <script src="/assets/workspaces.js" defer></script>
   </head>
   <body>
     <div class="app-shell" data-app hidden>
       <aside class="rail">
         <a class="brand" href="#today" aria-label="GrowAsist ana sayfa">
           <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
-          <span><b>GrowAsist</b><small>Yetiştirme günlüğü</small></span>
+          <span><b>GrowAsist</b><small>Yerel yetiştirme asistanı</small></span>
         </a>
         <nav aria-label="Ana bölümler">
           <span class="rail-label primary-label">Yetiştirme</span>
           <button class="nav-item active" data-view="today">
             <span class="nav-icon">⌂</span><span>Genel Bakış</span>
           </button>
+          <button class="nav-item" data-view="monitoring"><span class="nav-icon">◉</span><span>İzleme</span></button>
+          <button class="nav-item" data-view="tracking"><span class="nav-icon">♧</span><span>Bitkilerim</span></button>
+          <button class="nav-item" data-view="photos"><span class="nav-icon">▧</span><span>Fotoğraflar</span></button>
+          <button class="nav-item" data-view="connections"><span class="nav-icon">↔</span><span>Bağlantılar</span></button>
           <button class="nav-item" data-view="journal">
             <span class="nav-icon">▤</span><span>Günlük</span>
           </button>

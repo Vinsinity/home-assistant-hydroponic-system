@@ -1,0 +1,400 @@
+"""Product operations joining devices, monitoring, photos and plant tracking."""
+
+from __future__ import annotations
+
+from copy import deepcopy
+from datetime import datetime, timezone
+import hashlib
+import json
+from uuid import uuid4
+from zoneinfo import ZoneInfo
+
+from custom_components.hydroponic_system.journal import active_cultivation, append_event, make_event, utc_now
+
+from .hardware_gateway import I2CHardwareGateway
+from .media import MediaStore
+from .monitoring import MonitoringWorker
+from .telemetry import ConnectionStore, TelemetryStore
+from .tracking import TrackingService
+
+
+class GrowFeatures:
+    def _init_features(self) -> None:
+        self.telemetry = TelemetryStore(self.store.database_path)
+        self.connections = ConnectionStore(self.telemetry)
+        self.media = MediaStore(self.telemetry)
+        self.tracking = TrackingService(self.store)
+        self.monitoring = MonitoringWorker(self)
+
+    def feature_bootstrap(self, state: dict) -> dict:
+        from .atlas_catalog import atlas_catalog
+        from .iot import connector_catalog
+        readings = self.telemetry.latest(device_ids=self._device_ids(state))
+        registry = deepcopy(state.get("device_registry", {}))
+        for device_id, device in registry.get("devices", {}).items():
+            device_readings = [row for row in readings if row["device_id"] == device_id]
+            valid = [row for row in device_readings if row.get("quality") == "valid"]
+            if device.get("connection_id"):
+                device["verified"] = bool(valid)
+                device["online"] = bool(valid)
+                device["connection_status"] = "connected" if valid else ("unavailable" if device_readings else "awaiting_telemetry")
+                device["verified_capabilities"] = sorted({row.get("kind", "sensor") for row in valid})
+        return {
+            "tracking": self.tracking.overview(), "connections": self.connections.list(),
+            "device_registry": registry, "telemetry": readings,
+            "monitoring": dict(self.monitoring.status),
+            "media": self.media.list(), "channel_bindings": deepcopy(state.get("channel_bindings", {})),
+            "support_catalog": {"atlas": atlas_catalog(), "iot": connector_catalog()},
+        }
+
+    @staticmethod
+    def _device_ids(state: dict) -> set[str]:
+        hardware = state.get("hardware", {})
+        return set(state.get("device_registry", {}).get("devices", {})) | {
+            f"i2c_{int(hardware.get('i2c_bus', 1))}_{int(item['address']):02x}"
+            for item in hardware.get("device_assignments", [])
+        }
+
+    def start_monitoring(self) -> None:
+        self.monitoring.start()
+
+    def stop_monitoring(self) -> None:
+        self.monitoring.stop()
+
+    def tracking_operation(self, operation: str, payload: dict) -> dict:
+        allowed = {"upsert_circuit", "upsert_plant", "move_plant", "archive_plant", "record_observation"}
+        if operation not in allowed:
+            raise ValueError("Takip işlemi bulunamadı")
+        with self._mutation_lock:
+            if operation == "record_observation":
+                self._validate_attachments(payload)
+            return getattr(self.tracking, operation)(payload)
+
+    def _validate_attachments(self, payload: dict) -> None:
+        values = payload.get("values", payload)
+        for attachment in values.get("attachments", []):
+            media_id = attachment.get("media_id") or attachment.get("id")
+            with self.telemetry.connection() as db:
+                row = db.execute("SELECT payload FROM media_assets WHERE id=?", (media_id,)).fetchone()
+            if row is None:
+                raise ValueError("Eklenen fotoğraf bulunamadı")
+            item = json.loads(row["payload"])
+            for key in ("plant_id", "cultivation_id", "circuit_id"):
+                if values.get(key) and item.get(key) and values[key] != item[key]:
+                    raise ValueError("Fotoğraf farklı bir bitki veya yetiştirmeye ait")
+
+    def cultivation_detail(self, cultivation_id: str) -> dict:
+        state = self.store.load_state()
+        record = state.get("cultivations", {}).get("records", {}).get(cultivation_id)
+        if record is None:
+            raise ValueError("Yetiştirme bulunamadı")
+        return {"cultivation": deepcopy(record),
+                "events": [e for e in state.get("events", []) if e.get("cultivation_id") == cultivation_id],
+                "tracking": self.tracking.overview(cultivation_id),
+                "media": self.media.list(cultivation_id=cultivation_id)}
+
+    def upload_photo(self, payload: dict) -> dict:
+        with self._mutation_lock:
+            state = self.store.load_state()
+            active = active_cultivation(state)
+            cultivation_id = str(payload.get("cultivation_id") or (active or {}).get("id") or "")
+            if cultivation_id not in state.get("cultivations", {}).get("records", {}):
+                raise ValueError("Fotoğraf için bir yetiştirme seçin")
+            plant_id = str(payload.get("plant_id") or "")
+            circuit_id = str(payload.get("circuit_id") or "")
+            tracking = state.get("tracking", {})
+            plant = tracking.get("plants", {}).get(plant_id)
+            if plant_id and (not plant or plant.get("cultivation_id") != cultivation_id):
+                raise ValueError("Bitki seçilen yetiştirmeye ait değil")
+            if circuit_id and circuit_id not in tracking.get("circuits", {}):
+                raise ValueError("Devre bulunamadı")
+            occurred_at = str(payload.get("occurred_at") or utc_now())
+            try:
+                occurred = datetime.fromisoformat(occurred_at.replace("Z", "+00:00"))
+                if occurred.tzinfo is None or occurred > datetime.now(timezone.utc):
+                    raise ValueError()
+            except ValueError:
+                raise ValueError("Fotoğraf zamanı geçerli ve geçmişte olmalı") from None
+            occurred_at = occurred.astimezone(timezone.utc).isoformat()
+            if plant:
+                placements = [entry for entry in tracking.get("placements", [])
+                              if entry.get("plant_id") == plant_id
+                              and datetime.fromisoformat(entry["started_at"].replace("Z", "+00:00")) <= occurred
+                              and (not entry.get("ended_at") or occurred < datetime.fromisoformat(entry["ended_at"].replace("Z", "+00:00")))]
+                placement = placements[-1] if placements else None
+                actual_circuit = (placement or {}).get("circuit_id") or ""
+                if circuit_id and circuit_id != actual_circuit:
+                    raise ValueError("Fotoğraf devresi, bitkinin o tarihteki konumuyla eşleşmiyor")
+                circuit_id = actual_circuit
+            zone = tracking.get("circuits", {}).get(circuit_id, {}).get("timezone") or "Europe/Istanbul"
+            start_date = state["cultivations"]["records"][cultivation_id].get("start_date", "")
+            if occurred.astimezone(ZoneInfo(zone)).date().isoformat() < start_date:
+                raise ValueError("Fotoğraf yetiştirme başlangıcından önce olamaz")
+            item = self.media.save({**payload, "cultivation_id": cultivation_id, "plant_id": plant_id,
+                                    "circuit_id": circuit_id, "occurred_at": occurred_at})
+            try:
+                zone = tracking.get("circuits", {}).get(circuit_id, {}).get("timezone") or "Europe/Istanbul"
+                event = make_event(
+                    event_type="media_attachment", cultivation_id=cultivation_id,
+                    local_date=occurred.astimezone(ZoneInfo(zone)).date().isoformat(),
+                    note=str(payload.get("note") or "Fotoğraf eklendi"),
+                    data={"media_id": item["id"], "plant_id": plant_id, "circuit_id": circuit_id},
+                    source="user", created_by="standalone_ui",
+                )
+                event["occurred_at"] = occurred_at
+                append_event(state, event)
+                self.store.save_state(state)
+            except Exception:
+                self.media.discard_uncommitted(item["id"])
+                raise
+            return item
+
+    def save_channel_binding(self, payload: dict) -> dict:
+        device_id = str(payload.get("device_id") or "")
+        channel_id = str(payload.get("channel_id") or "")
+        circuit_id = str(payload.get("circuit_id") or "")
+        with self._mutation_lock:
+            state = self.store.load_state()
+            if device_id not in self._device_ids(state):
+                raise ValueError("Kayıtlı cihaz seçin")
+            if circuit_id and circuit_id not in state.get("tracking", {}).get("circuits", {}):
+                raise ValueError("Devre bulunamadı")
+            key = device_id + ("/" + channel_id if channel_id else "")
+            bindings = state.setdefault("channel_bindings", {})
+            bindings[key] = {"device_id": device_id, "channel_id": channel_id, "circuit_id": circuit_id, "updated_at": utc_now()}
+            self.store.save_state(state)
+            return deepcopy(bindings[key])
+
+    def save_connection(self, payload: dict) -> dict:
+        with self._mutation_lock:
+            return self.connections.save(payload)
+
+    def discover_connection(self, payload: dict) -> dict:
+        from .iot import list_devices
+        connection = self.connections.get(str(payload.get("connection_id") or ""))
+        try:
+            found = list_devices(connection)
+        except Exception as error:
+            raise ValueError(f"Bağlantı doğrulanamadı ({type(error).__name__}); adres ve erişim bilgilerini kontrol edin") from None
+        allowed = {"adapter", "name", "kind", "capabilities", "host", "port", "generation", "model",
+                   "mac", "entity_id", "external_id", "channels", "profile_token", "manufacturer", "vendor"}
+        candidates = []
+        for item in found[:1000]:
+            external = str(item.get("entity_id") or item.get("external_id") or item.get("id") or item.get("host") or "")
+            if not external:
+                continue
+            candidate = {key: deepcopy(value) for key, value in item.items() if key in allowed}
+            candidate["id"] = "connected_" + hashlib.sha256((connection["id"] + ":" + external).encode()).hexdigest()[:24]
+            candidate["external_id"] = external
+            candidate["connection_id"] = connection["id"]
+            candidate["adapter"] = connection["type"]
+            candidate["name"] = str(candidate.get("name") or external)[:120]
+            candidate["status"] = "candidate"
+            candidate["adapter_available"] = True
+            candidate["last_seen"] = utc_now()
+            candidates.append(candidate)
+        with self._mutation_lock:
+            state = self.store.load_state()
+            registry = state.setdefault("device_registry", {})
+            # Reuse an already discovered physical device without collapsing HA
+            # entities that share one server address.
+            if connection["type"] in {"shelly", "kasa", "camera"}:
+                devices = registry.get("devices", {})
+                for candidate in candidates:
+                    for device_id, device in devices.items():
+                        if device.get("connection_id") not in {None, "", connection["id"]}:
+                            continue
+                        same_host = candidate.get("host") and device.get("host") == candidate["host"]
+                        same_mac = candidate.get("mac") and str(device.get("mac", "")).lower() == str(candidate["mac"]).lower()
+                        if (same_host or same_mac) and not device.get("entity_id"):
+                            candidate["id"] = device_id
+                            break
+            pending = registry.setdefault("connection_candidates", {})
+            pending[connection["id"]] = {item["id"]: item for item in candidates}
+            self.store.save_state(state)
+        return {"connection_id": connection["id"], "devices": candidates}
+
+    def enroll_connection_devices(self, payload: dict) -> dict:
+        connection_id = str(payload.get("connection_id") or "")
+        self.connections.get(connection_id)
+        selected = payload.get("device_ids")
+        if not isinstance(selected, list) or not selected or not all(isinstance(item, str) for item in selected):
+            raise ValueError("Eklenecek cihazları seçin")
+        with self._mutation_lock:
+            state = self.store.load_state()
+            registry = state.setdefault("device_registry", {})
+            candidates = registry.get("connection_candidates", {}).get(connection_id, {})
+            if any(item not in candidates for item in selected):
+                raise ValueError("Cihazları bağlantı üzerinden yeniden bulun")
+            devices = registry.setdefault("devices", {})
+            for device_id in selected:
+                previous = devices.get(device_id, {})
+                devices[device_id] = {**deepcopy(candidates[device_id]), "status": "enrolled",
+                                      "enrolled_at": previous.get("enrolled_at") or utc_now(),
+                                      "role": previous.get("role", "unassigned"), "verified": False,
+                                      "connection_status": "awaiting_telemetry"}
+            self.store.save_state(state)
+            return {"device_ids": selected}
+
+    def bind_connection(self, payload: dict) -> dict:
+        connection = self.connections.get(str(payload.get("connection_id") or ""))
+        device_id = str(payload.get("device_id") or "")
+        with self._mutation_lock:
+            state = self.store.load_state()
+            device = state.get("device_registry", {}).get("devices", {}).get(device_id)
+            if device is None:
+                raise ValueError("Önce cihazı envantere ekleyin")
+            device.update(connection_id=connection["id"], adapter=connection["type"],
+                          adapter_available=True, connection_status="awaiting_telemetry")
+            self.store.save_state(state)
+            return deepcopy(device)
+
+    def remove_connection(self, payload: dict) -> dict:
+        connection_id = str(payload.get("connection_id") or "")
+        with self._mutation_lock:
+            state = self.store.load_state()
+            for device in state.get("device_registry", {}).get("devices", {}).values():
+                if device.get("connection_id") == connection_id:
+                    device.pop("connection_id", None)
+                    device.update(connection_status="credentials_required", verified=False)
+            state.get("device_registry", {}).get("connection_candidates", {}).pop(connection_id, None)
+            self.store.save_state(state)
+            self.connections.delete(connection_id)
+        from .iot import close_connections
+        close_connections()
+        return {"removed": connection_id}
+
+    def switch_device(self, payload: dict) -> dict:
+        from .iot import set_switch
+        if payload.get("confirmed") is not True or not isinstance(payload.get("on"), bool):
+            raise ValueError("Anahtar işlemi açıkça onaylanmalı")
+        state = self.store.load_state()
+        device_id = str(payload.get("device_id") or "")
+        device = state.get("device_registry", {}).get("devices", {}).get(device_id)
+        if not device or not device.get("connection_id"):
+            raise ValueError("Bağlantısı yapılandırılmış cihaz seçin")
+        connection = self.connections.get(device["connection_id"])
+        channel_id = str(payload.get("channel_id") or "")
+        # Commands require a recently verified switch capability.
+        channel = next((item for item in self.telemetry.latest(device_ids={device_id})
+                        if item["channel_id"] == channel_id and item.get("kind") == "switch"), None)
+        if channel is None or channel.get("quality") != "valid" or not channel.get("controllable"):
+            raise ValueError("Önce anahtarın güncel durumu ve kontrol yeteneği doğrulanmalı")
+        try:
+            result = set_switch(device, connection, channel_id, payload["on"])
+        except Exception as error:
+            raise ValueError(f"Anahtar işlemi doğrulanamadı ({type(error).__name__})") from None
+        self._audit_action("Anahtar açıldı" if payload["on"] else "Anahtar kapatıldı",
+                           {"device_id": device_id, "channel_id": channel_id, "on": payload["on"]})
+        self.telemetry.record(self.monitoring._poll_network(device))
+        return result
+
+    def camera_snapshot(self, device_id: str, channel_id: str = "") -> tuple[bytes, str]:
+        from .iot import snapshot
+        device = self.store.load_state().get("device_registry", {}).get("devices", {}).get(device_id)
+        if not device or not device.get("connection_id"):
+            raise ValueError("Kamera bağlantısı bulunamadı")
+        try:
+            return snapshot(device, self.connections.get(device["connection_id"]), channel_id)
+        except Exception as error:
+            raise ValueError(f"Kamera görüntüsü alınamadı ({type(error).__name__})") from None
+
+    def run_atlas_pump_calibration(self, payload: dict) -> dict:
+        assignment, bus = self._hardware_assignment(int(payload.get("address") or -1))
+        if any(payload.get(key) is not True for key in ("confirmed", "water_only", "tubing_ready")):
+            raise ValueError("Temiz su, havasız dolu hortum ve ayrı ölçüm kabı doğrulanmalı")
+        request_id = str(payload.get("request_id") or "")
+        if not request_id or len(request_id) > 96:
+            raise ValueError("Kalibrasyon denemesi için tek kullanımlık işlem kimliği gerekli")
+        with self.telemetry.connection() as db:
+            db.execute("CREATE TABLE IF NOT EXISTS command_receipts (id TEXT PRIMARY KEY, status TEXT NOT NULL)")
+            if db.execute("SELECT id FROM command_receipts WHERE id=?", (request_id,)).fetchone():
+                raise ValueError("Bu kalibrasyon denemesi daha önce alındı; tekrar çalıştırılmadı")
+            db.execute("INSERT INTO command_receipts VALUES(?,?)", (request_id, "pending"))
+        self._audit_action("Atlas pompa kalibrasyon denemesi başlatıldı", {"address": assignment["address"], "request_id": request_id})
+        try:
+            result = I2CHardwareGateway(bus).run_atlas_pump_calibration(
+                assignment, confirmed=True, water_only=True, tubing_ready=True,
+            )
+        except Exception as error:
+            with self.telemetry.connection() as db:
+                db.execute("UPDATE command_receipts SET status='failed_or_uncertain' WHERE id=?", (request_id,))
+            self._audit_action("Atlas pompa kalibrasyon denemesi doğrulanamadı", {
+                "address": assignment["address"], "request_id": request_id, "error": type(error).__name__,
+            })
+            raise
+        with self.telemetry.connection() as db:
+            db.execute("UPDATE command_receipts SET status='completed' WHERE id=?", (request_id,))
+        self._audit_action("Atlas pompa kalibrasyon denemesi tamamlandı", {
+            "address": assignment["address"], "request_id": request_id,
+            "requested_volume_ml": result["requested_volume_ml"], "seconds": result["seconds"],
+        })
+        return result
+
+    def complete_atlas_pump_calibration(self, payload: dict) -> dict:
+        assignment, bus = self._hardware_assignment(int(payload.get("address") or -1))
+        if payload.get("confirmed") is not True:
+            raise ValueError("Ölçülen gerçek hacim onaylanmalı")
+        result = I2CHardwareGateway(bus).complete_atlas_pump_calibration(
+            assignment, str(payload.get("run_token") or ""), float(payload.get("measured_volume_ml") or 0), confirmed=True,
+        )
+        self._audit_action("Atlas pompa ölçüm kalibrasyonu kaydedildi", {
+            "address": assignment["address"], "measured_volume_ml": result["measured_volume_ml"],
+            "mode": result["mode"], "calibration_state": result["calibration_state"],
+        })
+        return result
+
+    def _audit_action(self, note: str, data: dict) -> None:
+        with self._mutation_lock:
+            state = self.store.load_state()
+            active = active_cultivation(state)
+            event = make_event(event_type="maintenance", cultivation_id=(active or {}).get("id"),
+                               local_date=datetime.now(ZoneInfo("Europe/Istanbul")).date().isoformat(),
+                               note=note, data=data, source="hardware", created_by="standalone_ui")
+            append_event(state, event)
+            self.store.save_state(state)
+
+    def _hardware_assignment(self, address: int) -> tuple[dict, int]:
+        state = self.store.load_state()
+        hardware = state.get("hardware", {})
+        assignment = next((item for item in hardware.get("device_assignments", []) if item["address"] == address), None)
+        if assignment is None:
+            raise ValueError("Kayıtlı bir donanım seçin")
+        return assignment, int(hardware.get("i2c_bus", 1))
+
+    def calibrate_probe(self, payload: dict) -> dict:
+        assignment, bus = self._hardware_assignment(int(payload.get("address") or -1))
+        result = I2CHardwareGateway(bus).calibrate_probe(
+            assignment, str(payload.get("operation") or ""), payload.get("value"),
+            confirmed=payload.get("confirmed") is True,
+        )
+        self._audit_action("Atlas prob kalibrasyonu", {"address": assignment["address"], "operation": payload.get("operation")})
+        return result
+
+    def run_atlas_pump(self, payload: dict) -> dict:
+        if payload.get("confirmed") is not True:
+            raise ValueError("Pompa işlemi açıkça onaylanmalı")
+        assignment, bus = self._hardware_assignment(int(payload.get("address") or -1))
+        request_id = str(payload.get("request_id") or "")
+        if not request_id or len(request_id) > 96:
+            raise ValueError("Pompa işlemi benzersiz bir işlem kimliği içermeli")
+        # Persist a receipt before physical execution; replay never repeats a dose.
+        with self.telemetry.connection() as db:
+            db.execute("CREATE TABLE IF NOT EXISTS command_receipts(id TEXT PRIMARY KEY, status TEXT NOT NULL)")
+            previous = db.execute("SELECT status FROM command_receipts WHERE id=?", (request_id,)).fetchone()
+            if previous:
+                raise ValueError("Bu pompa işlemi daha önce alındı; tekrar çalıştırılmadı")
+            db.execute("INSERT INTO command_receipts VALUES(?,?)", (request_id, "pending"))
+        try:
+            result = I2CHardwareGateway(bus).run_atlas_pump(
+                assignment, float(payload.get("volume_ml") or 0), float(payload.get("seconds") or 0), confirmed=True
+            )
+            with self.telemetry.connection() as db:
+                db.execute("UPDATE command_receipts SET status='completed' WHERE id=?", (request_id,))
+        except Exception:
+            with self.telemetry.connection() as db:
+                db.execute("UPDATE command_receipts SET status='failed_or_uncertain' WHERE id=?", (request_id,))
+            raise
+        self._audit_action("Atlas pompa işlemi", {"address": assignment["address"], "volume_ml": payload["volume_ml"],
+                                                "seconds": payload["seconds"], "request_id": request_id})
+        return result

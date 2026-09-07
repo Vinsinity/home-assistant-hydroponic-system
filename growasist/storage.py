@@ -78,6 +78,8 @@ def default_state() -> dict[str, Any]:
         "nutrient_inventory": default_nutrient_inventory(),
         "cultivations": empty_cultivations(),
         "events": [],
+        "tracking": {"schema_version": 1, "circuits": {}, "plants": {}, "placements": []},
+        "channel_bindings": {},
         "hardware": {
             "i2c_bus": 1,
             "poll_interval": 30,
@@ -470,6 +472,9 @@ class GrowAsistStore:
             )
         if isinstance(export.get("assistant_settings"), dict):
             state["assistant_settings"] = deepcopy(export["assistant_settings"])
+        if "tracking" in export or "channel_bindings" in export:
+            from .tracking import merge_tracking_import
+            merge_tracking_import(state, export.get("tracking", {}), export.get("channel_bindings"))
         return self.save_state(state)
 
     def export_journal(self) -> dict[str, Any]:
@@ -487,6 +492,8 @@ class GrowAsistStore:
             "nutrient_inventory": deepcopy(state.get("nutrient_inventory", {})),
             "hardware": deepcopy(state.get("hardware", {})),
             "assistant_settings": deepcopy(state.get("assistant_settings", {})),
+            "tracking": deepcopy(state.get("tracking", {})),
+            "channel_bindings": deepcopy(state.get("channel_bindings", {})),
         }
         return {**payload, "checksum": journal_checksum(payload)}
 

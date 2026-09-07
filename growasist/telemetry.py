@@ -1,0 +1,314 @@
+"""Time-series storage kept separate from immutable cultivation revisions."""
+
+from __future__ import annotations
+
+from contextlib import contextmanager
+from datetime import date, datetime, time, timedelta, timezone
+import json
+import math
+from pathlib import Path
+import sqlite3
+from typing import Any
+from zoneinfo import ZoneInfo
+
+
+def utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def _timestamp(value: str) -> float:
+    parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    if parsed.tzinfo is None:
+        raise ValueError("Ölçüm zamanı saat dilimi içermeli")
+    return parsed.timestamp()
+
+
+class TelemetryStore:
+    """Store samples and durable daily summaries in the main backed-up database."""
+
+    def __init__(self, database_path: str | Path) -> None:
+        self.database_path = Path(database_path)
+        self.database_path.parent.mkdir(parents=True, exist_ok=True)
+        self.database_path.touch(mode=0o600, exist_ok=True)
+        self.database_path.chmod(0o600)
+        for suffix in ("-wal", "-shm"):
+            sidecar = Path(str(self.database_path) + suffix)
+            if sidecar.exists():
+                sidecar.chmod(0o600)
+        with self.connection() as db:
+            db.executescript("""
+                CREATE TABLE IF NOT EXISTS telemetry_samples (
+                    sequence INTEGER PRIMARY KEY,
+                    device_id TEXT NOT NULL, channel_id TEXT NOT NULL,
+                    observed_epoch REAL NOT NULL, received_at TEXT NOT NULL,
+                    circuit_id TEXT NOT NULL DEFAULT '',
+                    cultivation_id TEXT NOT NULL DEFAULT '',
+                    quality TEXT NOT NULL, payload TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS telemetry_time
+                    ON telemetry_samples(observed_epoch);
+                CREATE INDEX IF NOT EXISTS telemetry_channel_time
+                    ON telemetry_samples(device_id, channel_id, observed_epoch);
+                CREATE INDEX IF NOT EXISTS telemetry_circuit_time
+                    ON telemetry_samples(circuit_id, observed_epoch);
+                CREATE TABLE IF NOT EXISTS telemetry_latest (
+                    device_id TEXT NOT NULL, channel_id TEXT NOT NULL,
+                    observed_epoch REAL NOT NULL, payload TEXT NOT NULL,
+                    PRIMARY KEY(device_id,channel_id)
+                );
+                CREATE TABLE IF NOT EXISTS telemetry_daily (
+                    day TEXT NOT NULL, timezone TEXT NOT NULL,
+                    circuit_id TEXT NOT NULL, cultivation_id TEXT NOT NULL,
+                    payload TEXT NOT NULL,
+                    PRIMARY KEY(day,timezone,circuit_id,cultivation_id)
+                );
+                CREATE TABLE IF NOT EXISTS integration_connections (
+                    id TEXT PRIMARY KEY, payload TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS media_assets (
+                    id TEXT PRIMARY KEY, cultivation_id TEXT NOT NULL DEFAULT '',
+                    plant_id TEXT NOT NULL DEFAULT '', circuit_id TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL, payload TEXT NOT NULL
+                );
+            """)
+
+    @contextmanager
+    def connection(self):
+        db = sqlite3.connect(self.database_path, timeout=10)
+        db.row_factory = sqlite3.Row
+        db.execute("PRAGMA journal_mode=WAL")
+        db.execute("PRAGMA busy_timeout=10000")
+        try:
+            yield db
+            db.commit()
+        except Exception:
+            db.rollback()
+            raise
+        finally:
+            db.close()
+
+    def record(self, readings: list[dict[str, Any]]) -> int:
+        now = datetime.now(timezone.utc).timestamp()
+        rows = []
+        for original in readings[:2000]:
+            item = dict(original)
+            if not item.get("device_id") or not item.get("channel_id"):
+                continue
+            item["device_id"] = str(item["device_id"])[:180]
+            item["channel_id"] = str(item["channel_id"])[:180]
+            item.setdefault("observed_at", utc_now())
+            item["received_at"] = utc_now()
+            item.setdefault("quality", "valid")
+            item.setdefault("kind", "sensor")
+            item.setdefault("error", "")
+            try:
+                stamp = _timestamp(str(item["observed_at"]))
+                if stamp > now + 300:
+                    raise ValueError("future timestamp")
+            except (ValueError, TypeError, OverflowError):
+                stamp = now
+                item.update(quality="invalid", error="Ölçüm zamanı geçersiz", value=None)
+                item["observed_at"] = utc_now()
+            value = item.get("value")
+            if isinstance(value, float) and not math.isfinite(value):
+                item.update(quality="invalid", value=None, error="Sonlu bir ölçüm alınamadı")
+            if item["quality"] != "valid":
+                item["value"] = None
+            item["stale_after_seconds"] = max(10, min(86400, int(item.get("stale_after_seconds") or 90)))
+            payload = json.dumps(item, ensure_ascii=False, allow_nan=False)
+            rows.append((item, stamp, payload))
+        with self.connection() as db:
+            for item, stamp, payload in rows:
+                db.execute(
+                    "INSERT INTO telemetry_samples(device_id,channel_id,observed_epoch,received_at,circuit_id,cultivation_id,quality,payload) VALUES(?,?,?,?,?,?,?,?)",
+                    (item["device_id"], item["channel_id"], stamp, item["received_at"],
+                     item.get("circuit_id") or "", item.get("cultivation_id") or "", item["quality"], payload),
+                )
+                db.execute(
+                    """INSERT INTO telemetry_latest VALUES(?,?,?,?)
+                    ON CONFLICT(device_id,channel_id) DO UPDATE SET
+                      observed_epoch=excluded.observed_epoch,payload=excluded.payload
+                    WHERE excluded.observed_epoch >= telemetry_latest.observed_epoch""",
+                    (item["device_id"], item["channel_id"], stamp, payload),
+                )
+        return len(rows)
+
+    def latest(self, *, device_ids: set[str] | None = None) -> list[dict[str, Any]]:
+        with self.connection() as db:
+            rows = db.execute("SELECT observed_epoch,payload FROM telemetry_latest ORDER BY device_id,channel_id").fetchall()
+        result = []
+        now = datetime.now(timezone.utc).timestamp()
+        for row in rows:
+            item = json.loads(row["payload"])
+            if device_ids is not None and item["device_id"] not in device_ids:
+                continue
+            age = max(0, now - row["observed_epoch"])
+            item["age_seconds"] = round(age, 1)
+            if item["quality"] == "valid" and age > item.get("stale_after_seconds", 90):
+                item.update(quality="stale", last_value=item.get("value"), value=None, error="Yeni ölçüm bekleniyor")
+            result.append(item)
+        return result
+
+    def history(self, *, device_id: str = "", channel_id: str = "",
+                circuit_id: str = "", cultivation_id: str = "",
+                hours: float = 24, limit: int = 1600) -> list[dict[str, Any]]:
+        hours = max(0.1, min(24 * 90, float(hours)))
+        conditions = ["observed_epoch >= ?"]
+        args: list[Any] = [datetime.now(timezone.utc).timestamp() - hours * 3600]
+        for key, value in (("device_id", device_id), ("channel_id", channel_id),
+                           ("circuit_id", circuit_id), ("cultivation_id", cultivation_id)):
+            if value:
+                conditions.append(key + " = ?")
+                args.append(value)
+        limit = max(10, min(10000, int(limit)))
+        with self.connection() as db:
+            rows = db.execute(
+                "SELECT payload FROM telemetry_samples WHERE " + " AND ".join(conditions)
+                + " ORDER BY observed_epoch DESC,sequence DESC LIMIT ?", (*args, limit)
+            ).fetchall()
+        return [json.loads(row["payload"]) for row in reversed(rows)]
+
+    def daily_summary(self, day: str, *, timezone_name: str = "Europe/Istanbul",
+                      circuit_id: str = "", cultivation_id: str = "") -> dict[str, Any]:
+        selected = date.fromisoformat(day)
+        tz = ZoneInfo(timezone_name)
+        start = datetime.combine(selected, time.min, tz).timestamp()
+        end = datetime.combine(selected + timedelta(days=1), time.min, tz).timestamp()
+        now = datetime.now(timezone.utc).timestamp()
+        effective_end = max(start, min(now, end))
+        conditions = ["observed_epoch >= ?", "observed_epoch < ?"]
+        args: list[Any] = [start - 86400, end]
+        for key, value in (("circuit_id", circuit_id), ("cultivation_id", cultivation_id)):
+            if value:
+                conditions.append(key + " = ?")
+                args.append(value)
+        with self.connection() as db:
+            rows = db.execute(
+                "SELECT observed_epoch,payload FROM telemetry_samples WHERE "
+                + " AND ".join(conditions) + " ORDER BY observed_epoch,sequence", args
+            ).fetchall()
+            cached = db.execute(
+                "SELECT payload FROM telemetry_daily WHERE day=? AND timezone=? AND circuit_id=? AND cultivation_id=?",
+                (day, timezone_name, circuit_id, cultivation_id),
+            ).fetchone()
+        if not rows and cached:
+            return json.loads(cached["payload"])
+        groups: dict[tuple, list] = {}
+        for row in rows:
+            item = json.loads(row["payload"])
+            if item.get("kind") != "sensor":
+                continue
+            key = (item["device_id"], item["channel_id"], item.get("unit"), item.get("circuit_id"), item.get("cultivation_id"))
+            groups.setdefault(key, []).append((row["observed_epoch"], item))
+        metrics = []
+        for (device_id, channel_id, unit, sample_circuit, sample_grow), samples in groups.items():
+            weighted, coverage = 0.0, 0.0
+            values = []
+            valid_count = 0
+            for index, (stamp, item) in enumerate(samples):
+                value = item.get("value")
+                if item.get("quality") != "valid" or isinstance(value, bool) or not isinstance(value, (int, float)):
+                    continue
+                if start <= stamp < effective_end:
+                    valid_count += 1
+                    values.append(value)
+                next_time = samples[index + 1][0] if index + 1 < len(samples) else effective_end
+                interval = max(0, min(next_time, stamp + item.get("stale_after_seconds", 90), effective_end) - max(start, stamp))
+                if interval:
+                    coverage += interval
+                    weighted += value * interval
+                    if stamp < start:
+                        values.append(value)
+            if not values and not any(start <= t < effective_end for t, _ in samples):
+                continue
+            metrics.append({
+                "device_id": device_id, "channel_id": channel_id, "name": samples[-1][1].get("name", channel_id),
+                "unit": unit, "circuit_id": sample_circuit, "cultivation_id": sample_grow,
+                "min": min(values) if values else None, "max": max(values) if values else None,
+                "mean": round(weighted / coverage, 4) if coverage else None,
+                "valid_samples": valid_count, "covered_seconds": round(coverage),
+                "coverage_percent": round(100 * coverage / max(1, effective_end - start), 1),
+            })
+        result = {"day": day, "timezone": timezone_name, "circuit_id": circuit_id,
+                  "cultivation_id": cultivation_id, "generated_at": utc_now(),
+                  "elapsed_seconds": round(effective_end - start), "metrics": metrics}
+        with self.connection() as db:
+            db.execute("INSERT OR REPLACE INTO telemetry_daily VALUES(?,?,?,?,?)",
+                       (day, timezone_name, circuit_id, cultivation_id, json.dumps(result, ensure_ascii=False)))
+        return result
+
+    def mark_unavailable(self, device_id: str, message: str) -> list[dict]:
+        current = self.latest(device_ids={device_id})
+        if not current:
+            current = [{"device_id": device_id, "channel_id": "connection", "name": "Bağlantı", "kind": "sensor"}]
+        for item in current:
+            item.update(quality="unavailable", value=None, error=message[:240], observed_at=utc_now())
+            item.pop("last_value", None)
+        return current
+
+
+class ConnectionStore:
+    """Keep credentials out of application state, bootstrap payloads and logs."""
+
+    TYPES = {"shelly", "kasa", "home_assistant", "mqtt", "camera"}
+    SECRET_FIELDS = {"password", "token", "snapshot_url", "rtsp_url", "onvif_url"}
+
+    def __init__(self, telemetry: TelemetryStore) -> None:
+        self.db = telemetry
+
+    def get(self, connection_id: str) -> dict[str, Any]:
+        with self.db.connection() as db:
+            row = db.execute("SELECT payload FROM integration_connections WHERE id=?", (connection_id,)).fetchone()
+        if row is None:
+            raise ValueError("Bağlantı bulunamadı")
+        return json.loads(row["payload"])
+
+    @classmethod
+    def public(cls, item: dict) -> dict:
+        safe = {key: value for key, value in item.items() if key not in cls.SECRET_FIELDS}
+        for key in cls.SECRET_FIELDS:
+            safe[key + "_configured"] = bool(item.get(key))
+        return safe
+
+    def list(self) -> list[dict]:
+        with self.db.connection() as db:
+            rows = db.execute("SELECT payload FROM integration_connections ORDER BY id").fetchall()
+        return [self.public(json.loads(row["payload"])) for row in rows]
+
+    def save(self, value: dict) -> dict:
+        from uuid import uuid4
+        connection_id = str(value.get("id") or uuid4().hex)
+        previous = {}
+        if value.get("id"):
+            previous = self.get(connection_id)
+        allowed = {
+            "type", "name", "host", "port", "url", "timeout", "username", "password", "token",
+            "entity_ids", "tls", "channels", "snapshot_url", "rtsp_url", "onvif_url", "profile_token",
+        }
+        item = {**previous, **{k: v for k, v in value.items() if k in allowed}}
+        for key in self.SECRET_FIELDS:
+            if value.get(key) == "" and previous.get(key):
+                item[key] = previous[key]
+        if item.get("type") not in self.TYPES:
+            raise ValueError("Bağlantı türü desteklenmiyor")
+        item["id"] = connection_id
+        item["name"] = str(item.get("name") or item["type"])[:96]
+        item["timeout"] = max(1, min(15, float(item.get("timeout") or 5)))
+        item["updated_at"] = utc_now()
+        # Endpoints must not carry embedded credentials; camera URLs are secret
+        # because RTSP devices often require userinfo.
+        from urllib.parse import urlsplit
+        if item.get("url"):
+            parsed = urlsplit(str(item["url"]))
+            if parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username or parsed.password:
+                raise ValueError("Bağlantı adresi http(s) olmalı; bilgileri şifre alanına girin")
+        encoded = json.dumps(item, ensure_ascii=False, allow_nan=False)
+        if len(encoded) > 131072:
+            raise ValueError("Bağlantı yapılandırması çok büyük")
+        with self.db.connection() as db:
+            db.execute("INSERT OR REPLACE INTO integration_connections VALUES(?,?)", (connection_id, encoded))
+        return self.public(item)
+
+    def delete(self, connection_id: str) -> None:
+        with self.db.connection() as db:
+            db.execute("DELETE FROM integration_connections WHERE id=?", (connection_id,))

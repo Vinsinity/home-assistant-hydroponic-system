@@ -10,8 +10,7 @@ health_url=http://127.0.0.1/api/v1/health
 run_release() {
     release_dir=$1
     shift
-    runuser -u growasist -- env PYTHONPATH="$release_dir" \
-        /usr/bin/python3 -m growasist "$@"
+    runuser -u growasist -- /usr/local/libexec/growasist-run-release "$release_dir" "$@"
 }
 
 atomic_link() {
@@ -51,7 +50,6 @@ validate_release() {
 
     chown -R root:root "$candidate"
     chmod -R go-w "$candidate"
-    /usr/bin/python3 -m compileall -q "$candidate"
 
     printf '%s\n' "$candidate"
 }
@@ -81,6 +79,7 @@ deploy_release() {
         return 0
     fi
 
+    /usr/local/libexec/growasist-prepare-release "$candidate"
     backup_path=$(/usr/local/libexec/growasist-backup)
     test -f "$backup_path"
     preflight_release "$candidate" "$backup_path"

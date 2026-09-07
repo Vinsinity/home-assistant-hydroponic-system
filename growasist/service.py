@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from copy import deepcopy
-from datetime import date
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
 import hashlib
 import math
 import re
@@ -52,6 +53,8 @@ from .nutrient_inventory import (
     normalize_nutrient_record,
 )
 from .storage import GrowAsistStore
+from .features import GrowFeatures
+from .atlas_catalog import ATLAS_DRIVERS
 
 
 STAGE_LABELS = {
@@ -72,6 +75,7 @@ _HARDWARE_DRIVERS = {
     "atlas_ec",
     "atlas_rtd",
 }
+_HARDWARE_DRIVERS.update(ATLAS_DRIVERS)
 
 
 def _network_identity_anchor(item: dict[str, Any]) -> str:
@@ -129,7 +133,7 @@ def _required_number(
     return int(round(number)) if integer else number
 
 
-class GrowAsistService:
+class GrowAsistService(GrowFeatures):
     """Serialize state mutations and expose product-level operations."""
 
     def __init__(self, store: GrowAsistStore) -> None:
@@ -137,16 +141,18 @@ class GrowAsistService:
         self._mutation_lock = RLock()
         self._hardware_lock = RLock()
         self._calibration_runs: dict[str, dict[str, Any]] = {}
+        self._init_features()
 
     @staticmethod
     def _local_date(value: Any, *, field: str = "Tarih") -> str:
         """Accept a real local date, but never a future journal date."""
-        text = str(value or date.today().isoformat())
+        today = datetime.now(ZoneInfo("Europe/Istanbul")).date()
+        text = str(value or today.isoformat())
         try:
             parsed = date.fromisoformat(text)
         except ValueError as error:
             raise ValueError(f"{field} YYYY-MM-DD olmalı") from error
-        if parsed > date.today():
+        if parsed > today:
             raise ValueError(f"{field} gelecekte olamaz")
         return parsed.isoformat()
 
@@ -174,6 +180,7 @@ class GrowAsistService:
             "i2c_registry": deepcopy(state.get("i2c_registry", {})),
             "stage_labels": STAGE_LABELS,
             "storage": self.store.health(),
+            **self.feature_bootstrap(state),
         }
 
     @staticmethod
@@ -523,6 +530,8 @@ class GrowAsistService:
                 cultivation_id=payload.get("cultivation_id"),
             )
             start_cultivation(state, cultivation, created_by="standalone_ui")
+            from .tracking import TrackingService
+            TrackingService(self.store).register_cultivation_plants(state, cultivation, payload)
             saved = self.store.save_state(state)
             return deepcopy(saved["cultivations"]["records"][cultivation["id"]])
 
@@ -530,9 +539,11 @@ class GrowAsistService:
         """Append one user event; no update or delete operation exists."""
         with self._mutation_lock:
             state = self.store.load_state()
-            cultivation = active_cultivation(state)
+            cultivation_id = str(payload.get("cultivation_id") or "")
+            cultivation = (state.get("cultivations", {}).get("records", {}).get(cultivation_id)
+                           if cultivation_id else active_cultivation(state))
             if cultivation is None:
-                raise ValueError("Günlük kaydı için aktif yetiştirme gerekli")
+                raise ValueError("Günlük kaydı için bir yetiştirme seçin")
             event_type = str(payload.get("type") or "user_note")
             note = str(payload.get("note") or "").strip()
             if event_type != "photo" and not note:
@@ -579,6 +590,13 @@ class GrowAsistService:
         """Archive the active cultivation without deleting its events."""
         with self._mutation_lock:
             state = self.store.load_state()
+            cultivation = active_cultivation(state)
+            if cultivation is None:
+                raise ValueError("There is no active cultivation")
+            from .tracking import TrackingService
+            TrackingService(self.store).archive_cultivation_plants(
+                state, cultivation["id"], occurred_at=payload.get("occurred_at")
+            )
             result = finish_cultivation(
                 state,
                 local_date=self._local_date(payload.get("local_date")),
@@ -843,6 +861,11 @@ class GrowAsistService:
                 "driver": driver,
                 "name": _text(raw.get("name"), 64, f"I²C 0x{address:02X}"),
             }
+            if str(driver).startswith("atlas_"):
+                if raw.get("temperature_source_id"):
+                    item["temperature_source_id"] = _text(raw["temperature_source_id"], 96)
+                if raw.get("flow_volume_unit") in {"L", "mL", "gal"}:
+                    item["flow_volume_unit"] = raw["flow_volume_unit"]
             if driver == "waveshare_motor_hat":
                 incoming = {
                     str(channel.get("id") or "").upper(): channel
@@ -876,7 +899,7 @@ class GrowAsistService:
                             "verified": bool(pump.get("verified", False)),
                         },
                         "calibration": calibration,
-                        "calibration_status": "measured" if calibration else "unverified",
+                        "calibration_status": "configured" if calibration else "unverified",
                     })
                 item["channels"] = channels
             result.append(item)
@@ -928,6 +951,21 @@ class GrowAsistService:
                     hardware.get("device_assignments", []), fluid_ids
                 ),
             }
+            # General configuration cannot manufacture a measured calibration.
+            previous = state.get("hardware", {})
+            if previous.get("i2c_bus", 1) == hardware["i2c_bus"]:
+                old_assignments = {item["address"]: item for item in previous.get("device_assignments", [])}
+                for item in hardware["device_assignments"]:
+                    old = old_assignments.get(item["address"], {})
+                    if old.get("driver") != item["driver"]:
+                        continue
+                    old_channels = {channel["id"]: channel for channel in old.get("channels", [])}
+                    for channel in item.get("channels", []):
+                        old_channel = old_channels.get(channel["id"], {})
+                        if (old_channel.get("calibration_status") == "measured"
+                            and channel.get("calibration") == old_channel.get("calibration")
+                            and channel.get("pump") == old_channel.get("pump")):
+                            channel["calibration_status"] = "measured"
             state["hardware"] = hardware
             state["engine_enabled"] = False
             saved = self.store.save_state(state)
@@ -1240,9 +1278,12 @@ class GrowAsistService:
                         "evidence", "category", "adapter_available", "mac_local",
                     ):
                         if key in candidate:
+                            if enrolled.get("connection_id") and key in {"capabilities", "adapter_available"}:
+                                continue
                             enrolled[key] = deepcopy(candidate[key])
                     enrolled["online"] = True
                     enrolled["connection_status"] = (
+                        "awaiting_telemetry" if enrolled.get("connection_id") else
                         "credentials_required"
                         if enrolled.get("requires_auth")
                         else "adapter_pending"
@@ -1286,9 +1327,9 @@ class GrowAsistService:
         """Move one discovered candidate into the approved device inventory."""
         allowed_roles = {
             "unassigned", "environment_sensor", "co2_sensor", "light_dimmer",
-            "light_power", "outlet_bank", "humidifier",
+            "light_power", "outlet_bank", "humidifier", "sensor", "switch", "camera",
         }
-        allowed_vendors = {"Shelly", "Tuya", "TP-Link / Tapo", "Dreo", "Matter", "Diğer"}
+        allowed_vendors = {"Shelly", "Tuya", "TP-Link / Tapo", "Dreo", "Matter", "ONVIF", "Camera", "Diğer"}
         with self._mutation_lock:
             state = self.store.load_state()
             registry = state.setdefault("device_registry", {})

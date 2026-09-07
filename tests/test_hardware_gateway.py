@@ -87,6 +87,7 @@ def test_scan_merges_physical_identity_with_configuration(tmp_path):
     assert ph["driver"] == "atlas_ph"
     assert hat["requires_driver_confirmation"] is True
     assert hat["identity_verified"] is False
+    assert hat["suggested_driver"] == "pca9685_generic"
     assert hat["configured"] is False
     assert missing["online"] is False
     assert missing["configured"] is True
@@ -121,3 +122,35 @@ def test_motor_run_freshly_verifies_then_closes_controller(tmp_path):
     gateway.run_pump(0x40, "A", 1.5, 60)
 
     assert _Controller.calls == [(0x40, "A", 1.5, 60), (0x40, "closed")]
+
+
+def test_scan_preserves_unknown_atlas_identity_without_enabling_control(tmp_path):
+    class UnknownAtlas(_Atlas):
+        def discover(self, addresses):
+            return [_AtlasDevice(0x67, 'PMP-OTHER', '1.0')]
+    path = tmp_path / 'i2c-1'
+    path.touch()
+    gateway = I2CHardwareGateway(device_path=path, atlas_factory=UnknownAtlas,
+                                 motor_inventory_factory=_Inventory)
+    candidate = gateway.scan()['candidates']['i2c_1_67']
+    assert candidate['supported'] is False
+    assert candidate['capabilities']['read'] is False
+    assert candidate['suggested_driver'] == ''
+
+
+def test_atlas_at_a_custom_motor_range_address_is_not_reclassified_as_pca9685(tmp_path):
+    class AtlasAt40(_Atlas):
+        def discover(self, addresses):
+            assert 0x40 in addresses
+            return [_AtlasDevice(0x40, 'pH', '2.15')]
+    class CarefulInventory(_Inventory):
+        def discover(self, addresses):
+            assert 0x40 not in addresses
+            return []
+    path = tmp_path / 'i2c-1'
+    path.touch()
+    gateway = I2CHardwareGateway(device_path=path, atlas_factory=AtlasAt40,
+                                 motor_inventory_factory=CarefulInventory)
+    candidate = gateway.scan([{'address': 0x40, 'driver': 'atlas_ph'}])['candidates']['i2c_1_40']
+    assert candidate['suggested_driver'] == 'atlas_ph'
+    assert candidate['identity_verified'] is True

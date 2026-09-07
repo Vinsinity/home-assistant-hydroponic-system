@@ -50,7 +50,11 @@ for argument in "${ssh_args[@]}"; do
 done
 
 ssh "${ssh_args[@]}" "$remote" \
-  "install -d -m 0700 '$remote_staging'"
+  "test -x /usr/local/libexec/growasist-run-release && test -x /usr/local/libexec/growasist-prepare-release" || {
+  echo "Appliance support needs updating. Run scripts/bootstrap-appliance.sh '$remote' first." >&2
+  exit 2
+}
+ssh "${ssh_args[@]}" "$remote" "install -d -m 0700 '$remote_staging'"
 
 RSYNC_RSH="$rsync_shell" rsync \
   --archive \

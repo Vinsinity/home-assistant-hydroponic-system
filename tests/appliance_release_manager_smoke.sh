@@ -30,6 +30,10 @@ install -m 0755 "$project_dir/image/assets/growasist-backup" \
     /usr/local/libexec/growasist-backup
 install -m 0755 "$project_dir/image/assets/growasist-release-manager" \
     /usr/local/libexec/growasist-release-manager
+install -m 0755 "$project_dir/image/assets/growasist-run-release" \
+    /usr/local/libexec/growasist-run-release
+install -m 0755 "$project_dir/image/assets/growasist-prepare-release" \
+    /usr/local/libexec/growasist-prepare-release
 
 install_release "$initial_release"
 install_release "$candidate_release"
@@ -40,13 +44,22 @@ runuser -u growasist -- env PYTHONPATH=/opt/growasist/current \
     /usr/bin/python3 -m growasist --data-dir /var/lib/growasist check >/dev/null
 
 /usr/local/libexec/growasist-release-manager deploy "$candidate_release"
+test -x "$candidate_release/.venv/bin/python"
+test -f "$candidate_release/.growasist-venv-ready"
+"$candidate_release/.venv/bin/python" -c 'import kasa, paho.mqtt.client, av'
 test "$(readlink -f /opt/growasist/current)" = "$candidate_release"
 test "$(readlink -f /opt/growasist/previous)" = "$initial_release"
 test "$(find /var/backups/growasist -type f -name 'growasist-*.db' | wc -l)" -ge 1
+bundle_path=$(/usr/local/libexec/growasist-backup --bundle)
+test -f "$bundle_path"
+tar -tzf "$bundle_path" | grep -qx manifest.json
 
 /usr/local/libexec/growasist-release-manager rollback
 test "$(readlink -f /opt/growasist/current)" = "$initial_release"
 test "$(readlink -f /opt/growasist/previous)" = "$candidate_release"
+# The pre-venv release remains runnable through the same launcher after rollback.
+/usr/local/libexec/growasist-run-release "$initial_release" \
+    --data-dir /var/lib/growasist check >/dev/null
 
 ln -sfn /bin/false /usr/local/bin/curl
 if GROWASIST_HEALTH_ATTEMPTS=1 \

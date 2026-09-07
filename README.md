@@ -5,7 +5,7 @@ Assistant integration retained as a compatible adapter during migration.
 
 ## Standalone Raspberry Pi core
 
-The repository now includes a usable Home Assistant-independent product slice:
+The standalone Core (0.34 development series) includes:
 
 - `growasist serve` starts the authenticated local web panel and API;
 - the **Overview** workspace starts and tracks a cultivation from the persistent
@@ -44,7 +44,21 @@ The repository now includes a usable Home Assistant-independent product slice:
 - nutrient-product identity and physical hardware remain separate records. A
   pump channel keeps only a nutrient ID reference and calibration; saving any
   of them never enables equipment control;
+- **Monitoring** records enrolled Atlas and network sensor/switch/camera channels,
+  including units, observation time, invalid/unavailable/stale quality, real
+  history charts, and time-weighted daily summaries with coverage;
+- **My Plants** stores individual plant instances, shared RDWC circuits, bucket
+  placement history and observations; grow start can register all plants in one
+  transaction and finish archives them while preserving their history;
+- **Photos** stores authenticated local images attached to plants or cultivations,
+  with a gallery and historical placement context;
+- **Connections** authenticates qualified Shelly Gen1/Gen2+, TP-Link/Tapo/Kasa,
+  Home Assistant, MQTT, and ONVIF/HTTP/RTSP cameras. Discovered channels must be
+  selected before enrolment. Explicit switch operations verify fresh capability
+  and resulting state. Credentials stay outside UI/state exports;
 - SQLite WAL storage keeps immutable journal events and full state revisions;
+  telemetry uses separate indexed tables in the same database, so polling does
+  not create a new full-state revision;
 - checksummed exports from the current Home Assistant panel can be merged with
   `growasist import-ha` without treating missing events as deletions;
 - `growasist check` verifies storage integrity and `growasist backup` creates a
@@ -67,10 +81,12 @@ I²C discovery, while IoT Cihazları separately discovers Shelly, TP-Link/Tapo,
 Tuya candidates, and SSDP devices.
 I2C addresses come from the physical bus rather than a manual form. Every
 candidate requires explicit enrolment; PCA9685-compatible responses also require
-the user to confirm the attached board type. Network authentication and
-telemetry adapters remain pending. Automatic control remains disabled; the only
-standalone actuator path is a confirmed, bounded manual pump test/calibration
-that verifies the Motor HAT immediately before running and always stops it.
+the user to confirm the attached board type. Eleven EZO I²C sensor families
+and EZO-PMP/PMPL are described by the capability catalogue. Automatic control
+remains disabled. Manual switch and bounded pump/calibration operations require
+explicit confirmation and fresh device checks. UART/USB/OEM Atlas products,
+direct Tuya and other unimplemented transports are not implied by discovery.
+See [the supported connections and growing workflow](docs/GROWASIST_034.md).
 
 ## Existing Home Assistant adapter (0.32.0)
 

@@ -8,6 +8,7 @@ EZO and PCA9685 discovery do not depend on ``smbus2`` being installed.
 from __future__ import annotations
 
 import ctypes
+import errno
 import os
 from pathlib import Path
 from typing import Iterable
@@ -56,10 +57,12 @@ class LinuxI2CBus:
         messages = []
         read_indexes: list[int] = []
         for address, read, value in operations:
+            if isinstance(address, bool) or not 0x08 <= int(address) <= 0x77:
+                raise ValueError("I2C address must be between 0x08 and 0x77")
             if read:
                 length = int(value)
-                if length <= 0:
-                    raise ValueError("I2C read length must be positive")
+                if not 1 <= length <= 65535:
+                    raise ValueError("I2C read length must be between 1 and 65535")
                 buffer = (ctypes.c_uint8 * length)()
                 read_indexes.append(len(buffers))
             else:
@@ -67,6 +70,8 @@ class LinuxI2CBus:
                 if not payload:
                     raise ValueError("I2C write payload cannot be empty")
                 length = len(payload)
+                if length > 65535:
+                    raise ValueError("I2C write payload exceeds the kernel message length")
                 buffer = (ctypes.c_uint8 * length)(*payload)
             buffers.append(buffer)
             messages.append(
@@ -85,6 +90,8 @@ class LinuxI2CBus:
         if result < 0:
             error_number = ctypes.get_errno()
             raise OSError(error_number, os.strerror(error_number), str(self.path))
+        if result != len(messages):
+            raise OSError(errno.EIO, "Incomplete I2C transaction", str(self.path))
         return [bytes(buffers[index]) for index in read_indexes]
 
     def write(self, address: int, payload: bytes) -> None:

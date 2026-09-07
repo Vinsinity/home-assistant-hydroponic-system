@@ -1,0 +1,257 @@
+/* Device workspaces use only authenticated Core endpoints. */
+let monitorKind = "all";
+let monitorCircuit = "";
+let workspaceRefreshPending = false;
+const workspaceBlobs = new Set();
+
+function cleanupWorkspaceMedia() {
+  workspaceBlobs.forEach((url) => URL.revokeObjectURL(url));
+  workspaceBlobs.clear();
+}
+
+function deviceLabel(deviceId) {
+  const network = state.device_registry?.devices?.[deviceId];
+  if (network) return network.name || deviceId;
+  const assignment = (state.hardware?.device_assignments || []).find((item) => `i2c_${state.hardware.i2c_bus ?? 1}_${Number(item.address).toString(16).padStart(2, "0")}` === deviceId);
+  return assignment?.name || deviceId;
+}
+
+function qualityLabel(quality) {
+  return ({valid: "Güncel", invalid: "Geçersiz ölçüm", stale: "Ölçüm eskidi", unavailable: "Okunamadı"})[quality] || "Bekleniyor";
+}
+
+function measurementValue(item) {
+  if (item.quality !== "valid" || item.value == null) return "—";
+  if (item.kind === "camera" && item.value === "available") return "Erişilebilir";
+  if (typeof item.value === "boolean") return item.value ? "Açık" : "Kapalı";
+  return typeof item.value === "number" ? item.value.toLocaleString("tr-TR", {maximumFractionDigits: 3}) : String(item.value);
+}
+
+function readingAge(item) {
+  const seconds = Math.max(0, (Date.now() - Date.parse(item.observed_at)) / 1000);
+  if (!Number.isFinite(seconds)) return "Henüz okunmadı";
+  if (seconds < 60) return `${Math.floor(seconds)} sn önce`;
+  if (seconds < 3600) return `${Math.floor(seconds / 60)} dk önce`;
+  return new Date(item.observed_at).toLocaleString("tr-TR");
+}
+
+function monitoringStrip() {
+  const readings = (state.telemetry || []).filter((item) => item.kind === "sensor").slice(0, 5);
+  return `<section class="live-strip"><header><span>Canlı ölçümler</span><button class="text-button" data-open-monitor>İzlemeyi aç →</button></header><div class="live-values">${readings.length ? readings.map((item) => `<div><small>${html(item.name)}</small><b class="${item.quality === "valid" ? "" : "muted-reading"}">${html(measurementValue(item))} <em>${html(item.unit || "")}</em></b><small>${html(item.quality === "valid" ? readingAge(item) : qualityLabel(item.quality))}</small></div>`).join("") : '<p class="ga-muted">Cihazları tanımladığında ölçümler burada görünecek.</p>'}</div></section>`;
+}
+
+function renderMonitoringWorkspace() {
+  const circuits = Object.values(state.tracking?.circuits || {}).filter((c) => c.status !== "archived");
+  viewContent.innerHTML = `<section class="ga-workspace"><div class="ga-toolbar"><label><span>Cihaz türü</span><select data-monitor-kind>${optionRows([["all","Tümü"],["sensor","Sensörler"],["switch","Anahtarlar"],["camera","Kameralar"]], monitorKind)}</select></label><label><span>Devre</span><select data-monitor-circuit>${optionRows([["","Tüm devreler"], ...circuits.map((c) => [c.id,c.name])], monitorCircuit)}</select></label><div class="ga-actions"><button class="secondary-button" data-monitor-refresh>Şimdi oku</button><button class="primary-button" data-go-connections>Cihaz bağla</button></div></div><p class="ga-muted">Ölçüm zamanı, bağlantı durumu ve veri kalitesi birlikte gösterilir. Devreye bağlanan sensör, aynı suyu paylaşan bitkilerin geçmişine işlenir.</p><div data-live-readings></div><div data-monitor-empty></div><div class="ga-section-head"><div><h2>Atlas işlemleri</h2><p>Önce Yerel donanım bölümünden kartı tanımla.</p></div><button class="text-button" data-go-hardware>Kartları yönet →</button></div><div class="atlas-operations">${(state.hardware?.device_assignments || []).filter((a) => a.driver?.startsWith("atlas_")).map((a) => `<button class="secondary-button" data-atlas-operation="${a.address}">${html(a.name)} · Ayarlar</button>`).join("") || '<p class="ga-muted">Henüz tanımlı Atlas kartı yok.</p>'}</div></section>`;
+  viewContent.querySelector("[data-monitor-kind]").onchange = (event) => { monitorKind = event.target.value; updateLiveReadings(); };
+  viewContent.querySelector("[data-monitor-circuit]").onchange = (event) => { monitorCircuit = event.target.value; updateLiveReadings(); };
+  viewContent.querySelector("[data-go-connections]").onclick = () => navigateTo("connections");
+  viewContent.querySelector("[data-go-hardware]").onclick = () => navigateTo("setup", "hardware");
+  viewContent.querySelector("[data-monitor-refresh]").onclick = async (event) => {
+    const button = event.currentTarget; button.disabled = true; button.textContent = "Okunuyor…";
+    try { await api("/api/v1/telemetry/refresh", {method: "POST", body: "{}"}); await refreshLiveReadings(); }
+    catch (error) { showToast(error.message, true); }
+    finally { button.disabled = false; button.textContent = "Şimdi oku"; }
+  };
+  viewContent.querySelectorAll("[data-atlas-operation]").forEach((button) => button.onclick = () => openAtlasOperation(Number(button.dataset.atlasOperation)));
+  updateLiveReadings();
+}
+
+function updateLiveReadings() {
+  const panel = viewContent.querySelector("[data-live-readings]");
+  if (!panel) return;
+  const focused = panel.contains(document.activeElement) ? {...document.activeElement.dataset} : null;
+  const all = state.telemetry || [];
+  const readings = all.filter((r) => (monitorKind === "all" || r.kind === monitorKind) && (!monitorCircuit || r.circuit_id === monitorCircuit));
+  const groups = Map.groupBy ? Map.groupBy(readings, (r) => r.device_id) : readings.reduce((m, r) => m.set(r.device_id, [...(m.get(r.device_id) || []), r]), new Map());
+  panel.innerHTML = [...groups].map(([deviceId, rows]) => `<section class="measurement-device"><header><h2>${html(deviceLabel(deviceId))}</h2><small>${html(new Set(rows.map((r) => r.circuit_id || "")).size > 1 ? "Kanallar farklı devrelere bağlı" : state.tracking?.circuits?.[rows[0].circuit_id]?.name || "Devre seçilmedi")}</small></header><div class="measurement-list">${rows.map((r) => `<article class="measurement-row"><div><b>${html(r.name || r.channel_id)}</b><small>${html(readingAge(r))}${r.circuit_id ? ` · ${html(state.tracking?.circuits?.[r.circuit_id]?.name || r.circuit_id)}` : ""}</small></div><strong>${html(measurementValue(r))} <small>${html(r.unit || "")}</small></strong><div><span class="reading-quality ${r.quality === "valid" ? "reading-valid" : "reading-attention"}">${html(qualityLabel(r.quality))}</span><small>${html(r.error || "")}</small></div><div class="measurement-actions">${r.kind === "switch" && r.controllable ? `<button class="secondary-button compact" data-switch="${html(deviceId)}" data-channel="${html(r.channel_id)}" ${r.quality === "valid" ? "" : "disabled"}>${r.value ? "Kapat" : "Aç"}</button>` : ""}${r.kind === "camera" ? `<button class="secondary-button compact" data-camera="${html(deviceId)}" data-channel="${html(r.channel_id)}">Görüntü al</button>` : ""}${r.kind === "sensor" ? `<button class="text-button" data-history="${html(deviceId)}" data-channel="${html(r.channel_id)}">Geçmiş</button>` : ""}<button class="text-button" data-bind-reading="${html(deviceId)}" data-channel="${html(r.channel_id)}">Devre seç</button></div></article>`).join("")}</div></section>`).join("") || '<p class="ga-empty">Bu seçimde ölçüm yok. Cihaz bağlantısını doğrula ve ilk okumanın gelmesini bekle.</p>';
+  const pending = [...Object.keys(state.device_registry?.devices || {}), ...(state.hardware?.device_assignments || []).filter((a) => !a.driver?.includes("pmp") && a.driver !== "waveshare_motor_hat").map((a) => `i2c_${state.hardware.i2c_bus ?? 1}_${Number(a.address).toString(16).padStart(2,"0")}`)].filter((deviceId) => !all.some((r) => r.device_id === deviceId));
+  viewContent.querySelector("[data-monitor-empty]").innerHTML = pending.length ? `<p class="ga-muted">Ölçüm beklenen cihazlar: ${pending.map((deviceId) => html(deviceLabel(deviceId))).join(", ")}. Bağlantılar ekranından erişim bilgilerini tamamlayabilirsin.</p>` : "";
+  panel.querySelectorAll("[data-history]").forEach((button) => button.onclick = () => openReadingHistory(button.dataset.history, button.dataset.channel));
+  panel.querySelectorAll("[data-bind-reading]").forEach((button) => button.onclick = () => openReadingBinding(button.dataset.bindReading, button.dataset.channel));
+  panel.querySelectorAll("[data-switch]").forEach((button) => button.onclick = () => openSwitchConfirmation(button.dataset.switch, button.dataset.channel));
+  panel.querySelectorAll("[data-camera]").forEach((button) => button.onclick = () => openCameraSnapshot(button.dataset.camera, button.dataset.channel));
+  if (focused) [...panel.querySelectorAll("button")].find((button) => Object.entries(focused).every(([key,value]) => button.dataset[key] === value))?.focus({preventScroll:true});
+}
+
+async function refreshLiveReadings() {
+  if (!token || !state || workspaceRefreshPending) return;
+  workspaceRefreshPending = true;
+  try {
+    const result = await api("/api/v1/telemetry/latest");
+    state.telemetry = result.readings; state.monitoring = result.monitoring;
+    if (!dialog.open && currentView === "monitoring") updateLiveReadings();
+    if (!dialog.open && currentView === "today") {
+      const strip = viewContent.querySelector(".live-strip");
+      if (strip) { strip.outerHTML = monitoringStrip(); viewContent.querySelector("[data-open-monitor]").onclick = () => navigateTo("monitoring"); }
+    }
+  } finally { workspaceRefreshPending = false; }
+}
+setInterval(() => { if (["today", "monitoring"].includes(currentView) && !document.hidden) refreshLiveReadings().catch(() => {}); }, 10000);
+
+function openReadingBinding(deviceId, channelId) {
+  const key = `${deviceId}/${channelId}`;
+  openDialog({kicker:"Ölçüm bağlantısı",title:"Hangi devreyi izliyor?",submitLabel:"Kaydet",body:`<p class="ga-muted">${html(deviceLabel(deviceId))} · ${html(channelId)}</p><label><span>Devre</span><select name="circuit_id">${optionRows([["","Bağlantıyı kaldır"], ...Object.values(state.tracking?.circuits || {}).filter((c) => c.status !== "archived").map((c) => [c.id,c.name])], state.channel_bindings?.[key]?.circuit_id || "")}</select></label>`,onSubmit:async (data) => {
+    await api("/api/v1/telemetry/bind", {method:"POST",body:JSON.stringify({device_id:deviceId,channel_id:channelId,circuit_id:data.get("circuit_id")})}); dialog.close(); await loadState(); showToast("Bağlantı yeni ölçümlere uygulanacak.");
+  }});
+}
+
+async function openReadingHistory(deviceId, channelId) {
+  openDialog({kicker:deviceLabel(deviceId),title:"Ölçüm geçmişi",submitLabel:"Kapat",body:`<label><span>Zaman aralığı</span><select data-history-period><option value="24">Son 24 saat</option><option value="168">Son 7 gün</option><option value="720">Son 30 gün</option></select></label><div data-history-chart><p class="ga-muted">Yükleniyor…</p></div>`,onSubmit:async () => dialog.close()});
+  const panel = dialogBody.querySelector("[data-history-chart]");
+  const load = async () => {
+    const hours = Number(dialogBody.querySelector("[data-history-period]")?.value || 24);
+    const result = await api(`/api/v1/telemetry/history?${new URLSearchParams({device_id:deviceId,channel_id:channelId,hours,limit:10000})}`);
+    if (!panel.isConnected) return;
+    const samples = result.samples;
+    const valid = samples.filter((s) => s.quality === "valid" && typeof s.value === "number");
+    if (!valid.length) { panel.innerHTML = '<p class="ga-empty">Bu aralıkta geçerli sayısal ölçüm yok.</p>'; return; }
+    const values = valid.map((s) => s.value), low = Math.min(...values), high = Math.max(...values);
+    const end = Date.now(), start = end - hours * 3600000;
+    const x = (s) => 45 + (Date.parse(s.observed_at) - start) / (end - start) * 710;
+    const y = (s) => 210 - (s.value - low) / (high - low || 1) * 165;
+    const segments = []; let current = [], previous = null;
+    for (const sample of samples) {
+      if (sample.quality !== "valid" || typeof sample.value !== "number" || (previous && Date.parse(sample.observed_at) - Date.parse(previous.observed_at) > Number(previous.stale_after_seconds || 90) * 1000)) { if (current.length) segments.push(current); current = []; }
+      if (sample.quality === "valid" && typeof sample.value === "number") current.push(sample);
+      previous = sample;
+    }
+    if (current.length) segments.push(current);
+    panel.innerHTML = `<svg class="history-chart" viewBox="0 0 800 255" role="img" aria-label="${html(channelId)} geçmişi; veri boşlukları kesik bırakılır"><line x1="45" y1="220" x2="755" y2="220"/><text x="45" y="22">${html(high.toFixed(2))} ${html(valid[0].unit || "")}</text><text x="45" y="247">${html(new Date(start).toLocaleString("tr-TR"))}</text><text x="755" y="247" text-anchor="end">Şimdi</text>${segments.map((segment) => segment.length > 1 ? `<polyline points="${segment.map((s) => `${x(s).toFixed(1)},${y(s).toFixed(1)}`).join(" ")}"/>` : `<circle cx="${x(segment[0]).toFixed(1)}" cy="${y(segment[0]).toFixed(1)}" r="3"/>`).join("")}</svg><p class="ga-muted">${valid.length} geçerli ölçüm · En düşük ${html(low)} · En yüksek ${html(high)} ${html(valid[0].unit || "")}. ${samples.length >= 10000 ? "En yeni 10.000 kayıt gösteriliyor. " : ""}Günlük ortalamalar Günlük ekranında; veri olmayan süreler ortalamaya katılmaz.</p>`;
+  };
+  dialogBody.querySelector("[data-history-period]").onchange = () => load().catch((error) => {panel.textContent = error.message;});
+  await load().catch((error) => {panel.textContent = error.message;});
+}
+
+function openSwitchConfirmation(deviceId, channelId) {
+  const reading = state.telemetry.find((r) => r.device_id === deviceId && r.channel_id === channelId);
+  if (!reading) return;
+  const on = !reading.value;
+  openDialog({kicker:"Cihaz kontrolü",title:`${reading.name} ${on ? "açılsın" : "kapansın"} mı?`,submitLabel:on ? "Aç" : "Kapat",body:`<p>${html(deviceLabel(deviceId))}</p><p class="ga-muted">Bu işlem bağlı cihazı fiziksel olarak ${on ? "açar" : "kapatır"}. Son ölçülen durum: ${html(measurementValue(reading))}.</p>`,onSubmit:async () => {
+    await api("/api/v1/devices/switch", {method:"POST",body:JSON.stringify({device_id:deviceId,channel_id:channelId,on,confirmed:true})}); dialog.close(); await loadState(); showToast("Cihazın yeni durumu doğrulandı.");
+  }});
+}
+
+async function openCameraSnapshot(deviceId, channelId) {
+  openDialog({kicker:"Kamera",title:deviceLabel(deviceId),submitLabel:"Kapat",body:'<div data-camera-image><p class="ga-muted">Görüntü alınıyor…</p></div>',onSubmit:async () => dialog.close()});
+  const panel = dialogBody.querySelector("[data-camera-image]");
+  let url = null;
+  dialog.addEventListener("close", () => { if (url) { URL.revokeObjectURL(url); workspaceBlobs.delete(url); } }, {once:true});
+  try {
+    const response = await fetch(`/api/v1/camera/snapshot?${new URLSearchParams({device_id:deviceId,channel_id:channelId})}`, {headers:{Authorization:`Bearer ${token}`}});
+    if (!response.ok) throw new Error("Kamera görüntüsü alınamadı. Bağlantı bilgilerini kontrol et.");
+    const blob = await response.blob();
+    if (!panel.isConnected || !dialog.open) return;
+    url = URL.createObjectURL(blob); workspaceBlobs.add(url);
+    panel.innerHTML = `<img class="ga-photo-expanded" src="${html(url)}" alt="${html(deviceLabel(deviceId))} anlık kamera görüntüsü"><p class="ga-muted">${html(new Date().toLocaleString("tr-TR"))} · Anlık kare</p>`;
+  } catch (error) { if (panel.isConnected) panel.textContent = error.message; }
+}
+
+function renderConnectionsWorkspace() {
+  const catalog = state.support_catalog?.iot || [];
+  const connections = state.connections || [];
+  viewContent.innerHTML = `<section class="ga-workspace"><div class="page-actions"><div><strong>Cihaz bağlantıları</strong><p>Cihazın erişim bilgilerini kaydet, bağlantıyı doğrula ve kullanacağın kanalları seç.</p></div><button class="secondary-button" data-network-open>Ağda cihaz bul</button></div><div class="connection-list">${connections.map((c) => `<article class="connection-row"><div><b>${html(c.name || c.type)}</b><small>${html(catalog.find((item) => item.type === c.type)?.name || c.type)} · ${html(c.host || c.url || "Kamera")}</small></div><div class="ga-actions"><button class="secondary-button" data-discover-connection="${html(c.id)}">Bağlan ve cihazları bul</button><button class="text-button" data-edit-connection="${html(c.id)}">Düzenle</button><button class="text-button" data-remove-connection="${html(c.id)}">Kaldır</button></div></article>`).join("") || '<p class="ga-empty">Henüz bağlantı yok. Aşağıdan cihaz ailesini seç.</p>'}</div><div class="ga-section-head"><h2>Bağlantı ekle</h2></div><div class="connector-catalog">${catalog.map((c) => `<article><h3>${html(c.name)}</h3><p>${html(c.qualification)}</p><small>${c.kinds.map((k) => ({sensor:"Sensör",switch:"Anahtar",camera:"Kamera"})[k]).join(" · ")}</small><button class="secondary-button" data-add-connection="${html(c.type)}">Bağlantı ekle</button></article>`).join("")}</div><details class="advanced-settings"><summary>Destek kapsamı</summary><p class="ga-muted">Shelly ve Tapo/Kasa için cihazın bildirdiği yetenekler kullanılır. Diğer markaları mevcut Home Assistant entegrasyonları veya MQTT üzerinden bağlayabilirsin. Zigbee, Thread ve Bluetooth cihazlarında uygun radyo veya ağ geçidi gerekir. Bir cihazın ağda görünmesi, tüm özelliklerinin çalıştığı anlamına gelmez.</p><p class="ga-muted">Atlas tarafında EZO I²C ailesi desteklenir. UART, USB Complete, OEM ve endüstriyel seriler ayrı taşıma sürücüsü gerektirir. Sürücü testleri fiziksel model doğrulamasından ayrı tutulur.</p></details></section>`;
+  viewContent.querySelector("[data-network-open]").onclick = () => navigateTo("setup", "iot");
+  viewContent.querySelectorAll("[data-add-connection]").forEach((button) => button.onclick = () => openConnectionDialog(button.dataset.addConnection));
+  viewContent.querySelectorAll("[data-edit-connection]").forEach((button) => button.onclick = () => {const c = connections.find((item) => item.id === button.dataset.editConnection); openConnectionDialog(c.type, c);});
+  viewContent.querySelectorAll("[data-discover-connection]").forEach((button) => button.onclick = () => discoverConnectionDevices(button.dataset.discoverConnection));
+  viewContent.querySelectorAll("[data-remove-connection]").forEach((button) => button.onclick = () => {
+    const c = connections.find((item) => item.id === button.dataset.removeConnection);
+    openDialog({kicker:"Bağlantı",title:"Bağlantı kaldırılsın mı?",submitLabel:"Kaldır",body:`<p>${html(c.name || c.type)} bağlantısına bağlı cihazların yeni okumaları durur. Geçmiş korunur.</p>`,onSubmit:async () => {await api("/api/v1/connections/remove",{method:"POST",body:JSON.stringify({connection_id:c.id})});dialog.close();await loadState();}});
+  });
+}
+
+function openConnectionDialog(type, existing = {}) {
+  const catalog = state.support_catalog.iot.find((item) => item.type === type);
+  if (!catalog) return;
+  const labels = {name:"Bağlantı adı",host:"Cihaz / sunucu IP adresi",port:"Bağlantı noktası",username:type === "kasa" ? "Tapo / Kasa hesabı e-postası" : "Kullanıcı adı",password:"Parola",url:"Home Assistant adresi",token:"Uzun ömürlü erişim anahtarı",snapshot_url:"Anlık görüntü adresi",onvif_url:"ONVIF servis adresi",rtsp_url:"RTSP yayın adresi",profile_token:"Kamera profil kimliği"};
+  const fields = ["name", ...catalog.fields];
+  openDialog({kicker:"Cihaz bağlantısı",title:catalog.name,submitLabel:"Bağlantıyı kaydet",body:`<p class="ga-muted">${html(catalog.qualification)}</p><div class="dialog-grid">${fields.map((key) => {
+    if (key === "tls") return `<label class="ga-checkbox"><input type="checkbox" name="tls" ${existing.tls ? "checked" : ""}><span>Şifreli MQTT bağlantısı (TLS)</span></label>`;
+    if (key === "entity_ids") return `<label class="full"><span>Home Assistant varlıkları · her satıra bir kimlik</span><textarea name="entity_ids" placeholder="sensor.sera_sicaklik\nswitch.havalandirma\ncamera.sera">${html((existing.entity_ids || []).join("\n"))}</textarea><small class="ga-field-note">Boş bırakırsan erişilebilir desteklenen varlıklar listelenir; sonraki adımda seçersin.</small></label>`;
+    if (key === "channels") return `<label class="full"><span>MQTT kanalları</span><textarea name="channels" rows="7" spellcheck="false">${html(JSON.stringify(existing.channels || [{id:"temperature",name:"Sıcaklık",kind:"sensor",state_topic:"grow/temperature",unit:"°C"}],null,2))}</textarea><small class="ga-field-note">Her kanalda id, name, kind ve state_topic gerekir. Anahtar için command_topic, payload_on ve payload_off eklenir.</small></label>`;
+    const secret = ["password","token","snapshot_url","rtsp_url","onvif_url"].includes(key);
+    const placeholder = secret && existing[`${key}_configured`] ? "Kayıtlı · değiştirmek için doldur" : key === "url" ? "http://homeassistant.local:8123" : "";
+    return `<label class="${["url","snapshot_url","rtsp_url","onvif_url"].includes(key) ? "full" : ""}"><span>${html(labels[key] || key)}</span><input name="${html(key)}" type="${["password","token"].includes(key) ? "password" : key === "port" ? "number" : "text"}" value="${secret && existing.id ? "" : html(existing[key] || "")}" placeholder="${html(placeholder)}" autocomplete="${secret ? "new-password" : "off"}" ${key === "port" ? 'min="1" max="65535"' : ""}></label>`;
+  }).join("")}</div>`,onSubmit:async (data) => {
+    const payload = {type};
+    if (existing.id) payload.id = existing.id;
+    for (const key of fields) {
+      if (key === "tls") payload[key] = data.get(key) === "on";
+      else if (key === "entity_ids") payload[key] = String(data.get(key) || "").split(/[\n,]/).map((v) => v.trim()).filter(Boolean);
+      else if (key === "channels") { try { payload[key] = JSON.parse(data.get(key) || "[]"); } catch (_) { throw new Error("MQTT kanal tanımları geçerli JSON olmalı."); } }
+      else if (key === "port") { if (data.get(key)) payload[key] = Number(data.get(key)); }
+      else payload[key] = String(data.get(key) || "").trim();
+    }
+    await api("/api/v1/connections/save",{method:"POST",body:JSON.stringify(payload)}); dialog.close();await loadState();navigateTo("connections");showToast("Bağlantı kaydedildi. Şimdi cihazları bulabilirsin.");
+  }});
+}
+
+async function discoverConnectionDevices(connectionId) {
+  openDialog({kicker:"Cihaz bağlantısı",title:"Kullanılacak cihazları seç",submitLabel:"Seçilenleri ekle",body:'<div data-connection-candidates><p class="ga-muted">Bağlantı doğrulanıyor…</p></div>',onSubmit:async (data) => {
+    const selected = data.getAll("device_ids");
+    if (!selected.length) throw new Error("En az bir cihaz seç.");
+    await api("/api/v1/connections/enroll",{method:"POST",body:JSON.stringify({connection_id:connectionId,device_ids:selected})});dialog.close();await loadState();navigateTo("monitoring");showToast("Cihazlar eklendi. İlk okumalar hazırlanıyor.");
+  }});
+  const panel = dialogBody.querySelector("[data-connection-candidates]");
+  dialogActions.querySelector('[type="submit"]').disabled = true;
+  try {
+    const response = await api("/api/v1/connections/discover",{method:"POST",body:JSON.stringify({connection_id:connectionId})});
+    if (!panel.isConnected || !dialog.open) return;
+    const devices = response.result?.devices || response.devices || [];
+    panel.innerHTML = devices.length ? devices.map((d) => `<label class="candidate-check"><input type="checkbox" name="device_ids" value="${html(d.id)}"><span><b>${html(d.name)}</b><small>${html((d.channels || []).map((c) => c.name || c.id).join(" · ") || (d.capabilities || []).join(" · "))}</small></span></label>`).join("") : '<p class="ga-empty">Bu bağlantıda desteklenen cihaz bulunamadı.</p>';
+    dialogActions.querySelector('[type="submit"]').disabled = !devices.length;
+  } catch (error) { if (panel.isConnected) panel.innerHTML = `<p class="ga-error">${html(error.message)}</p>`; }
+}
+
+function openAtlasOperation(address) {
+  let pumpRequestId = id();
+  const assignment = state.hardware.device_assignments.find((a) => a.address === address);
+  const model = state.support_catalog.atlas.find((m) => m.driver === assignment?.driver);
+  if (!model) return;
+  const operationLabels = {mid:"Orta nokta (pH 7)",low:"Düşük nokta",high:"Yüksek nokta",clear:"Kalibrasyonu temizle",dry:"Kuru nokta",one:"Tek nokta",atmospheric:"Atmosferik oksijen",zero:"Sıfır oksijen",reference:"Referans değeri",temperature:"Sıcaklık referansı"};
+  openDialog({kicker:"Atlas EZO",title:assignment.name,submitLabel:"Kapat",body:`<p class="ga-muted">${html(model.notes || "Kartın üreticiye özgü işlemleri.")}</p><p><a href="${html(model.datasheet)}" target="_blank" rel="noreferrer">Üretici kullanım kılavuzu ↗</a></p>${model.capabilities.calibrate.length ? `<section><h3>Prob kalibrasyonu</h3><label><span>Kalibrasyon adımı</span><select data-atlas-cal-operation>${model.capabilities.calibrate.map((o) => `<option value="${html(o)}">${html(operationLabels[o] || o)}</option>`).join("")}</select></label><label><span>Referans değeri · gerektiğinde</span><input type="number" step="any" data-atlas-cal-value></label><p class="ga-field-note">Probu üretici kılavuzundaki referansa yerleştirip kararlı okumayı bekle. Bu işlem kartın kalibrasyonunu değiştirir.</p><button type="button" class="secondary-button" data-atlas-calibrate>Kalibrasyon adımını uygula</button><p data-atlas-result role="status"></p></section>` : ""}${["atlas_ph","atlas_ec","atlas_do"].includes(assignment.driver) ? `<section><h3>Sıcaklık kompanzasyonu</h3><label><span>Su sıcaklığını ölçen RTD</span><select data-atlas-temperature>${optionRows([["","Eşleme yok"], ...state.hardware.device_assignments.filter((a) => a.driver === "atlas_rtd").map((a) => [`i2c_${state.hardware.i2c_bus ?? 1}_${a.address.toString(16).padStart(2,"0")}`,a.name])], assignment.temperature_source_id || "")}</select></label><button type="button" class="secondary-button" data-atlas-save-options>Eşlemeyi kaydet</button></section>` : ""}${assignment.driver === "atlas_flo" ? `<label><span>Akış ölçer kalibrasyonundaki hacim birimi</span><select data-atlas-flow>${optionRows([["","Seçin"],["L","Litre"],["mL","Mililitre"],["gal","Galon"]],assignment.flow_volume_unit || "")}</select></label><button type="button" class="secondary-button" data-atlas-save-options>Birimi kaydet</button>` : ""}${model.kind === "pump" ? `<section><h3>Pompa kalibrasyonu</h3><p class="ga-field-note">Temiz su ve ayrı ölçüm kabıyla hacim/zaman kalibrasyonu yap.</p><button type="button" class="secondary-button" data-atlas-pump-calibration>Ölçümlü kalibrasyon</button></section><section><h3>Sınırlı pompa denemesi</h3><p class="ga-field-note">Hacim ve zaman kalibrasyonu tamamlanmış pompa gerekir. Çıkışı ayrı bir ölçüm kabına al. Bu işlem sıvı pompalar.</p><div class="dialog-grid"><label><span>Hacim · ml</span><input type="number" min="${model.capabilities.min_volume_ml}" max="${model.capabilities.max_volume_ml}" step="${model.capabilities.integer_volume ? 1 : 0.1}" value="${model.capabilities.min_volume_ml}" data-atlas-volume></label><label><span>Süre · saniye</span><input type="number" min="2" max="30" step="1" value="10" data-atlas-seconds></label></div><button type="button" class="secondary-button" data-atlas-pump>Ölçüm kabına pompalamayı başlat</button><p data-atlas-result role="status"></p></section>` : ""}`,onSubmit:async () => dialog.close()});
+  dialogBody.querySelector("[data-atlas-save-options]")?.addEventListener("click", async () => {
+    try {
+      const assignments = structuredClone(state.hardware.device_assignments), target = assignments.find((a) => a.address === address);
+      const temp = dialogBody.querySelector("[data-atlas-temperature]"); if (temp) target.temperature_source_id = temp.value;
+      const flow = dialogBody.querySelector("[data-atlas-flow]"); if (flow) target.flow_volume_unit = flow.value;
+      await api("/api/v1/hardware",{method:"POST",body:JSON.stringify({device_assignments:assignments})}); dialog.close();await loadState();showToast("Prob ayarı kaydedildi.");
+    } catch (error) {showToast(error.message,true);}
+  });
+  dialogBody.querySelector("[data-atlas-pump-calibration]")?.addEventListener("click", () => {dialog.close();openAtlasPumpCalibration(address, model);});
+  const operation = async (button, endpoint, payload) => {
+    button.disabled = true;
+    const result = dialogBody.querySelector("[data-atlas-result]");
+    result.textContent = "İşlem sürüyor…";
+    try { await api(endpoint,{method:"POST",body:JSON.stringify(payload)});result.textContent = "İşlem kart yanıtıyla doğrulandı."; return true; }
+    catch (error) { result.textContent = error.message; return false; }
+    finally {button.disabled = false;}
+  };
+  dialogBody.querySelector("[data-atlas-calibrate]")?.addEventListener("click", (event) => {
+    if (!confirm("Referans hazır ve prob kararlı mı? Seçilen kalibrasyon adımı karta uygulanacak.")) return;
+    const value = dialogBody.querySelector("[data-atlas-cal-value]").value;
+    operation(event.currentTarget,"/api/v1/i2c/calibrate",{address,operation:dialogBody.querySelector("[data-atlas-cal-operation]").value,value:value === "" ? null : Number(value),confirmed:true});
+  });
+  dialogBody.querySelector("[data-atlas-pump]")?.addEventListener("click", async (event) => {
+    if (!confirm("Çıkış ayrı bir ölçüm kabında mı? Pompa şimdi belirtilen miktarda sıvı taşıyacak.")) return;
+    const completed = await operation(event.currentTarget,"/api/v1/dosing/atlas",{address,volume_ml:Number(dialogBody.querySelector("[data-atlas-volume]").value),seconds:Number(dialogBody.querySelector("[data-atlas-seconds]").value),request_id:pumpRequestId,confirmed:true});
+    if (completed) pumpRequestId = id();
+  });
+}
+
+window.addEventListener("pagehide", cleanupWorkspaceMedia);
+document.querySelector("[data-lock]").addEventListener("click", cleanupWorkspaceMedia);
+
+function openAtlasPumpCalibration(address, model) {
+  const requestId = id();
+  const trial = model.capabilities.calibration_trial;
+  openDialog({kicker:model.name,title:"Ölçüm kabını hazırla",submitLabel:"30 saniyelik ölçümü başlat",body:`<p>Pompa ${html(trial.volume_ml)} ml hedefiyle ${html(trial.seconds)} saniye çalışacak. Toplanan gerçek hacmi sonraki adımda gireceksin.</p><label class="candidate-check"><input name="water_only" type="checkbox" required><span>Temiz su kullanıyorum; çıkış ayrı ve yeterli hacimde bir ölçüm kabında.</span></label><label class="candidate-check"><input name="tubing_ready" type="checkbox" required><span>Hortum suyla dolu ve havasız; bağlantıları kontrol ettim.</span></label><p class="ga-field-note">Başlat düğmesi fiziksel pompayı çalıştırır. Sonuç 15 dakika geçerlidir. Başka pompa işlemi veya yeniden başlatma bu ölçümü geçersiz kılar.</p>`,onSubmit:async (data) => {
+    const response = await api("/api/v1/dosing/atlas/calibration/run",{method:"POST",body:JSON.stringify({address,water_only:data.get("water_only") === "on",tubing_ready:data.get("tubing_ready") === "on",confirmed:true,request_id:requestId})});
+    const result = response.result;
+    dialog.close();
+    openDialog({kicker:model.name,title:"Toplanan suyu ölç",submitLabel:"Gerçek hacmi karta kaydet",body:`<p>Pompanın durduğu doğrulandı. Ölçüm kabındaki gerçek miktarı gir.</p><label><span>Gerçek hacim · ml</span><input name="measured_volume_ml" type="number" min="${result.measured_volume_min_ml}" max="${result.measured_volume_max_ml}" step="any" required></label><p class="ga-field-note">Beklenen aralık ${result.measured_volume_min_ml}–${result.measured_volume_max_ml} ml. Fark belirginse hortumu ve kabı kontrol edip yeni deneme yap. Tahmini miktar girme.</p>`,onSubmit:async (measured) => {
+      await api("/api/v1/dosing/atlas/calibration/complete",{method:"POST",body:JSON.stringify({address,run_token:result.run_token,measured_volume_ml:Number(measured.get("measured_volume_ml")),confirmed:true})});dialog.close();await loadState();showToast("Hacim/zaman kalibrasyonu karttan doğrulandı.");
+    }});
+  }});
+}

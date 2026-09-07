@@ -1,0 +1,50 @@
+.rail { overflow-y: auto; }
+.rail nav { margin-top: 25px; }
+.rail-foot { padding-top: 20px; }
+.live-strip { margin: 24px 0 32px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: 18px 0 24px; }
+.live-strip header { display:flex; justify-content:space-between; gap:16px; color:var(--muted); font-size:12px; }
+.live-values { display:grid; grid-template-columns:repeat(auto-fit,minmax(125px,1fr)); gap:24px; margin-top:24px; }
+.live-values b, .live-values small { display:block; }
+.live-values b { font:500 27px var(--data); margin:10px 0; }
+.live-values em { font:normal 12px var(--body); color:var(--muted); }
+.live-values small { color:var(--muted); font-size:11px; }
+.muted-reading { color:var(--muted); }
+.measurement-device { border-top:1px solid var(--line-bright); margin:28px 0; }
+.measurement-device header { display:flex; align-items:baseline; justify-content:space-between; gap:16px; margin:20px 0; }
+.measurement-device h2 { font-size:17px; margin:0; }
+.measurement-device header small { color:var(--muted); }
+.measurement-row { display:grid; grid-template-columns:minmax(130px,1.3fr) minmax(90px,.7fr) minmax(110px,1fr) minmax(140px,1fr); align-items:center; gap:16px; border-bottom:1px solid var(--line); padding:18px 0; }
+.measurement-row b { font-size:12px; }
+.measurement-row strong { font:500 22px var(--data); overflow-wrap:anywhere; }
+.measurement-row small { display:block; color:var(--muted); font-size:10px; line-height:1.6; margin-top:5px; }
+.measurement-row strong small { display:inline; font-size:11px; }
+.reading-quality { font-size:11px; }
+.reading-valid { color:var(--leaf); }
+.reading-attention { color:var(--bloom); }
+.measurement-actions { display:flex; gap:16px; justify-content:flex-end; align-items:center; flex-wrap:wrap; }
+.measurement-actions .text-button { min-height:36px; font-size:11px; }
+.atlas-operations { display:flex; gap:12px; flex-wrap:wrap; }
+.connection-row { display:flex; justify-content:space-between; align-items:center; gap:20px; padding:22px 0; border-bottom:1px solid var(--line); }
+.connection-row b,.connection-row small { display:block; overflow-wrap:anywhere; }
+.connection-row b { font-size:14px; }
+.connection-row small { color:var(--muted); margin-top:8px; font-size:11px; }
+.connection-row .text-button { padding:10px 0; }
+.connector-catalog { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 32px; }
+.connector-catalog article { padding:24px 0; border-top:1px solid var(--line); }
+.connector-catalog h3 { margin:0; font-size:17px; }
+.connector-catalog p { max-width:50ch; color:var(--muted); font-size:12px; line-height:1.7; }
+.connector-catalog small { display:block; color:var(--water); font-size:10px; margin-bottom:18px; }
+.candidate-check { display:flex !important; align-items:center; gap:14px !important; border-bottom:1px solid var(--line); padding:16px 0; cursor:pointer; }
+.candidate-check input { width:20px; height:20px; flex-shrink:0; accent-color:var(--water); }
+.candidate-check b,.candidate-check small { display:block; }
+.candidate-check small { color:var(--muted); font-size:11px; margin-top:6px; }
+.history-chart { display:block; width:100%; margin:24px 0 8px; overflow:visible; }
+.history-chart line { stroke:var(--line-bright); }
+.history-chart polyline { stroke:var(--water); stroke-width:2; fill:none; }
+.history-chart circle { fill:var(--water); }
+.history-chart text { fill:var(--muted); font:11px var(--data); }
+.dialog-body > section { border-top:1px solid var(--line); padding-top:12px; margin-top:24px; }
+.dialog-body > section > label { margin-bottom:16px; }
+.dialog-body a { color:var(--water); font-size:12px; }
+@media(max-width:900px) { .measurement-row {grid-template-columns:1fr 1fr;} .measurement-actions {justify-content:flex-start;} .connection-row {align-items:flex-start;flex-direction:column;} }
+@media(max-width:760px) { .rail {overflow:visible;height:auto;} .rail nav {display:flex;overflow-x:auto;gap:6px;margin-top:20px;} .rail .nav-item {flex:0 0 auto;width:auto;white-space:nowrap;} .connector-catalog {grid-template-columns:1fr;} .live-values {gap:18px;} .live-values b {font-size:24px;} }

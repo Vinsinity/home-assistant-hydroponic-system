@@ -151,9 +151,20 @@ pumps, humidifiers, CO2 valves, or dosing hardware. It loads `i2c-dev` during
 boot and uses read-only Atlas identity and PCA9685 register checks to discover
 physically attached devices. Candidates enter the registry only after explicit
 user enrolment; a PCA9685 response also requires manual board-type confirmation.
-The only actuator operation is an explicitly confirmed, bounded pump test or
-calibration run. It verifies the controller immediately before the action,
+Actuator operations require explicit confirmation: verified network switches
+and bounded pump tests or calibration runs. It verifies the controller immediately before the action,
 serializes motor access, and stops the channel in a `finally` path. System →
 Hardware also provides a read-only LAN scan for Shelly, TP-Link/Tapo, Tuya
-candidates, and SSDP devices. Network authentication, telemetry adapters, and
-deterministic safety control remain subsequent delivery slices.
+candidates, ONVIF cameras and SSDP devices. The Connections workspace supplies
+qualified local adapters and the optional Home Assistant bridge. Deterministic
+automatic control remains disabled.
+
+For appliances installed before the 0.34 development series, first run
+`scripts/bootstrap-appliance.sh growasist-admin@<pi-ip>` from the checkout. It
+installs the per-release environment helpers and `python3-venv` without replacing
+the running application. Then use `scripts/deploy-dev.sh` as usual. Each candidate
+installs and checks its dependencies before activation; no reflash is needed.
+
+`sudo growasistctl backup-bundle` includes the database and referenced photos.
+The existing `backup` command and deployment checkpoints remain database-only.
+Keep bundles outside this Pi for recovery from SD-card loss.
