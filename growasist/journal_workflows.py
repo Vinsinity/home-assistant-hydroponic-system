@@ -170,6 +170,10 @@ class JournalWorkflows:
             if "amount" in values:
                 numeric(values["amount"], "Miktar")
             data = normalize_user_event_values(kind, values)
+            if not note and kind in {"water_added", "water_changed", "reservoir_volume", "nutrient_dose", "ph_dose"}:
+                note = {"water_added": "Su eklendi", "water_changed": "Su değiştirildi",
+                        "reservoir_volume": "Su hacmi ölçüldü", "nutrient_dose": "Besin uygulandı",
+                        "ph_dose": "pH düzenleyici uygulandı"}[kind]
             if not note:
                 raise ValueError("Günlük notu boş olamaz")
             if kind in {"nutrient_dose", "ph_dose"}:

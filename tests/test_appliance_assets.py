@@ -86,12 +86,13 @@ def test_image_contains_release_and_sync_dependencies() -> None:
     assert "After=systemd-modules-load.service" in _text("image/assets/growasist.service")
 
 
-def test_setup_tools_remain_visible_and_addressable() -> None:
+def test_setup_tools_remain_addressable_from_secondary_navigation() -> None:
     shell = _text("growasist/web/index.html")
     application = _text("growasist/web/app.js")
-    for module in ("overview", "plants", "profiles", "nutrients", "hardware", "iot"):
+    for module in ("plants", "profiles", "nutrients", "hardware", "iot"):
         assert f'data-setup-shortcut="{module}"' in shell
         assert f'"{module}"' in application
+    assert 'data-view="environments"' in shell
     assert 'data-view="dosing"' in shell
     assert 'data-setup-shortcut="dosing"' not in shell
     assert 'data-setup-shortcut="profiles"' in shell
@@ -125,7 +126,7 @@ def test_setup_tools_remain_visible_and_addressable() -> None:
     assert "#setup/${setupView || currentSetupView}" in application
     assert "Kütüphane" in shell
     assert "Sistem" in shell
-    assert "Genel Bakış" in shell
+    assert "Bugün" in shell
     for technical_copy in ("Home Assistant kullanılmıyor", "Raspberry Pi üzerinde", "SQLITE"):
         assert technical_copy not in shell + application
 

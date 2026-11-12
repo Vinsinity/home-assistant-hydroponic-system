@@ -42,9 +42,10 @@ const stageOrder = ["germination", "early_veg", "veg", "bloom", "darkness", "har
 const cultivationMethods = [["RDWC","RDWC"],["DWC","DWC"],["NFT","NFT"],["Ebb and Flow","Ebb & Flow"],["Drip","Damla sulama"],["Aeroponics","Aeroponik"],["Kratky","Kratky"],["Coco","Coco"],["Soil","Toprak"]];
 const growingMedia = [["","Seçin"],["Expanded clay","Kil bilyesi"],["Rockwool","Taş yünü"],["Coco coir","Coco coir"],["Perlite","Perlit"],["Soil","Toprak"],["Water only","Yalnız su"],["Mixed","Karışım"]];
 const viewMeta = {
-  today: ["Yetiştirme", "Genel Bakış"],
+  today: ["Yetiştirme", "Bugün"],
+  cycles: ["Yetiştirme", "Döngüler"], more: ["GrowAsist", "Diğer bölümler"],
   journal: ["Yetiştirme", "Günlük"],
-  monitoring: ["Cihazlar", "İzleme"], tracking: ["Yetiştirme", "Bitkilerim"], environments: ["Yetiştirme", "Alanlarım"], photos: ["Yetiştirme", "Fotoğraflar"], connections: ["Cihazlar", "Bağlantılar"],
+  monitoring: ["Cihazlar", "İzleme"], tracking: ["Yetiştirme", "Bitkiler"], environments: ["Yetiştirme", "Alanlar"], photos: ["Yetiştirme", "Fotoğraflar"], connections: ["Cihazlar", "Bağlantılar"],
   dosing: ["Yetiştirme", "Dozaj"],
   setup: ["Sistem", "Alan ve ışık"],
 };
@@ -155,7 +156,7 @@ document.querySelector("[data-lock]").addEventListener("click", () => {
 
 function applyRoute() {
   const [view, setupView] = window.location.hash.replace(/^#/, "").split("/");
-  currentView = ["journal", "dosing", "setup", "monitoring", "tracking", "environments", "photos", "connections"].includes(view) ? view : "today";
+  currentView = ["journal", "dosing", "setup", "monitoring", "tracking", "environments", "photos", "connections", "cycles", "more"].includes(view) ? view : "today";
   if (currentView === "setup") {
     currentSetupView = setupViewIds.has(setupView) ? setupView : "overview";
   }
@@ -165,6 +166,7 @@ function syncNavigation() {
   document.querySelectorAll("[data-view]").forEach((item) => item.classList.toggle("active", item.dataset.view === currentView));
   document.querySelectorAll("[data-setup-shortcut]").forEach((item) => item.classList.toggle("active", currentView === "setup" && item.dataset.setupShortcut === currentSetupView));
   if (!state) return;
+  if (["setup","monitoring","connections","photos","dosing"].includes(currentView)) document.querySelector('.rail-settings').open = true;
   document.querySelector('[data-rail-count="plants"]').textContent = `${plantOptions().length} tür`;
   document.querySelector('[data-rail-count="profiles"]').textContent = `${growProfileOptions().length} profil`;
   document.querySelector('[data-rail-count="nutrients"]').textContent = `${ownedNutrients().length} ürün`;
@@ -209,104 +211,22 @@ function render() {
   else if (currentView === "connections") renderConnectionsWorkspace();
   else if (currentView === "dosing") renderDosing(viewContent);
   else if (currentView === "setup") renderSetup();
-  else {
-    renderToday();
-    viewContent.insertAdjacentHTML("afterbegin", monitoringStrip());
-    viewContent.insertAdjacentHTML("afterbegin", gaDailyPanel());
-    gaBindDailyPanel();
-    viewContent.querySelector("[data-open-monitor]").onclick = () => navigateTo("monitoring");
-  }
+  else if (currentView === "cycles") renderCyclesWorkspace();
+  else if (currentView === "more") renderMoreWorkspace();
+  else renderToday();
 }
 
 function eventRow(event) {
   const amount = event.data?.amount != null ? ` · ${html(event.data.amount)} ${html(event.data.unit || "")}` : "";
+  const measurements = Object.entries(event.data?.measurements || {}).map(([key, item]) => `${state.manual_metrics?.[key]?.label || key}: ${gaNumber(item.value)} ${item.unit}`).join(" · ");
   const note = event.type === "stage_transition"
     ? (state.stage_labels[event.data?.stage || event.note] || event.note)
-    : (event.note || event.data?.url || "Açıklama yok");
+    : (measurements || event.note || event.data?.url || "Açıklama yok");
   return `<article class="event-row">
     <span class="event-symbol">${html(eventSymbols[event.type] || "·")}</span>
     <span><b>${html(eventLabels[event.type] || event.type)}${amount}</b><small>${html(note)}</small></span>
     <time datetime="${html(event.local_date)}">${html(event.local_date)}</time>
   </article>`;
-}
-
-function recentEvents(limit = 5) {
-  const activeId = state.active_cultivation?.id;
-  return state.events.filter((event) => !activeId || event.cultivation_id === activeId).slice(-limit).reverse();
-}
-
-function renderToday() {
-  const grow = state.active_cultivation;
-  if (!grow) {
-    viewContent.innerHTML = `<section class="empty-grow">
-      <div class="empty-copy">
-        <h2>Yeni yetiştirme başlat</h2>
-        <p>Bitkiyi, hedef profilini ve kullanacağın besinleri ayrı ayrı seç; tüm süreci tek günlükten takip et.</p>
-        <button class="primary-button" data-start-grow>Yetiştirmeyi başlat</button>
-      </div>
-    </section>`;
-    viewContent.querySelector("[data-start-grow]").addEventListener("click", openStartDialog);
-    return;
-  }
-
-  const identity = grow.identity || {};
-  const totalDay = dayNumber(grow.start_date);
-  const transitions = grow.transitions || [];
-  const currentTransition = transitions.at(-1) || {};
-  const stageDay = dayNumber(currentTransition.date || grow.start_date);
-  const plan = grow.plan || [];
-  const activeIndex = Math.max(0, plan.findIndex((item) => item.stage === state.active_stage));
-  const stages = plan.map((item, index) => `<button class="stage-node ${index < activeIndex ? "done" : ""} ${index === activeIndex ? "active" : ""}" data-stage="${html(item.stage)}">
-    <i></i><b>${html(state.stage_labels[item.stage] || item.stage)}</b><small>${html(item.planned_days)} gün</small>
-  </button>`).join("");
-  const voided = gaVoidIds();
-  const events = recentEvents().filter(e => !voided.has(e.id) && e.type !== "journal_voided");
-  const snapshot = grow.system_snapshot || state.system_profile || {};
-  const lighting = snapshot.lighting || {};
-  const stageTarget = grow.grow_profile_snapshot?.stages?.[state.active_stage] || {};
-  const context = [
-    ["Yöntem", identity.growing_method || "—"],
-    ["Medya", identity.growing_medium || "—"],
-    ["Işık hedefi", stageTarget.photoperiod != null ? `${stageTarget.photoperiod} saat · %${stageTarget.light_intensity}` : "—"],
-    ["Armatürler", (grow.area_snapshot?.lights || []).map((l) => `${l.model || l.brand || "Armatür"} · ${l.fixture_count || 1} adet`).join(", ") || lighting.model || lighting.brand || "Henüz tanımlanmadı"],
-    ["Yetiştirme profili", identity.grow_profile_name || grow.grow_profile_snapshot?.name || "—"],
-    ["Besin seçimi", identity.nutrient_program || "Henüz seçilmedi"],
-  ];
-
-  viewContent.innerHTML = `<section class="grow-head">
-    <div><span class="grow-meta">${html(state.stage_labels[state.active_stage] || "Aktif yetiştirme")} · aşama günü ${stageDay}</span>
-      <h2>${html(identity.cultivar || identity.plant_species || grow.name)}</h2>
-      <p>${html(grow.name)} · ${gaActualPlantCount(grow.id)} kayıtlı bitki · ${html(identity.breeder_name || identity.botanical_name || "Kaynak belirtilmedi")}</p>
-    </div>
-    <div class="day-dial"><span><b>${totalDay}</b><small>yetiştirme günü</small></span></div>
-  </section>
-  <section class="stage-waterline stage-count-${Math.max(1, Math.min(6, plan.length))}">${stages}</section>
-  <div class="dashboard-grid">
-    <section><header class="section-head"><h3>Son kayıtlar</h3><button class="text-button" data-open-journal>Tümünü aç</button></header>
-      <div class="event-list">${events.length ? events.map(eventRow).join("") : '<p class="empty-list">İlk günlük kaydınızı ekleyin.</p>'}</div>
-    </section>
-    <section><header class="section-head"><h3>Yetiştirme özeti</h3></header>
-      <div class="assistant-wait"><div class="orb">◎</div><div>${context.map(([label, value]) => `<p><small>${html(label)}</small><br>${html(value)}</p>`).join("")}</div></div>
-    </section>
-  </div>
-  <div class="setup-save"><button class="danger-button" data-finish-grow>Yetiştirmeyi tamamla</button></div>`;
-
-  viewContent.querySelectorAll("[data-quick]").forEach((button) => button.addEventListener("click", () => openJournalDialog(button.dataset.quick)));
-  viewContent.querySelector("[data-open-journal]").addEventListener("click", () => navigateTo("journal"));
-  viewContent.querySelectorAll("[data-stage]").forEach((button) => button.addEventListener("click", () => changeStage(button.dataset.stage)));
-  viewContent.querySelector("[data-finish-grow]").addEventListener("click", finishGrow);
-}
-
-function renderJournal() {
-  const groups = {};
-  [...state.events].reverse().forEach((event) => {
-    (groups[event.local_date] ||= []).push(event);
-  });
-  const days = Object.entries(groups).sort(([a], [b]) => b.localeCompare(a));
-  viewContent.innerHTML = `<div class="page-actions"><div><strong>${state.events.length} kayıt</strong><p>Yanlış bir kayıt için yeni bir düzeltme notu ekleyebilirsiniz.</p></div>
-    <button class="primary-button" data-add-event ${state.active_cultivation ? "" : "disabled"}>Günlüğe ekle</button></div>
-    <section class="journal-sheet">${days.length ? days.map(([date, events]) => `<div class="journal-day"><div class="journal-date"><b>${html(date.slice(8,10))}</b>${html(date.slice(0,7))}</div><div class="event-list">${events.map(eventRow).join("")}</div></div>`).join("") : '<p class="empty-list">Henüz günlük kaydı yok.</p>'}</section>`;
-  viewContent.querySelector("[data-add-event]")?.addEventListener("click", () => openJournalDialog("user_note"));
 }
 
 function field(section, key, label, value, options = {}) {
@@ -927,10 +847,10 @@ function growProfileOptions() {
   return (catalog.order || []).map((profileId) => catalog.records?.[profileId]).filter(Boolean);
 }
 
-function openStartDialog() {
+function openPlannedStartDialog() {
   const environment = gaSelectedEnvironment();
   if (!environment) { navigateTo("environments"); showToast("İlk ortamını bir kez tanımla; sonraki döngülerde otomatik kullanılır."); return; }
-  const availablePlants = Object.values(state.tracking?.plants || {}).filter((p) => p.status === "active" && !p.cultivation_id);
+  const availablePlants = gaAvailableCyclePlants();
   const plants = plantOptions();
   const profiles = growProfileOptions();
   const today = localDate();

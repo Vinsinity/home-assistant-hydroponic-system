@@ -50,6 +50,8 @@ def build_handler(
         "/assets/tracking.js": (web_root / "tracking.js", "text/javascript; charset=utf-8"),
         "/assets/daily.js": (web_root / "daily.js", "text/javascript; charset=utf-8"),
         "/assets/areas.js": (web_root / "areas.js", "text/javascript; charset=utf-8"),
+        "/assets/garden.js": (web_root / "garden.js", "text/javascript; charset=utf-8"),
+        "/assets/garden.css": (web_root / "garden.css", "text/css; charset=utf-8"),
         "/assets/tracking.css": (web_root / "tracking.css", "text/css; charset=utf-8"),
     }
 

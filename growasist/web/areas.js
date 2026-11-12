@@ -10,10 +10,13 @@ function gaDimensionText(area) {
 }
 async function gaUseArea(areaId) {
   await api("/api/v1/tracking/areas/select", {method:"POST", body:JSON.stringify({area_id:areaId})});
-  gaTrackingUI.cultivationId = gaAreaCycle(areaId)?.id || "";
+  gaTrackingUI.cultivationId = "";
+  gaPlantsUI.scope = "area";
   gaTrackingUI.plantId = "";
   gaDailyUI.allAreas = false;
   await loadState();
+  gaTrackingUI.day = gaAreaDay();
+  render();
 }
 function gaRenderAreaSelector() {
   const host = document.querySelector("[data-area-context]");
@@ -39,9 +42,9 @@ function renderAreasWorkspace(panel = viewContent) {
       const cycle = gaAreaCycle(area.id), active = area.status !== "archived";
       const lights = area.lights || [], envs = environments.filter((e) => e.area_id === area.id);
       return `<section class="ga-area ${selected?.id === area.id ? "is-selected" : ""}" data-area-id="${html(area.id)}"><header class="ga-section-head"><div><span class="ga-area-kind">${html(gaAreaKinds.find(([id]) => id === area.kind)?.[1] || "Alan")}${selected?.id === area.id ? " · Seçili alan" : ""}${!active ? " · Arşiv" : ""}</span><h2>${html(area.name)}</h2><p>${html(gaDimensionText(area))}${area.location ? ` · ${html(area.location)}` : ""}</p></div><div class="ga-actions">${active ? `<button class="secondary-button" data-ga-use-area="${html(area.id)}" ${selected?.id === area.id ? "disabled" : ""}>${selected?.id === area.id ? "Seçili alan ✓" : "Bu alanı kullan"}</button>` : ""}<button class="text-button" data-ga-edit-area="${html(area.id)}">Alanı düzenle</button></div></header>
-        <div class="ga-area-lights"><b>Işıklar</b>${lights.length ? lights.map((light) => `<span>${html([light.brand,light.model].filter(Boolean).join(" ") || "Armatür")} · ${html(light.fixture_count || 1)} adet${light.power_w_each ? ` × ${html(light.power_w_each)} W` : ""}${light.device_id ? ` · ${html(state.device_registry?.devices?.[light.device_id]?.name || "Bağlı cihaz bulunamadı")}` : ""}</span>`).join("") : '<span>Işık eklenmedi</span>'}</div>
+        <details class="ga-area-settings"><summary>Ortamlar ve ışıklar · ${envs.length} ortam</summary><div class="ga-area-lights"><b>Işıklar</b>${lights.length ? lights.map((light) => `<span>${html([light.brand,light.model].filter(Boolean).join(" ") || "Armatür")} · ${html(light.fixture_count || 1)} adet${light.power_w_each ? ` × ${html(light.power_w_each)} W` : ""}${light.device_id ? ` · ${html(state.device_registry?.devices?.[light.device_id]?.name || "Bağlı cihaz bulunamadı")}` : ""}</span>`).join("") : '<span>Işık eklenmedi</span>'}</div>
         <div class="ga-section-head"><h3>Yetiştirme ortamları</h3>${active ? `<button class="text-button" data-ga-area-environment="${html(area.id)}">+ Ortam ekle</button>` : ""}</div>${envs.map((e) => gaEnvironmentRow(e, area)).join("") || '<p class="ga-muted">Bu alanda henüz ortam yok. RDWC, coco veya toprak ortamını ekle.</p>'}
-        <footer class="ga-area-cycle"><div><b>${cycle ? html(cycle.name) : "Aktif döngü yok"}</b><small>${cycle ? `${html(state.stage_labels?.[cycle.active_stage] || cycle.active_stage || "")} · ${html(cycle.start_date)}` : "Varsayılan ortam sonraki döngüde otomatik kullanılır."}</small></div>${active ? `<button class="${cycle ? "secondary" : "primary"}-button compact" data-ga-area-grow="${html(area.id)}" ${!cycle && !area.selected_environment_id ? "disabled" : ""}>${cycle ? "Döngüyü aç →" : "Döngü başlat"}</button>` : ""}</footer></section>`;
+        </details><footer class="ga-area-cycle"><div><b>${cycle ? html(cycle.name) : "Aktif döngü yok"}</b><small>${cycle ? `${html(state.stage_labels?.[cycle.active_stage] || cycle.active_stage || "")} · ${html(cycle.start_date)}` : "Varsayılan ortam sonraki döngüde otomatik kullanılır."}</small></div>${active ? `<button class="${cycle ? "secondary" : "primary"}-button compact" data-ga-area-grow="${html(area.id)}" ${!cycle && !area.selected_environment_id ? "disabled" : ""}>${cycle ? "Döngüyü aç →" : "Döngü başlat"}</button>` : ""}</footer></section>`;
     }).join("") || '<div class="ga-empty"><h2>İlk yetiştirme alanını oluştur</h2><p>Bir çadır, oda, sera veya raf ekle. Ölçülerini ve ışıklarını bu alana özel kaydet.</p></div>'}
     ${unassigned.length ? `<section class="ga-area"><h2>Alan atanmamış ortamlar</h2><p class="ga-muted">Mevcut kayıtlar korundu. Düzenle ile bir alana bağlayabilirsin.</p>${unassigned.map((e) => gaEnvironmentRow(e)).join("")}</section>` : ""}</div>`;
   panel.querySelector("[data-ga-add-area]").onclick = () => gaOpenAreaDialog();
@@ -52,7 +55,7 @@ function renderAreasWorkspace(panel = viewContent) {
   });
   panel.querySelectorAll("[data-ga-area-grow]").forEach((b) => b.onclick = async () => {
     b.disabled = true;
-    try { await gaUseArea(b.dataset.gaAreaGrow); navigateTo("today"); if (!state.active_cultivation) openStartDialog(); }
+    try { await gaUseArea(b.dataset.gaAreaGrow); navigateTo(state.active_cultivation ? "cycles" : "today"); if (!state.active_cultivation) openStartDialog(); }
     catch (e) { b.disabled = false; showToast(e.message, true); }
   });
   panel.querySelectorAll("[data-ga-area-environment]").forEach((b) => b.onclick = () => gaOpenCircuitDialog({}, b.dataset.gaAreaEnvironment));
@@ -74,8 +77,8 @@ function gaOpenAreaDialog(area = {}) {
   const d = area.dimensions || {};
   openDialog({kicker:"Çadır, oda veya yetiştirme alanı",title:area.id ? "Alanı düzenle" : "Alan ekle",submitLabel:area.id ? "Değişiklikleri kaydet" : "Alanı oluştur",
     body:`<div class="dialog-grid"><label><span>Alan adı</span><input name="name" value="${html(area.name || "")}" maxlength="120" placeholder="Örn. Büyük çadır" required></label><label><span>Alan türü</span><select name="kind">${optionRows(gaAreaKinds,area.kind || "tent")}</select></label><label class="full"><span>Konum · isteğe bağlı</span><input name="location" value="${html(area.location || "")}" maxlength="120" placeholder="Örn. Üst kat, yetiştirme odası"></label></div>
-      <section class="ga-area-form-section"><h3>Alan ölçüleri</h3><p class="ga-muted">Bilmiyorsan boş bırakabilirsin.</p><div class="ga-dimensions">${[["width_cm","Genişlik"],["depth_cm","Derinlik"],["height_cm","Yükseklik"]].map(([k,l]) => `<label><span>${l} · cm</span><input name="${k}" type="number" min="0.001" max="10000" step="0.001" value="${html(d[k] ?? "")}"></label>`).join("")}</div></section>
-      <section class="ga-area-form-section"><div class="ga-section-head"><h3>Bu alanın ışıkları</h3><button type="button" class="secondary-button compact" data-add-light>+ Işık ekle</button></div><p class="ga-muted">Farklı modelleri ayrı gruplar olarak ekleyebilirsin. Cihaz bağlantısı isteğe bağlı.</p><div data-area-lights>${(area.lights || []).map(gaLightFields).join("")}</div></section>
+      <details class="ga-area-form-section"><summary>Alan ölçüleri · isteğe bağlı</summary><p class="ga-muted">Bilmiyorsan boş bırakabilirsin.</p><div class="ga-dimensions">${[["width_cm","Genişlik"],["depth_cm","Derinlik"],["height_cm","Yükseklik"]].map(([k,l]) => `<label><span>${l} · cm</span><input name="${k}" type="number" min="0.001" max="10000" step="0.001" value="${html(d[k] ?? "")}"></label>`).join("")}</div></details>
+      <details class="ga-area-form-section"><summary>Işıklar · isteğe bağlı</summary><div class="ga-section-head"><h3>Bu alanın ışıkları</h3><button type="button" class="secondary-button compact" data-add-light>+ Işık ekle</button></div><p class="ga-muted">Farklı modelleri ayrı gruplar olarak ekleyebilirsin. Cihaz bağlantısı isteğe bağlı.</p><div data-area-lights>${(area.lights || []).map(gaLightFields).join("")}</div></details>
       ${!area.id ? `<section class="ga-area-form-section"><label class="ga-checkbox"><input type="checkbox" name="add_environment" checked data-first-environment><span>İlk yetiştirme ortamını da oluştur</span></label><fieldset data-first-environment-fields class="ga-first-environment"><div class="dialog-grid"><label class="full"><span>Ortam adı · isteğe bağlı</span><input name="environment_name" maxlength="120" placeholder="Boş bırakırsan alan adıyla oluşturulur"></label><label><span>Yetiştirme yöntemi</span><select name="growing_method" data-area-method>${optionRows(cultivationMethods,"RDWC")}</select></label><label><span>Medya</span><select name="growing_medium">${optionRows(growingMedia,"Water only")}</select></label><label><span>Çalışma hacmi · L · isteğe bağlı</span><input name="working_volume_l" type="number" min="0" max="100000" step="0.001"></label></div></fieldset></section>` : ""}
       <details class="advanced-settings"><summary>Diğer ayarlar</summary><div class="dialog-grid"><label><span>Saat dilimi</span><input name="timezone" value="${html(area.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/Istanbul")}" required></label>${area.id ? `<label><span>Durum</span><select name="status">${optionRows([["active","Aktif"],["archived","Arşiv"]],area.status)}</select></label>` : ""}</div></details>${gaDialogError()}`,
     onSubmit:async (data) => gaSaveDialog(() => {

@@ -352,6 +352,8 @@ class TrackingService:
         merged = {**previous, **values}
         cultivation_id = _identifier(merged.get("cultivation_id"), "Parti kimliği", optional=True)
         cultivation = _cultivation(state, cultivation_id) if cultivation_id else {}
+        if not previous and cultivation and not cultivation.get("active"):
+            raise ValueError("Yeni bitki tamamlanmış döngüye eklenemez")
         if previous and previous["cultivation_id"] != cultivation_id:
             raise ValueError("Bitkinin parti kimliği değiştirilemez")
         if previous.get("status") == "archived":
@@ -428,6 +430,9 @@ class TrackingService:
             plant = _plant(tracking, _identifier(plant_id, "Bitki kimliği"))
             if plant.get("status") != "active" or plant.get("cultivation_id"):
                 raise ValueError("Seçilen bitki arşivlenmiş veya başka bir döngüde")
+            source = tracking["circuits"].get(plant.get("circuit_id"), {})
+            if source.get("area_id") and source["area_id"] != cultivation.get("area_id"):
+                raise ValueError("Başka alandaki bitkiyi önce Taşı işlemiyle bu alana alın")
             plant["cultivation_id"] = cultivation["id"]
             when = _when({"occurred_at": now}, plant.get("timezone", "Europe/Istanbul"))
             membership = {"id": uuid4().hex, "plant_id": plant_id, "cultivation_id": cultivation["id"],
@@ -435,7 +440,8 @@ class TrackingService:
             tracking["memberships"].append(membership)
             event = self._event(state, "plant_cycle_started", cultivation["id"], when, plant["label"],
                 {"plant_id": plant_id, "environment_id": environment_id, "membership_id": membership["id"]})
-            self._place(tracking, plant, environment_id, "", when, event["id"])
+            slot = plant.get("slot", "") if plant.get("circuit_id") == environment_id else ""
+            self._place(tracking, plant, environment_id, slot, when, event["id"])
         enabled = payload.get("register_plants", False)
         if not isinstance(enabled, bool):
             raise ValueError("Bitki kaydı seçimi doğru/yanlış olmalı")

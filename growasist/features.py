@@ -144,17 +144,16 @@ class GrowFeatures:
             scope, when = scope_for(state, chosen)
             cultivation_id, plant_id, circuit_id = (scope[k] for k in ("cultivation_id", "plant_id", "circuit_id"))
             occurred_at = when["occurred_at"]
-            occurred = datetime.fromisoformat(occurred_at)
-            tracking = _tracking(state)
             item = self.media.save({**payload, "cultivation_id": cultivation_id, "plant_id": plant_id,
-                                    "circuit_id": circuit_id, "occurred_at": occurred_at})
+                                    "circuit_id": circuit_id, "occurred_at": occurred_at,
+                                    "local_date": when["local_date"], "timezone": when["timezone"],
+                                    "time_precision": when["time_precision"]})
             try:
-                zone = tracking.get("circuits", {}).get(circuit_id, {}).get("timezone") or "Europe/Istanbul"
                 event = make_event(
                     event_type="media_attachment", cultivation_id=cultivation_id,
-                    local_date=occurred.astimezone(ZoneInfo(zone)).date().isoformat(),
+                    local_date=when["local_date"],
                     note=str(payload.get("note") or "Fotoğraf eklendi"),
-                    data={"media_id": item["id"], **scope, "timezone": when["timezone"]},
+                    data={"media_id": item["id"], **scope, "timezone": when["timezone"], "time_precision": when["time_precision"]},
                     source="user", created_by="standalone_ui",
                 )
                 event["occurred_at"] = occurred_at

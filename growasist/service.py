@@ -249,7 +249,8 @@ class GrowAsistService(GrowFeatures):
 
     @staticmethod
     def _genetics(
-        state: dict[str, Any], selected_plant: dict[str, Any], payload: dict[str, Any]
+        state: dict[str, Any], selected_plant: dict[str, Any], payload: dict[str, Any],
+        *, require_growth_type: bool = True,
     ) -> tuple[dict[str, Any], dict[str, Any]]:
         catalog = state.get("plant_catalog", {})
         breeders = catalog.get("breeders", {})
@@ -274,7 +275,7 @@ class GrowAsistService(GrowFeatures):
         if cultivar:
             growth_type_id = str(cultivar.get("growth_type") or growth_type_id)
             breeder_id = str(cultivar.get("breeder_id") or breeder_id)
-        if selected_plant.get("category") == "cannabis" and not growth_type_id:
+        if require_growth_type and selected_plant.get("category") == "cannabis" and not growth_type_id:
             raise ValueError("Cannabis için Photoperiod veya Autoflower seçin")
 
         growth_type = growth_types.get(growth_type_id) if growth_type_id else None
@@ -370,10 +371,14 @@ class GrowAsistService(GrowFeatures):
                 payload.get("start_date"), field="Başlangıç tarihi"
             )
 
+            tracking_mode = payload.get("tracking_mode", "profile")
+            if tracking_mode not in ("journal", "profile"):
+                raise ValueError("Geçersiz döngü takip biçimi")
+            journal_only = tracking_mode == "journal"
             selected_plant = self._selected_plant(state, payload)
-            selected_grow_profile = self._selected_grow_profile(state, payload)
+            selected_grow_profile = {} if journal_only else self._selected_grow_profile(state, payload)
             genetics_identity, genetics_snapshot = self._genetics(
-                state, selected_plant, payload
+                state, selected_plant, payload, require_growth_type=not journal_only
             )
             system = normalize_system_profile(state.get("system_profile"))
             if area:
@@ -501,8 +506,8 @@ class GrowAsistService(GrowFeatures):
                     }
             identity = {
                 "plant_id": selected_plant["id"],
-                "grow_profile_id": selected_grow_profile["id"],
-                "grow_profile_name": selected_grow_profile["name"],
+                "grow_profile_id": selected_grow_profile.get("id", ""),
+                "grow_profile_name": selected_grow_profile.get("name", ""),
                 "plant_species": selected_plant["name"],
                 "botanical_name": selected_plant.get("botanical_name", ""),
                 "plant_count": identity_count,
@@ -516,12 +521,15 @@ class GrowAsistService(GrowFeatures):
                     "system_volume_l",
                     system.get("system", {}).get("system_volume_l", 0),
                 ),
-                "photoperiod": "profile",
+                "photoperiod": "" if journal_only else "profile",
                 "nutrient_program": nutrient_program,
                 "notes": str(payload.get("notes") or "")[:4000],
                 **genetics_identity,
             }
-            plan = grow_profile_plan(selected_grow_profile)
+            # A journal-only cycle records actual stages without inventing targets
+            # or planned durations. Existing profile cycles keep their snapshots.
+            plan = ([{"stage": stage} for stage in STAGE_ORDER] if journal_only
+                    else grow_profile_plan(selected_grow_profile))
             plant_snapshot = cultivation_plant_snapshot(
                 selected_plant,
                 genetics_snapshot.get("cultivar"),
@@ -536,7 +544,7 @@ class GrowAsistService(GrowFeatures):
                 plan=plan,
                 system_snapshot=system,
                 plant_snapshot=plant_snapshot,
-                grow_profile_snapshot=grow_profile_snapshot(selected_grow_profile),
+                grow_profile_snapshot={} if journal_only else grow_profile_snapshot(selected_grow_profile),
                 genetics_snapshot=genetics_snapshot,
                 iot_snapshot=self._cultivation_iot_snapshot(state),
                 i2c_snapshot=self._cultivation_i2c_snapshot(state),
@@ -573,6 +581,7 @@ class GrowAsistService(GrowFeatures):
                 cultivation_id=payload.get("cultivation_id"),
             )
             cultivation["environment_id"] = environment_id
+            cultivation["tracking_mode"] = tracking_mode
             cultivation["environment_snapshot"] = deepcopy(environment)
             cultivation["area_id"] = area.get("id", "")
             cultivation["area_snapshot"] = deepcopy(area)

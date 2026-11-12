@@ -9,11 +9,13 @@
     <link rel="stylesheet" href="/assets/app.css">
     <link rel="stylesheet" href="/assets/tracking.css">
     <link rel="stylesheet" href="/assets/workspaces.css">
+    <link rel="stylesheet" href="/assets/garden.css">
     <script src="/assets/app.js" defer></script>
     <script src="/assets/tracking.js" defer></script>
     <script src="/assets/areas.js" defer></script>
     <script src="/assets/workspaces.js" defer></script>
     <script src="/assets/daily.js" defer></script>
+    <script src="/assets/garden.js" defer></script>
   </head>
   <body>
     <div class="app-shell" data-app hidden>
@@ -25,33 +27,29 @@
         <nav aria-label="Ana bölümler">
           <span class="rail-label primary-label">Yetiştirme</span>
           <button class="nav-item active" data-view="today">
-            <span class="nav-icon">⌂</span><span>Genel Bakış</span>
+            <span class="nav-icon">⌂</span><span>Bugün</span>
           </button>
-          <button class="nav-item" data-view="monitoring"><span class="nav-icon">◉</span><span>İzleme</span></button>
-          <button class="nav-item" data-view="environments"><span class="nav-icon">◇</span><span>Alanlarım</span></button>
-          <button class="nav-item" data-view="tracking"><span class="nav-icon">♧</span><span>Bitkilerim</span></button>
-          <button class="nav-item" data-view="photos"><span class="nav-icon">▧</span><span>Fotoğraflar</span></button>
-          <button class="nav-item" data-view="connections"><span class="nav-icon">↔</span><span>Bağlantılar</span></button>
           <button class="nav-item" data-view="journal">
             <span class="nav-icon">▤</span><span>Günlük</span>
           </button>
-          <button class="nav-item" data-view="dosing">
-            <span class="nav-icon">mL</span><span>Dozaj</span>
-          </button>
-          <button class="nav-item mobile-setup-entry" data-view="setup">
-            <span class="nav-icon">◇</span><span>Kurulum</span>
-          </button>
+          <button class="nav-item" data-view="tracking"><span class="nav-icon">♧</span><span>Bitkiler</span></button>
+          <button class="nav-item" data-view="cycles"><span class="nav-icon">↻</span><span>Döngüler</span></button>
+          <button class="nav-item desktop-area-entry" data-view="environments"><span class="nav-icon">◇</span><span>Alanlar</span></button>
+          <button class="nav-item mobile-more-entry" data-view="more"><span class="nav-icon">☰</span><span>Diğer</span></button>
         </nav>
-        <nav class="rail-tools" aria-label="Kütüphane ve sistem bölümleri">
+        <details class="rail-settings"><summary>Cihazlar ve ayarlar</summary><nav class="rail-tools" aria-label="Kütüphane ve sistem bölümleri">
+          <button type="button" data-view="monitoring"><span>◉</span><b>Sensörler ve cihazlar</b><small>Canlı okumalar</small></button>
+          <button type="button" data-view="photos"><span>▧</span><b>Fotoğraflar</b><small>Fotoğraf arşivi</small></button>
+          <button type="button" data-view="connections"><span>↔</span><b>Bağlantılar</b><small>Yerel bağlantılar ve köprüler</small></button>
+          <button type="button" data-view="dosing"><span>mL</span><b>Dozaj</b><small>Pompa ayarları</small></button>
           <span class="rail-label">Kütüphane</span>
           <button type="button" data-setup-shortcut="plants"><span>B</span><b>Bitki kütüphanesi</b><small data-rail-count="plants"></small></button>
           <button type="button" data-setup-shortcut="profiles"><span>P</span><b>Profiller</b><small data-rail-count="profiles"></small></button>
           <button type="button" data-setup-shortcut="nutrients"><span>N</span><b>Besinler</b><small data-rail-count="nutrients"></small></button>
           <span class="rail-label section-label">Sistem</span>
-          <button type="button" data-setup-shortcut="overview"><span>A</span><b>Alan ve ışık</b><small>Alan ölçüleri ve armatürler</small></button>
           <button type="button" data-setup-shortcut="hardware"><span>I²C</span><b>Yerel donanım</b><small data-rail-count="hardware"></small></button>
           <button type="button" data-setup-shortcut="iot"><span>RF</span><b>IoT cihazları</b><small data-rail-count="iot"></small></button>
-        </nav>
+        </nav></details>
         <div class="rail-foot">
           <button class="text-button" data-lock>Oturumu kilitle</button>
         </div>
@@ -61,7 +59,7 @@
         <header class="topbar">
           <div>
             <span class="page-context" data-view-kicker>Yetiştirme</span>
-            <h1 data-view-title>Genel Bakış</h1>
+            <h1 data-view-title>Bugün</h1>
           </div>
           <div class="ga-area-context" data-area-context></div>
         </header>
