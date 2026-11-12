@@ -35,6 +35,7 @@ EVENT_TYPES = frozenset(
         "ai_decision",
         "legacy_import",
         "area_updated",
+        "probe_setup_changed",
         "circuit_updated",
         "plant_cycle_started",
         "plant_cycle_finished",

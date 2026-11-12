@@ -10,7 +10,7 @@
 .live-values small { color:var(--muted); font-size:11px; }
 .muted-reading { color:var(--muted); }
 .measurement-device { border-top:1px solid var(--line-bright); margin:28px 0; }
-.measurement-device header { display:flex; align-items:baseline; justify-content:space-between; gap:16px; margin:20px 0; }
+.measurement-device header { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:16px; margin:20px 0; }
 .measurement-device h2 { font-size:17px; margin:0; }
 .measurement-device header small { color:var(--muted); }
 .measurement-row { display:grid; grid-template-columns:minmax(130px,1.3fr) minmax(90px,.7fr) minmax(110px,1fr) minmax(140px,1fr); align-items:center; gap:16px; border-bottom:1px solid var(--line); padding:18px 0; }

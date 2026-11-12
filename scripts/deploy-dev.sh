@@ -6,6 +6,7 @@ project_dir=$(cd "$script_dir/.." && pwd)
 remote=${1:-}
 ssh_port=${GROWASIST_SSH_PORT:-22}
 identity_file=${GROWASIST_SSH_IDENTITY_FILE:-}
+host_key_alias=${GROWASIST_SSH_HOST_KEY_ALIAS:-}
 
 if [[ -z "$remote" ]]; then
   echo "Usage: $0 growasist-admin@growasist.local" >&2
@@ -41,6 +42,9 @@ ssh_args=(
 )
 if [[ -n "$identity_file" ]]; then
   ssh_args+=(-i "$identity_file")
+fi
+if [[ -n "$host_key_alias" ]]; then
+  ssh_args+=(-o "HostKeyAlias=$host_key_alias" -o StrictHostKeyChecking=yes)
 fi
 
 printf -v rsync_shell 'ssh'

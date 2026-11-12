@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 
 from .hardware_gateway import I2CHardwareGateway
 from .telemetry import utc_now
+from .probe_setup import apply_setup
 
 
 class MonitoringWorker:
@@ -92,8 +93,12 @@ class MonitoringWorker:
                 with ThreadPoolExecutor(max_workers=4, thread_name_prefix="growasist-iot") as pool:
                     for batch in pool.map(self._poll_network, connected):
                         samples.extend(batch)
-            enriched = [self._context(item, state, interval) for item in samples]
-            count = self.service.telemetry.record(enriched)
+            # Placement may have changed while the circuits were being read.
+            # Serialize the final projection with setup edits, not the slow I/O.
+            with self.service._mutation_lock:
+                state = self.service.store.load_state()
+                enriched = [apply_setup(self._context(item, state, interval), state) for item in samples]
+                count = self.service.telemetry.record(enriched)
             self.status.update(last_poll=utc_now(), sample_count=count, error="")
             day = datetime.now(ZoneInfo("Europe/Istanbul")).date()
             if self._rollup_day != day.isoformat():

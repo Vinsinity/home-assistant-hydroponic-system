@@ -150,7 +150,7 @@ class TelemetryStore:
             value = item.get("value")
             if isinstance(value, float) and not math.isfinite(value):
                 item.update(quality="invalid", value=None, error="Sonlu bir ölçüm alınamadı")
-            if item["quality"] != "valid":
+            if item["quality"] not in {"valid", "test"}:
                 item["value"] = None
             item["stale_after_seconds"] = max(10, min(86400, int(item.get("stale_after_seconds") or 90)))
             payload = json.dumps(item, ensure_ascii=False, allow_nan=False)
@@ -182,7 +182,7 @@ class TelemetryStore:
                 continue
             age = max(0, now - row["observed_epoch"])
             item["age_seconds"] = round(age, 1)
-            if item["quality"] == "valid" and age > item.get("stale_after_seconds", 90):
+            if item["quality"] in {"valid", "test"} and age > item.get("stale_after_seconds", 90):
                 item.update(quality="stale", last_value=item.get("value"), value=None, error="Yeni ölçüm bekleniyor")
             result.append(item)
         return result

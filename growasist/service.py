@@ -1053,6 +1053,10 @@ class GrowAsistService(GrowFeatures):
                             and channel.get("pump") == old_channel.get("pump")):
                             channel["calibration_status"] = "measured"
             state["hardware"] = hardware
+            from .probe_setup import probe_devices
+            probes = probe_devices(state)
+            state["probe_setups"] = {key: setup for key, setup in state.get("probe_setups", {}).items()
+                                     if key in probes and setup.get("driver") == probes[key]["driver"]}
             state["engine_enabled"] = False
             saved = self.store.save_state(state)
             return deepcopy(saved["hardware"])
@@ -1184,6 +1188,7 @@ class GrowAsistService(GrowFeatures):
             retired.append({**deepcopy(removed), "removed_at": utc_now()})
             registry["retired_assignments"] = retired[-64:]
             candidate_id = f"i2c_{int(hardware.get('i2c_bus', 1))}_{address:02x}"
+            state.setdefault("probe_setups", {}).pop(candidate_id, None)
             candidate = registry.setdefault("candidates", {}).get(candidate_id)
             if isinstance(candidate, dict):
                 candidate.update({

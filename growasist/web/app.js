@@ -25,6 +25,7 @@ const eventLabels = {
   ph_dose: "pH düzenlendi",
   reservoir_volume: "Rezervuar ölçüldü",
   calibration: "Kalibrasyon",
+  probe_setup_changed: "Prob kurulumu",
   maintenance: "Bakım",
   photo: "Fotoğraf",
   alarm: "Alarm",

@@ -47,6 +47,33 @@ Eski gün filtresinden açılan günlük formu yalnızca gün bilgisiyle kayıt 
 
 ## Saklama ve sınırlar
 
+### Prob kurulumu ve deneme kabı
+
+0.34.0.dev5 ile **İzleme → Prob kurulumu** üzerinden her pH, EC, DO, ORP veya
+RTD kartı için probun kullanım yeri kaydedilir. Bu bir kullanıcı bildirimidir;
+kartın bağlantı hatası, sayısal okuma ve kalibrasyon kaydı ayrıca gösterilir.
+
+- **Prob takılı değil / Takılı, ölçümde değil:** Yeni sayılar yetiştirme
+  ölçümü sayılmaz. Ham kart yanıtı inceleme için korunur.
+- **Deneme kabında:** Sayılar görünür, ortam ve döngüyle ilişkilendirilmez;
+  günlük ortalamalara katılmaz. Geçmişte “Deneme kabı ölçümleri” ile incelenir.
+- **Yetiştirme ortamında:** Yeni okumalar mevcut ortam eşlemesini kullanır.
+  Eşleme yoksa “Ortam seç” ile bağla. Bu seçim kalibrasyon yapmaz ve kart
+  hatasını geçerli okumaya dönüştürmez.
+- **Kurulum belirtilmedi:** Ek bir kullanıcı varsayımı uygulanmaz; kart
+  tanısı ve mevcut ortam eşlemesi geçerlidir.
+
+Değişiklik yeni okumalar içindir; eski değerler yeniden etiketlenmez.
+Kurulum değiştiğinde yeni ölçüm beklenir. Deneme ölçümleri de zamanında
+yenilenmezse eskimiş olarak gösterilir. Kalibrasyon kaydının varlığı tek başına
+ölçüm doğruluğu garantisi değildir.
+
+Bildirimlerin geçmişi günlüğe eklenir. Tam cihaz yedeği güncel prob kurulumunu
+ve ham ölçümleri korur. Günlük JSON aktarımı bildirim olaylarını taşır;
+başka bir cihaza aktarıldığında fiziksel prob kurulumu yeniden belirtilmelidir.
+
+### Yedekleme
+
 Yeni günlük ve bakım olayları mevcut yerel veritabanına yazılır. Günlük dışa
 aktarımı bakım/hasat/düzeltme geçmişini içerir. Fotoğraf dosyaları tam cihaz
 yedek paketinde bulunur; günlük JSON dosyası fotoğraf dosyalarının yerine geçmez.

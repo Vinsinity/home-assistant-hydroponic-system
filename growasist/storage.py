@@ -80,6 +80,7 @@ def default_state() -> dict[str, Any]:
         "events": [],
         "tracking": {"schema_version": 1, "circuits": {}, "plants": {}, "placements": []},
         "channel_bindings": {},
+        "probe_setups": {},
         "hardware": {
             "i2c_bus": 1,
             "poll_interval": 30,

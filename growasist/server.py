@@ -143,7 +143,7 @@ def build_handler(
                     return
                 if path == "/api/v1/telemetry/latest":
                     self._send_json(HTTPStatus.OK, {
-                        "readings": application.telemetry.latest(device_ids=application._device_ids(store.load_state())),
+                        "readings": application.latest_readings(),
                         "monitoring": dict(application.monitoring.status),
                     })
                     return
@@ -253,6 +253,7 @@ def build_handler(
                     "/api/v1/devices/switch": application.switch_device,
                     "/api/v1/telemetry/refresh": lambda p: application.monitoring.poll_once(),
                     "/api/v1/telemetry/bind": application.save_channel_binding,
+                    "/api/v1/telemetry/probe-setup": application.save_probe_setup,
                     "/api/v1/i2c/calibrate": application.calibrate_probe,
                     "/api/v1/dosing/atlas": application.run_atlas_pump,
                     "/api/v1/dosing/atlas/calibration/run": application.run_atlas_pump_calibration,
