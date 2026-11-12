@@ -52,6 +52,8 @@ def build_handler(
         "/assets/areas.js": (web_root / "areas.js", "text/javascript; charset=utf-8"),
         "/assets/garden.js": (web_root / "garden.js", "text/javascript; charset=utf-8"),
         "/assets/garden.css": (web_root / "garden.css", "text/css; charset=utf-8"),
+        "/assets/notebook.js": (web_root / "notebook.js", "text/javascript; charset=utf-8"),
+        "/assets/notebook.css": (web_root / "notebook.css", "text/css; charset=utf-8"),
         "/assets/tracking.css": (web_root / "tracking.css", "text/css; charset=utf-8"),
     }
 
@@ -213,13 +215,14 @@ def build_handler(
             if not self._require_authorization():
                 return
             try:
-                payload = self._read_json(12 * 1024 * 1024 if path == "/api/v1/media/upload" else 1_048_576)
+                payload = self._read_json(12 * 1024 * 1024 if path in {"/api/v1/media/upload", "/api/v1/journal/notebook"} else 1_048_576)
                 routes = {
                     "/api/v1/cultivations/start": application.start_cultivation,
                     "/api/v1/cultivations/finish": application.finish_cultivation,
                     "/api/v1/cultivations/stage": application.select_stage,
                     "/api/v1/journal/events": application.append_journal_event,
                     "/api/v1/journal/workflows": application.journal_operation,
+                    "/api/v1/journal/notebook": application.save_notebook_entry,
                     "/api/v1/system-profile": application.update_system_profile,
                     "/api/v1/grow-profiles": application.update_grow_profile,
                     "/api/v1/grow-profiles/remove": application.remove_grow_profile,

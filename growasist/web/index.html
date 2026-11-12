@@ -3,67 +3,52 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="color-scheme" content="dark">
+    <meta name="color-scheme" content="light">
     <title>GrowAsist</title>
     <link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
     <link rel="stylesheet" href="/assets/app.css">
     <link rel="stylesheet" href="/assets/tracking.css">
     <link rel="stylesheet" href="/assets/workspaces.css">
     <link rel="stylesheet" href="/assets/garden.css">
+    <link rel="stylesheet" href="/assets/notebook.css">
     <script src="/assets/app.js" defer></script>
     <script src="/assets/tracking.js" defer></script>
     <script src="/assets/areas.js" defer></script>
     <script src="/assets/workspaces.js" defer></script>
     <script src="/assets/daily.js" defer></script>
     <script src="/assets/garden.js" defer></script>
+    <script src="/assets/notebook.js" defer></script>
   </head>
   <body>
-    <div class="app-shell" data-app hidden>
-      <aside class="rail">
-        <a class="brand" href="#today" aria-label="GrowAsist ana sayfa">
-          <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
-          <span><b>GrowAsist</b><small>Yerel yetiştirme asistanı</small></span>
-        </a>
-        <nav aria-label="Ana bölümler">
-          <span class="rail-label primary-label">Yetiştirme</span>
-          <button class="nav-item active" data-view="today">
-            <span class="nav-icon">⌂</span><span>Bugün</span>
-          </button>
-          <button class="nav-item" data-view="journal">
-            <span class="nav-icon">▤</span><span>Günlük</span>
-          </button>
-          <button class="nav-item" data-view="tracking"><span class="nav-icon">♧</span><span>Bitkiler</span></button>
-          <button class="nav-item" data-view="cycles"><span class="nav-icon">↻</span><span>Döngüler</span></button>
-          <button class="nav-item desktop-area-entry" data-view="environments"><span class="nav-icon">◇</span><span>Alanlar</span></button>
-          <button class="nav-item mobile-more-entry" data-view="more"><span class="nav-icon">☰</span><span>Diğer</span></button>
+    <a class="skip" href="#workspace">İçeriğe geç</a>
+    <div class="app-shell nb-app" data-app hidden>
+      <aside class="sidebar" id="navigation">
+        <a href="#journal" class="brand" aria-label="GrowAsist günlüğü"><span class="brand-symbol" data-nb-icon="leaf"></span>GrowAsist<span class="brand-period">.</span></a>
+        <nav class="nb-nav-scroll" aria-label="Ana menü">
+          <button class="rail-link" data-nb-all><span data-nb-icon="book"></span>Tüm kayıtlar</button>
+          <div class="nav-heading"><span>YETİŞTİRME ALANLARI</span><button class="icon-button" data-nb-action="add-area" aria-label="Alan ekle"><span data-nb-icon="plus"></span></button></div>
+          <div data-nb-areas></div>
+          <button class="rail-link add-area" data-nb-view="environments"><span data-nb-icon="area"></span>Alanları yönet</button>
+          <div class="nav-heading"><span>CİHAZLAR VE KONTROL</span></div>
+          <button class="rail-link" data-nb-view="monitoring"><span data-nb-icon="sensor"></span>Sensörler ve cihazlar</button>
+          <button class="rail-link" data-nb-view="connections"><span data-nb-icon="wifi"></span>Cihaz bağlantıları</button>
+          <button class="rail-link" data-nb-view="dosing"><span data-nb-icon="drop"></span>Dozaj</button>
+          <button class="rail-link" data-nb-view="setup/hardware"><span data-nb-icon="chip"></span>Yerel donanım</button>
+          <button class="rail-link" data-nb-view="setup/iot"><span data-nb-icon="network"></span>IoT cihazları</button>
+          <div class="nav-heading"><span>KÜTÜPHANE</span></div>
+          <button class="rail-link" data-nb-view="setup/plants"><span data-nb-icon="leaf"></span>Bitki kütüphanesi</button>
+          <button class="rail-link" data-nb-view="setup/nutrients"><span data-nb-icon="flask"></span>Besinler</button>
+          <button class="rail-link" data-nb-view="setup/profiles"><span data-nb-icon="settings"></span>Profiller</button>
+          <button class="rail-link" data-nb-view="photos"><span data-nb-icon="photo"></span>Fotoğraf arşivi</button>
         </nav>
-        <details class="rail-settings"><summary>Cihazlar ve ayarlar</summary><nav class="rail-tools" aria-label="Kütüphane ve sistem bölümleri">
-          <button type="button" data-view="monitoring"><span>◉</span><b>Sensörler ve cihazlar</b><small>Canlı okumalar</small></button>
-          <button type="button" data-view="photos"><span>▧</span><b>Fotoğraflar</b><small>Fotoğraf arşivi</small></button>
-          <button type="button" data-view="connections"><span>↔</span><b>Bağlantılar</b><small>Yerel bağlantılar ve köprüler</small></button>
-          <button type="button" data-view="dosing"><span>mL</span><b>Dozaj</b><small>Pompa ayarları</small></button>
-          <span class="rail-label">Kütüphane</span>
-          <button type="button" data-setup-shortcut="plants"><span>B</span><b>Bitki kütüphanesi</b><small data-rail-count="plants"></small></button>
-          <button type="button" data-setup-shortcut="profiles"><span>P</span><b>Profiller</b><small data-rail-count="profiles"></small></button>
-          <button type="button" data-setup-shortcut="nutrients"><span>N</span><b>Besinler</b><small data-rail-count="nutrients"></small></button>
-          <span class="rail-label section-label">Sistem</span>
-          <button type="button" data-setup-shortcut="hardware"><span>I²C</span><b>Yerel donanım</b><small data-rail-count="hardware"></small></button>
-          <button type="button" data-setup-shortcut="iot"><span>RF</span><b>IoT cihazları</b><small data-rail-count="iot"></small></button>
-        </nav></details>
-        <div class="rail-foot">
-          <button class="text-button" data-lock>Oturumu kilitle</button>
-        </div>
+        <div class="rail-bottom"><div class="profile"><span class="avatar" data-nb-icon="leaf"></span><div><b>GrowAsist</b><small data-nb-system>Yerel yetiştirme asistanı</small></div><button class="icon-button" data-lock aria-label="Oturumu kilitle"><span data-nb-icon="lock"></span></button></div></div>
       </aside>
-
-      <main>
-        <header class="topbar">
-          <div>
-            <span class="page-context" data-view-kicker>Yetiştirme</span>
-            <h1 data-view-title>Bugün</h1>
-          </div>
-          <div class="ga-area-context" data-area-context></div>
-        </header>
-        <section class="view" data-view-content aria-live="polite"></section>
+      <div class="nav-scrim" data-nb-action="close-menu"></div>
+      <main id="workspace" tabindex="-1">
+        <div class="mobile-bar"><button class="icon-button" data-nb-action="menu" aria-label="Menüyü aç" aria-expanded="false"><span data-nb-icon="menu"></span></button><span>GrowAsist</span><span class="mobile-area" data-nb-mobile-area></span></div>
+        <header class="area-header"><div><div class="breadcrumb" data-view-kicker></div><div class="heading-line"><h1 data-view-title>Günlük</h1><span data-nb-area-status></span></div><div class="area-subtitle" data-nb-area-subtitle></div></div><div class="header-actions" data-area-context></div></header>
+        <nav class="tabs" data-nb-tabs aria-label="Alan bölümleri"></nav>
+        <section class="view" data-view-content></section>
       </main>
     </div>
 

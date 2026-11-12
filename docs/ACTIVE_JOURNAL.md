@@ -1,52 +1,63 @@
 # Aktif yetiştirme günlüğü
 
-0.34.0.dev6 ile günlük kullanım **Bugün, Günlük, Bitkiler, Döngüler, Alanlar**
-ekranlarında toplanır. Alanlar ekranında
+0.34.0.dev7 ile her alanın **Günlük, Bitkiler, Döngü, Alan ayarları**
+sekmeleri vardır. Soldaki alan adına basarak bu çalışma alanını aç. Alanları yönet ekranında
 oda veya çadırını, onun altında yetiştirme ortamlarını tanımla. Seçili alan ve
 varsayılan ortam saklanır; yeni döngü bunları kullanır.
 
 ## Başlama ve alan değiştirme
 
-1. **Alanlar → Alan ekle:** Çadır veya odanı adlandır, yöntemi ve medyayı seç.
+1. **Alanları yönet → Alan ekle:** Çadır veya odanı adlandır, yöntemi ve medyayı seç.
    Ölçüler ve ışıklar isteğe bağlıdır. Alanla ilk ortam tek işlemde oluşturulur.
 2. **Bitkiler → Bitki ekle:** Etiketini yaz, bulunduğu ortamı seç. Açık döngü
    varsa katılım seçeneği görünür; bitkiyi döngü dışında da saklayabilirsin.
-3. **Bugün → Döngü başlat:** Kayıtlı bitkilerini seç veya yeni bitkilerin türünü
+3. **Döngü → Döngü oluştur:** Kayıtlı bitkilerini seç veya yeni bitkilerin türünü
    ve sayısını gir. Varsayılan ortam otomatik kullanılır. Profil zorunlu değildir.
    Günlük takibinde hedef değerler ve aşama süreleri uydurulmaz. İstersen
    “Hedef profili ve besin programı kullan” bölümünden ayrıntılı akışa geç.
-4. Üstteki **Seçili alan** menüsü tüm günlük işleri o alana taşır; her alan kendi
+4. Soldaki alan listesi tüm günlük işleri o alana taşır; her alan kendi
    açık döngüsünü ve varsayılan ortamını hatırlar. Diğer alanın döngüsü sürer.
-5. **Döngüler:** Açık döngünün aşamasını değiştir, yeni bitki ekle veya her
+5. **Döngü:** Açık döngünün aşamasını değiştir, yeni bitki ekle veya her
    bitkinin sonucunu belirleyerek döngüyü tamamla. Eski döngüler burada kalır.
 
 Bitki listesi günlük filtresinden bağımsızdır. Varsayılan olarak seçili alandaki
 ve henüz yerleştirilmemiş bitkiler görünür. Başka alandaki bitki önce açıkça
 “Taşı / döngüye kat” işlemiyle taşınır; döngü başlatma onu sessizce taşımaz.
 
-Donanım ve kütüphaneler masaüstünde **Cihazlar ve ayarlar**, telefonda **Diğer**
-bölümündedir. Mevcut bağlantı, dozaj ve profil işlevleri buradan erişilebilir.
+**Sensörler ve cihazlar, Cihaz bağlantıları, Dozaj, Yerel donanım, IoT cihazları,
+Bitki kütüphanesi, Besinler, Profiller ve Fotoğraf arşivi** sol menüde ayrı ayrı
+bulunur. Telefonda aynı liste menü düğmesiyle açılır.
 
 ## Günlük kullanım
 
-1. **Bugün → Bugünün işleri:** Ölçüm, not, su/besin kaydı, fotoğraf ve
-   bakım planına buradan ulaş. Döngü başlamadan da alan günlüğü tutulabilir.
-2. **Ölçüm gir:** Ölçtüğün pH, EC, sıcaklık, nem, hacim veya diğer alanları
-   doldur. Ölçmediğini boş bırak. Birimler formda yazılıdır. Elle girilen değer,
-   bağlı sensörün canlı ya da sağlıklı olduğunu göstermez.
-3. **Su ve besin:** Eklenen/boşaltılan suyu, ürün adını, uygulanan miktarı ve
-   gerekiyorsa karışım hacmini yaz. Yapılandırılmış su/besin kayıtlarında açıklama isteğe bağlıdır.
-   Su-besin özeti bunları ortam bazında toplar.
-   Depo kapasitesi ile son ölçtüğün su hacmi ayrı bilgilerdir.
-4. **Bakım planla:** Yapılacak işi, günü ve tekrarını belirle. “Yaptım” işlemi
-   günlüğe düşer. Tekrarlı iş için sonraki tarih açılır; kaçırılmış her gün için
-   ayrı ayrı iş çoğaltılmaz. Uyarılar Bugün ve Günlük içinde görünür.
-5. **Günlük:** Bugün, önceki/sonraki gün veya tüm günleri aç. Bitki filtresi o
-   bitkinin farklı alanlardaki geçmişini birleştirir. Normal görünümde kayıtlar
-   seçili alanla sınırlıdır; “Tüm alanları göster” ile kapsamı genişletebilirsin.
-6. **Hatalı kayıt:** “Kaydı iptal et” ile nedenini yaz. Kayıt özetlerden çıkarılır;
-   ilk kayıt ve iptal nedeni “Tüm kayıtlar · iptaller dahil” seçeneğinde saklanır.
-   Doğru bilgiyi yeni kayıtla gir. Hasat miktarları için “Miktarı düzelt” kullanılır.
+1. Alanını aç, gün şeridinden tarihi seç ve doğrudan notunu yaz. Döngü
+   başlamadan da hazırlıkları kaydedebilirsin. “Tüm günler” geçmişi açar;
+   bu görünümde yazılan yeni kayıt bugüne eklenir.
+2. Aynı nota **Fotoğraf**, **Ölçüm** ve **İşlem** ekleyebilirsin. Tek Kaydet
+   hepsini birlikte saklar. Ölçmediğin değerleri boş bırak; birimler formda yazılıdır.
+   Elle girilen değer sensörün canlı ya da sağlıklı olduğunu göstermez.
+3. **İşlem:** Su ekleme/değişimi, besin veya pH uygulaması, ölçülen su hacmi,
+   bakım ve kalibrasyon kaydı. Depo kapasitesi ile ölçülen su hacmi ayrıdır.
+   Bu kayıtlar pompa veya başka fiziksel cihaz çalıştırmaz.
+4. Notun hedefi varsayılan olarak alan genelidir; istersen bir bitki seç.
+   “Kayıtları filtrele” içinden döngü, bitki veya işlem türünü daralt.
+   Soldaki **Tüm kayıtlar** bütün alanların geçmişini açar.
+5. Sağdaki **Yaklaşan işler → İş planla** ile tarihli/tekrarlı bakım oluştur.
+   Kutucuğuyla tamamla, İptal ile kapat. Tamamlama günlüğe eklenir; tekrarlı
+   işin sonraki tarihi açılır. Kaçırılan her gün için ayrı iş çoğaltılmaz.
+6. **Günün sensör ve su özeti** ölçümleri ve su/besin toplamlarını gösterir.
+   Sensörün bağlantısı ve veri kalitesi “Sensörler ve cihazlar” içinde kalır.
+7. Hatalı kaydın **Ayrıntı** düğmesinden neden yazarak iptal et. Birlikte
+   kaydedilen not, ölçüm, işlem ve fotoğraf tek grup olarak iptal edilir.
+   İlk kayıt ve iptal nedeni “Tüm hareketler ve iptaller” filtresinde korunur.
+   Hasat miktarı için “Miktarı düzelt” kullanılır.
+
+Taslaklar bu tarayıcıda alan, gün ve filtreye göre saklanır; alan değiştirince
+birbirine karışmaz. Fotoğraf dahil taslak sayfa yenilense de geri gelir.
+Bağlantı kesilirse **Yeniden dene** aynı işlem kimliğini kullanır; aynı kayıt
+iki kere oluşturulmaz. Kayıt sonucu belirsizken içerik değiştirilmez.
+Tarayıcı verileri temizlenirse kaydedilmemiş taslaklar silinir; Pi'ye
+kaydedilmiş günlük bu işlemden etkilenmez.
 
 ## Bitkinin yaşamı
 
@@ -70,13 +81,13 @@ saatini kullanır; günlük günü kayıtlı alan/ortam saat diliminde hesaplan�
 Eski gün filtresinden açılan günlük ve fotoğraf formları seçili günü kullanır;
 saat bilinmiyorsa yalnızca gün bilgisiyle kayıt tutar. Günlükte tarih seçimi
 öndedir; döngü, bitki ve kayıt türü filtreleri isteğe bağlı açılır. “Filtreleri
-temizle” seçili alanın tüm günlük geçmişini yeniden gösterir.
+temizle” döngü, bitki ve kayıt türü seçimini kaldırır; gün seçimi korunur.
 
 ## Saklama ve sınırlar
 
 ### Prob kurulumu ve deneme kabı
 
-0.34.0.dev5 ile **İzleme → Prob kurulumu** üzerinden her pH, EC, DO, ORP veya
+0.34.0.dev5 ile **Sensörler ve cihazlar → Prob kurulumu** üzerinden her pH, EC, DO, ORP veya
 RTD kartı için probun kullanım yeri kaydedilir. Bu bir kullanıcı bildirimidir;
 kartın bağlantı hatası, sayısal okuma ve kalibrasyon kaydı ayrıca gösterilir.
 
@@ -111,12 +122,15 @@ bir durum gösterilmez. Gerçek donanım doğrulaması ayrıca yapılır.
 
 ## Geliştirici doğrulaması
 
-Temel iş akışı testleri `tests/test_garden_workflows.py` içindedir. İsteğe bağlı
-`python tests/ui/garden_journey.py` tarayıcı senaryosu ayrı, geçici bir veritabanı
-oluşturur; canlı Pi'ye bağlanmaz. Playwright ve Chromium gerekir. Yüklü bir
-tarayıcıyı seçmek için `GROWASIST_BROWSER_PATH`, ekran görüntülerinin klasörü
-için `GROWASIST_QA_OUTPUT` kullanılabilir.
+İş akışları `tests/test_garden_workflows.py`, birleşik kaydın tamamının
+saklanması/geri alınması ve güvenli tekrar `tests/test_notebook.py`, HTTP
+kimlik doğrulaması `tests/test_feature_http.py` ile kontrol edilir.
 
-Senaryo iki alan, bağımsız döngüler, kayıtlı ve yeni bitkiler, not/ölçüm/su kaydı,
-gözlem, bakım tamamlama, geçmiş tarihli fotoğraf, aşama değişimi, döngü bitirme,
-yaşayan bitkilerle yeniden başlama ve 390/720/1440 piksel ekranları kapsar.
+İsteğe bağlı `python tests/ui/garden_journey.py` ayrı, geçici bir veritabanı
+kullanır; canlı Pi'ye bağlanmaz. Playwright ve Chromium gerekir.
+`GROWASIST_BROWSER_PATH` tarayıcıyı, `GROWASIST_QA_OUTPUT` ekran görüntülerinin
+klasörünü seçer. Günlük, birleşik kayıt, taslak, tarih/alan filtreleri, bağımsız
+döngüler ve bütün menülerin 390/720/1440 piksel görünümü için senaryolar içerir.
+
+Canlı sisteme yayın öncesi veritabanı ve fotoğraflar yedeklenir. Örnek bitkiler
+ve tasarım fotoğrafları yalnızca ayrı test veritabanında kullanılır.

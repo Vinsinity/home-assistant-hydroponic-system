@@ -30,7 +30,8 @@ class MediaStore:
             return "image/webp", ".webp"
         raise ValueError("JPEG, PNG veya WebP fotoğraf seçin")
 
-    def save(self, payload: dict) -> dict:
+    def prepare(self, payload: dict) -> dict:
+        """Write image bytes; the caller commits its metadata with the journal."""
         try:
             raw = base64.b64decode(str(payload.get("data") or ""), validate=True)
         except (ValueError, TypeError):
@@ -57,15 +58,25 @@ class MediaStore:
             "cultivation_id": str(payload.get("cultivation_id") or ""),
             "plant_id": str(payload.get("plant_id") or ""), "circuit_id": str(payload.get("circuit_id") or ""),
         }
+        return item
+
+    def save(self, payload: dict) -> dict:
+        item = self.prepare(payload)
         try:
             with self.db.connection() as db:
                 db.execute("INSERT INTO media_assets VALUES(?,?,?,?,?,?)",
-                           (media_id, item["cultivation_id"], item["plant_id"], item["circuit_id"],
+                           (item["id"], item["cultivation_id"], item["plant_id"], item["circuit_id"],
                             item["created_at"], json.dumps(item, ensure_ascii=False)))
         except Exception:
-            path.unlink(missing_ok=True)
+            self.discard_prepared(item)
             raise
         return self.public(item)
+
+    def discard_prepared(self, item: dict) -> None:
+        path = self.directory / item["filename"]
+        if path.parent.resolve() != self.directory.resolve():
+            raise ValueError("Fotoğraf yolu geçersiz")
+        path.unlink(missing_ok=True)
 
     @staticmethod
     def public(item: dict) -> dict:

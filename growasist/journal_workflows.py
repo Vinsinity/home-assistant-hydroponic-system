@@ -237,13 +237,16 @@ class JournalWorkflows:
 
     def void(self, state, payload):
         target = next((e for e in effective_events(state) if e["id"] == payload.get("target_event_id")), None)
-        if not target or target["type"] not in VOIDABLE or target.get("source") == "hardware":
+        group = (target or {}).get("data", {}).get("entry_group_id")
+        if not target or (target["type"] not in VOIDABLE and not (group and target["type"] == "media_attachment")) or target.get("source") == "hardware":
             raise ValueError("Bu kayıt iptal edilemez veya zaten iptal edildi")
         note = _text(payload.get("note"), "İptal nedeni", 4000, required=True)
         scope = {k: target.get("data", {}).get(k, "") for k in ("area_id", "environment_id", "circuit_id", "plant_id")}
         scope["cultivation_id"] = target.get("cultivation_id") or ""
-        return self.emit(state, "journal_voided", scope, _when({}, target.get("data", {}).get("timezone", "Europe/Istanbul")),
-                         note, {"target_event_id": target["id"]})
+        targets = [e for e in effective_events(state) if group and e.get("data", {}).get("entry_group_id") == group] if group else [target]
+        when = _when({}, target.get("data", {}).get("timezone", "Europe/Istanbul"))
+        results = [self.emit(state, "journal_voided", scope, when, note, {"target_event_id": e["id"]}) for e in targets]
+        return results[0]
 
     def harvest(self, state, payload):
         scope, when = scope_for(state, payload)

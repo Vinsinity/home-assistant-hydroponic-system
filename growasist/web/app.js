@@ -43,6 +43,7 @@ const cultivationMethods = [["RDWC","RDWC"],["DWC","DWC"],["NFT","NFT"],["Ebb an
 const growingMedia = [["","Seçin"],["Expanded clay","Kil bilyesi"],["Rockwool","Taş yünü"],["Coco coir","Coco coir"],["Perlite","Perlit"],["Soil","Toprak"],["Water only","Yalnız su"],["Mixed","Karışım"]];
 const viewMeta = {
   today: ["Yetiştirme", "Bugün"],
+  area: ["Yetiştirme", "Alan ayarları"],
   cycles: ["Yetiştirme", "Döngüler"], more: ["GrowAsist", "Diğer bölümler"],
   journal: ["Yetiştirme", "Günlük"],
   monitoring: ["Cihazlar", "İzleme"], tracking: ["Yetiştirme", "Bitkiler"], environments: ["Yetiştirme", "Alanlar"], photos: ["Yetiştirme", "Fotoğraflar"], connections: ["Cihazlar", "Bağlantılar"],
@@ -109,7 +110,11 @@ async function api(path, options = {}) {
     showAuth("Erişim anahtarı kabul edilmedi.");
     throw new Error("Yetkisiz erişim");
   }
-  if (!response.ok) throw new Error(payload.message || payload.error || `HTTP ${response.status}`);
+  if (!response.ok) {
+    const error = new Error(payload.message || payload.error || `HTTP ${response.status}`);
+    error.status = response.status;
+    throw error;
+  }
   return payload;
 }
 
@@ -156,24 +161,14 @@ document.querySelector("[data-lock]").addEventListener("click", () => {
 
 function applyRoute() {
   const [view, setupView] = window.location.hash.replace(/^#/, "").split("/");
-  currentView = ["journal", "dosing", "setup", "monitoring", "tracking", "environments", "photos", "connections", "cycles", "more"].includes(view) ? view : "today";
+  currentView = ["journal", "dosing", "setup", "monitoring", "tracking", "environments", "photos", "connections", "cycles", "more", "area"].includes(view) ? view : "today";
   if (currentView === "setup") {
     currentSetupView = setupViewIds.has(setupView) ? setupView : "overview";
   }
 }
 
 function syncNavigation() {
-  document.querySelectorAll("[data-view]").forEach((item) => item.classList.toggle("active", item.dataset.view === currentView));
-  document.querySelectorAll("[data-setup-shortcut]").forEach((item) => item.classList.toggle("active", currentView === "setup" && item.dataset.setupShortcut === currentSetupView));
-  if (!state) return;
-  if (["setup","monitoring","connections","photos","dosing"].includes(currentView)) document.querySelector('.rail-settings').open = true;
-  document.querySelector('[data-rail-count="plants"]').textContent = `${plantOptions().length} tür`;
-  document.querySelector('[data-rail-count="profiles"]').textContent = `${growProfileOptions().length} profil`;
-  document.querySelector('[data-rail-count="nutrients"]').textContent = `${ownedNutrients().length} ürün`;
-  document.querySelector('[data-rail-count="hardware"]').textContent = `${state.hardware?.device_assignments?.length || 0} cihaz`;
-  gaRenderAreaSelector();
-  const iotCount = Object.values(state.device_registry?.devices || {}).length;
-  document.querySelector('[data-rail-count="iot"]').textContent = `${iotCount} tanımlı`;
+  nbRenderShell();
 }
 
 function navigateTo(view, setupView = null) {
@@ -198,22 +193,20 @@ window.addEventListener("hashchange", () => {
 function render() {
   if (!state) return;
   syncNavigation();
-  const [kicker, title] = viewMeta[currentView];
-  viewKicker.textContent = kicker;
-  viewTitle.textContent = title;
-  document.title = `${title} · GrowAsist`;
+  document.title = `${viewTitle.textContent} · GrowAsist`;
   if (typeof cleanupWorkspaceMedia === "function") cleanupWorkspaceMedia();
-  if (currentView === "journal") renderJournalWorkspace();
+  if (currentView === "journal" || currentView === "today") nbRenderJournal();
+  else if (currentView === "area") nbRenderAreaSettings();
   else if (currentView === "environments") renderEnvironmentsWorkspace();
-  else if (currentView === "tracking") renderTrackingWorkspace();
+  else if (currentView === "tracking") nbRenderPlants();
   else if (currentView === "photos") renderPhotosWorkspace();
   else if (currentView === "monitoring") renderMonitoringWorkspace();
   else if (currentView === "connections") renderConnectionsWorkspace();
   else if (currentView === "dosing") renderDosing(viewContent);
   else if (currentView === "setup") renderSetup();
-  else if (currentView === "cycles") renderCyclesWorkspace();
+  else if (currentView === "cycles") nbRenderCycle();
   else if (currentView === "more") renderMoreWorkspace();
-  else renderToday();
+  else nbRenderJournal();
 }
 
 function eventRow(event) {

@@ -20,6 +20,22 @@ TOKEN = "feature-http-fixture-token"
 PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jr8sAAAAASUVORK5CYII=")
 
 
+def test_notebook_http_auth_scope_and_retry(feature_http):
+    _, service = feature_http
+    area = service.tracking.upsert_area({'area_id': 'note_area', 'name': 'Area',
+        'environment': {'name': 'Environment'}, 'select_after_save': True})
+    payload = {'request_id': 'http_notebook', 'area_id': area['id'],
+        'environment_id': area['selected_environment_id'], 'note': 'HTTP journal',
+        'measurements': {'ph': 6}, 'photo': {'data': base64.b64encode(PNG).decode()}}
+    status, _, _ = request(feature_http, 'POST', '/api/v1/journal/notebook', payload, authorized=False)
+    assert status == 401
+    status, _, first = request(feature_http, 'POST', '/api/v1/journal/notebook', payload)
+    assert status == 200
+    status, _, retry = request(feature_http, 'POST', '/api/v1/journal/notebook', payload)
+    assert status == 200 and json.loads(retry) == json.loads(first)
+    assert len(service.media.list()) == 1
+
+
 @pytest.fixture
 def feature_http(tmp_path):
     store = GrowAsistStore(tmp_path / "growasist.db")

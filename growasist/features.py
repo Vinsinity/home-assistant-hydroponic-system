@@ -111,6 +111,11 @@ class GrowFeatures:
         with self._mutation_lock:
             return self.journal.apply(payload.get("operation", "entry"), payload)
 
+    def save_notebook_entry(self, payload: dict) -> dict:
+        from .notebook import save_entry
+        with self._mutation_lock:
+            return save_entry(self, payload)
+
     def _validate_attachments(self, payload: dict) -> None:
         values = payload.get("values", payload)
         for attachment in values.get("attachments", []):

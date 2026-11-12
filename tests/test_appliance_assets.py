@@ -90,12 +90,12 @@ def test_setup_tools_remain_addressable_from_secondary_navigation() -> None:
     shell = _text("growasist/web/index.html")
     application = _text("growasist/web/app.js")
     for module in ("plants", "profiles", "nutrients", "hardware", "iot"):
-        assert f'data-setup-shortcut="{module}"' in shell
+        assert f'data-nb-view="setup/{module}"' in shell
         assert f'"{module}"' in application
-    assert 'data-view="environments"' in shell
-    assert 'data-view="dosing"' in shell
+    assert 'data-nb-view="environments"' in shell
+    assert 'data-nb-view="dosing"' in shell
     assert 'data-setup-shortcut="dosing"' not in shell
-    assert 'data-setup-shortcut="profiles"' in shell
+    assert 'data-nb-view="setup/profiles"' in shell
     assert "state.profiles?.[stage]?.nutrient_ids" not in application
     assert "function renderProfiles" in application
     assert "Bağımsız hedef setleri" in application
@@ -124,9 +124,11 @@ def test_setup_tools_remain_addressable_from_secondary_navigation() -> None:
     assert "Aşama hedefleri" in application
     assert "stageNutrientFields" not in application
     assert "#setup/${setupView || currentSetupView}" in application
-    assert "Kütüphane" in shell
-    assert "Sistem" in shell
-    assert "Bugün" in shell
+    assert "KÜTÜPHANE" in shell
+    assert "CİHAZLAR VE KONTROL" in shell
+    assert "Bugün" in _text("growasist/web/notebook.js")
+    for view in ("monitoring", "connections", "photos"):
+        assert f'data-nb-view="{view}"' in shell
     for technical_copy in ("Home Assistant kullanılmıyor", "Raspberry Pi üzerinde", "SQLITE"):
         assert technical_copy not in shell + application
 

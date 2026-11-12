@@ -39,7 +39,7 @@ function gaBeginWorkspace() {
 
 window.addEventListener("hashchange", () => {
   const view = window.location.hash.replace(/^#/, "").split("/")[0];
-  if (!["tracking", "journal", "photos"].includes(view)) gaReleaseImages();
+  if (!["today", "tracking", "journal", "photos"].includes(view)) gaReleaseImages();
 });
 window.addEventListener("pagehide", gaReleaseImages);
 document.querySelector("[data-lock]")?.addEventListener("click", gaReleaseImages);
@@ -236,7 +236,7 @@ function gaOpenArchiveDialog(plant) {
 
 function gaOpenObservationDialog(plant = {}) { gaOpenEntry("plant_observation", {plant_id:plant.id || ""}); }
 function gaJournalEventRow(event) { return gaDailyEventRow(event); }
-function renderJournalWorkspace() { gaRenderDailyJournal(); }
+function renderJournalWorkspace() { nbRenderJournal(); }
 
 async function gaRenderArchiveContext(generation) {
   const node = viewContent.querySelector("[data-ga-archive-context]");
@@ -312,6 +312,8 @@ async function gaLoadGallery(node, generation, journal = false) {
     if (generation !== gaTrackingUI.generation || !node.isConnected) return;
     const photoEvents = new Map((state.events || []).filter(e=>e.data?.media_id).map(e=>[e.data.media_id,e]));
     let media = (response.media || []).map(item=>({...item, local_date:item.local_date || photoEvents.get(item.id || item.media_id)?.local_date || new Intl.DateTimeFormat('sv-SE',{timeZone:item.timezone || gaSelectedArea()?.timezone || 'Europe/Istanbul'}).format(new Date(item.occurred_at || item.created_at))}));
+    const voided = gaVoidIds();
+    media = media.filter(item => !voided.has(photoEvents.get(item.id || item.media_id)?.id));
     if (!gaTrackingUI.cultivationId && !gaTrackingUI.plantId && !(journal && gaDailyUI.allAreas)) {
       const area = gaSelectedArea()?.id || "";
       if (area) media = media.filter(item => {

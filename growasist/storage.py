@@ -354,7 +354,7 @@ class GrowAsistStore:
         result["engine_enabled"] = False
         return result
 
-    def save_state(self, value: dict[str, Any]) -> dict[str, Any]:
+    def save_state(self, value: dict[str, Any], *, media_assets: tuple = ()) -> dict[str, Any]:
         """Atomically save state while retaining every prior event and revision."""
         self.database_path.parent.mkdir(parents=True, exist_ok=True)
         incoming = self._normalize_state(value)
@@ -362,6 +362,11 @@ class GrowAsistStore:
             self._create_schema(connection)
             connection.execute("BEGIN IMMEDIATE")
             try:
+                # A notebook's photo and typed events become visible together.
+                for item in media_assets:
+                    connection.execute("INSERT INTO media_assets VALUES(?,?,?,?,?,?)",
+                        (item["id"], item["cultivation_id"], item["plant_id"], item["circuit_id"],
+                         item["created_at"], _json_text(item)))
                 current = self._load_state_from_connection(connection)
                 if current is not None:
                     merged, _ = merge_journal_recovery(

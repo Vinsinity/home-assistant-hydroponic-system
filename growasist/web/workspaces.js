@@ -107,13 +107,15 @@ async function refreshLiveReadings() {
     const result = await api("/api/v1/telemetry/latest");
     state.telemetry = result.readings; state.monitoring = result.monitoring;
     if (!dialog.open && currentView === "monitoring") updateLiveReadings();
-    if (!dialog.open && currentView === "today") {
+    if (!dialog.open && ["today", "journal"].includes(currentView)) {
+      const readings = viewContent.querySelector('[data-nb-readings]');
+      if (readings) readings.innerHTML = nbReadings();
       const strip = viewContent.querySelector(".live-strip");
       if (strip) { strip.outerHTML = monitoringStrip(); viewContent.querySelector("[data-open-monitor]").onclick = () => navigateTo("monitoring"); }
     }
   } finally { workspaceRefreshPending = false; }
 }
-setInterval(() => { if (["today", "monitoring"].includes(currentView) && !document.hidden) refreshLiveReadings().catch(() => {}); }, 10000);
+setInterval(() => { if (["today", "journal", "monitoring"].includes(currentView) && !document.hidden) refreshLiveReadings().catch(() => {}); }, 10000);
 
 function openReadingBinding(deviceId, channelId) {
   const key = `${deviceId}/${channelId}`;
