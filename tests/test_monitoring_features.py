@@ -134,12 +134,11 @@ def test_photo_is_private_file_and_survives_a_new_cultivation(tmp_path):
 def test_sample_binding_keeps_shared_reservoir_scope(tmp_path):
     service = service_at(tmp_path)
     grow = start_grow(service)
-    circuit = service.tracking_operation("upsert_circuit", {"name": "RDWC", "working_volume_l": 40, "timezone": "Europe/Istanbul"})
+    circuit = {"id":service.bootstrap()["growing_area"]["environment_id"]}
     service.tracking_operation("upsert_plant", {"label": "A1", "cultivation_id": grow["id"], "circuit_id": circuit["id"], "slot": "1"})
     state = service.store.load_state()
     state["device_registry"]["devices"]["water"] = {"id": "water"}
     service.store.save_state(state)
-    service.save_channel_binding({"device_id": "water", "channel_id": "ph", "circuit_id": circuit["id"]})
     sample = service.monitoring._context({"device_id": "water", "channel_id": "ph", "value": 6.0}, service.store.load_state(), 30)
     assert sample["circuit_id"] == circuit["id"]
     assert sample["cultivation_id"] == grow["id"]
@@ -148,8 +147,8 @@ def test_sample_binding_keeps_shared_reservoir_scope(tmp_path):
 def test_photo_uses_historical_placement_not_current_bucket(tmp_path):
     service = service_at(tmp_path)
     grow = start_grow(service)
-    first = service.tracking_operation("upsert_circuit", {"name": "Birinci devre", "working_volume_l": 40})
-    second = service.tracking_operation("upsert_circuit", {"name": "İkinci devre", "working_volume_l": 40})
+    first = {"id":service.bootstrap()["growing_area"]["environment_id"]}
+    second = first
     plant = service.tracking_operation("upsert_plant", {
         "label": "A1", "cultivation_id": grow["id"], "circuit_id": first["id"], "slot": "1",
     })
@@ -159,8 +158,8 @@ def test_photo_uses_historical_placement_not_current_bucket(tmp_path):
                "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jr8sAAAAASUVORK5CYII="}
     photo = service.upload_photo(payload)
     assert photo["circuit_id"] == first["id"]
-    with pytest.raises(ValueError, match="o tarihteki"):
-        service.upload_photo({**payload, "circuit_id": second["id"]})
+    with pytest.raises(ValueError, match="kimliği"):
+        service.upload_photo({**payload, "circuit_id": "unknown"})
 
 
 def test_general_hardware_form_cannot_manufacture_measured_calibration(tmp_path):

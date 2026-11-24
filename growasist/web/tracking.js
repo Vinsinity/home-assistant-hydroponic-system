@@ -8,7 +8,7 @@ function gaTrackingRecords() { return state?.tracking || { circuits: {}, plants:
 function gaPlantInCycle(plant, cycleId) {
   return !cycleId || plant.cultivation_id === cycleId || (gaTrackingRecords().memberships || []).some((m) => m.plant_id === plant.id && m.cultivation_id === cycleId);
 }
-function gaSelectedEnvironment() { const t = gaTrackingRecords(); return t.circuits?.[t.selected_environment_id]; }
+function gaGrowingSettings() { const area=gaGrowingArea(); return area ? {...area.growing,id:area.environment_id,timezone:area.timezone} : null; }
 function gaCultivations() { return Array.isArray(state?.cultivations) ? state.cultivations : []; }
 function gaInitializeSelection() {
   if (!gaTrackingUI.initialized) {
@@ -46,7 +46,7 @@ document.querySelector("[data-lock]")?.addEventListener("click", gaReleaseImages
 
 function gaCultivationOptions(selected, includeAll = false) {
   return `${includeAll ? `<option value="" ${!selected ? "selected" : ""}>Tüm döngüler</option>` : `<option value="" ${!selected ? "selected" : ""}>Döngüden bağımsız</option>`}${gaCultivations().map((item) =>
-    `<option value="${html(item.id)}" ${item.id === selected ? "selected" : ""}>${html(item.name)}${item.area_id ? ` · ${html(gaAreaName(item.area_id))}` : ""}${item.active ? " · Aktif" : " · Arşiv"}</option>`).join("")}`;
+    `<option value="${html(item.id)}" ${item.id === selected ? "selected" : ""}>${html(item.name)}${item.active ? " · Aktif" : " · Arşiv"}</option>`).join("")}`;
 }
 
 function gaPlantOptions(selected, cultivationId, includeAll = false) {
@@ -100,7 +100,7 @@ function gaBindFilters(renderWorkspace) {
   viewContent.querySelector("[data-ga-cultivation]")?.addEventListener("change", (event) => {
     gaTrackingUI.cultivationId = event.target.value;
     gaTrackingUI.plantId = "";
-    if (renderWorkspace === renderJournalWorkspace && gaCultivations().some((item) => item.id === event.target.value && !item.active)) gaTrackingUI.day = "";
+    if (renderWorkspace === nbRenderJournal && gaCultivations().some((item) => item.id === event.target.value && !item.active)) gaTrackingUI.day = "";
     renderWorkspace();
   });
   viewContent.querySelector("[data-ga-plant-filter]")?.addEventListener("change", (event) => {
@@ -118,96 +118,43 @@ function gaBindFilters(renderWorkspace) {
   });
 }
 
-function renderEnvironmentsWorkspace() { renderAreasWorkspace(); }
-
-function renderTrackingWorkspace() {
-  gaBeginWorkspace();
-  const tracking = gaTrackingRecords(), area = gaSelectedArea();
-  const plants = Object.values(tracking.plants || {}).filter(p => {
-    const location = gaPlantArea(p);
-    const scope = gaPlantsUI.scope === "all" || (gaPlantsUI.scope === "unplaced" ? !location : !location || location === area?.id);
-    const status = gaPlantsUI.status === "all" || p.status === gaPlantsUI.status;
-    const query = [p.label,p.species,p.cultivar].join(" ").toLocaleLowerCase("tr");
-    return scope && status && query.includes(gaPlantsUI.query.toLocaleLowerCase("tr"));
-  });
-  viewContent.innerHTML = `<div class="ga-workspace"><div class="page-actions"><div><h2>${html(area?.name || "Bitkiler")} · Bitkiler</h2><p>Her bitkinin gözlemleri, fotoğrafları ve geçmişi kendi kaydında saklanır.</p></div><button class="primary-button" data-ga-add-plant>Bitki ekle</button></div>
-    <div class="ga-toolbar"><label><span>Bitki ara</span><input type="search" data-plant-search value="${html(gaPlantsUI.query)}" placeholder="Etiket, tür veya çeşit"></label><label><span>Konum</span><select data-plant-scope>${optionRows([["area","Bu alan ve yerleştirilmemiş bitkiler"],["unplaced","Henüz yerleştirilmemiş"],["all","Tüm alanlar"]],gaPlantsUI.scope)}</select></label><label><span>Durum</span><select data-plant-status>${optionRows([["active","Yaşayan bitkiler"],["archived","Arşivlenmiş bitkiler"],["all","Tümü"]],gaPlantsUI.status)}</select></label></div>
-    <p class="ga-muted">${plants.length} bitki${gaPlantsUI.scope === 'area' ? ' · Henüz yerleştirilmemiş bitkiler de gösterilir.' : ''}</p><div class="ga-plant-list">${plants.map(gaPlantRow).join("") || '<p class="ga-empty">Bu seçimde bitki yok. Yeni bitki ekle veya konum filtresini değiştir.</p>'}</div></div>`;
-  viewContent.querySelector('[data-plant-search]').oninput = e => {
-    gaPlantsUI.query = e.target.value;
-    const start = e.target.selectionStart;
-    renderTrackingWorkspace();
-    const input = viewContent.querySelector('[data-plant-search]'); input.focus(); input.setSelectionRange(start,start);
-  };
-  viewContent.querySelector('[data-plant-scope]').onchange = e => {gaPlantsUI.scope=e.target.value;renderTrackingWorkspace();};
-  viewContent.querySelector('[data-plant-status]').onchange = e => {gaPlantsUI.status=e.target.value;renderTrackingWorkspace();};
-  viewContent.querySelector("[data-ga-add-plant]").onclick = () => gaOpenPlantDialog();
-  const actions = { harvest: gaOpenHarvest, edit: gaOpenPlantDialog, move: gaOpenMoveDialog, observe: gaOpenObservationDialog, archive: gaOpenArchiveDialog,
-    photo: (plant) => openPhotoDialog({ plant_id: plant.id, cultivation_id: plant.cultivation_id, circuit_id: plant.circuit_id }),
-    history: (plant) => gaOpenHistory({plant:plant.id}) };
-  viewContent.querySelectorAll("[data-ga-plant-action]").forEach((button) => button.onclick = () => actions[button.dataset.gaPlantAction](tracking.plants[button.dataset.gaPlantId]));
-}
-
-function gaPlantRow(plant) {
-  const active = plant.status !== "archived";
-  const action = (key, label) => `<button class="text-button" data-ga-plant-action="${key}" data-ga-plant-id="${html(plant.id)}">${label}</button>`;
-  return `<article class="ga-plant-row"><div class="ga-plant-label"><b>${html(plant.label)}</b><small>${html([gaTrackingRecords().circuits?.[plant.circuit_id]?.name, plant.slot].filter(Boolean).join(" · ") || (active ? "Henüz ortama yerleştirilmedi" : "Arşiv"))}</small></div>
-    <div class="ga-plant-identity"><strong>${html(plant.cultivar || plant.species || "Bitki")}</strong><small>${html(plant.species || "")}</small>${gaPlantProgress(plant)}</div>
-    <div class="ga-plant-actions">${action("observe", "Gözlem ekle")}${action("history", "Geçmiş")}<details class="ga-plant-more"><summary>İşlemler</summary><div>${action("photo", "Fotoğraf")}${active ? `${action("move", "Taşı / döngüye kat")}${action("edit", "Düzenle")}${action("harvest", "Hasat / sonuç")}${action("archive", "Arşivle")}` : ""}</div></details></div></article>`;
-}
-
-function gaOpenCircuitDialog(circuit = gaSelectedEnvironment()) {
-  if (!circuit) { showToast("Yetiştirme ayarları yüklenemedi.", true); return; }
-  openDialog({kicker:gaSelectedArea()?.name || "Yetiştirme alanı",title:"Yetiştirme ayarları",submitLabel:"Kaydet",body:`<div class="dialog-grid"><label><span>Yetiştirme yöntemi</span><select name="growing_method">${optionRows(cultivationMethods,circuit.growing_method || "RDWC")}</select></label><label><span>Medya</span><select name="growing_medium">${optionRows(growingMedia,circuit.growing_medium || "Water only")}</select></label><label><span>Çalışma hacmi · L · isteğe bağlı</span><input name="working_volume_l" type="number" min="0" max="100000" step="0.001" value="${html(circuit.working_volume_l || "")}"></label>${gaDialogError()}</div>`,onSubmit:async (data)=>gaSaveDialog(()=>api("/api/v1/tracking/environments/save",{method:"POST",body:JSON.stringify({circuit_id:circuit.id,area_id:gaSelectedArea()?.id,name:data.get("growing_method"),growing_method:data.get("growing_method"),growing_medium:data.get("growing_medium"),working_volume_l:Number(data.get("working_volume_l")),timezone:gaSelectedArea()?.timezone || circuit.timezone,status:"active"})}),"Yetiştirme ayarları kaydedildi.")});
-}
-
 function gaOpenPlantDialog(plant = {}) {
-  const environment = gaSelectedEnvironment(), area = gaSelectedArea(), newId = id();
+  const environment = gaGrowingSettings(), area = gaGrowingArea(), newId = id();
   openDialog({ kicker: area?.name || "Bitkiler", title: plant.id ? `${plant.label} · Düzenle` : "Bitki ekle", submitLabel: "Bitkiyi kaydet",
     body: `<div class="dialog-grid">
       <label><span>Bitki adı / etiketi</span><input name="label" maxlength="64" value="${html(plant.label || "")}" placeholder="Örn. Domates-01" required></label>
       <label><span>Tür · isteğe bağlı</span><input name="species" maxlength="120" value="${html(plant.species || "")}" list="ga-species"><datalist id="ga-species">${plantOptions().map((p) => `<option value="${html(p.name)}">`).join("")}</datalist></label>
       <label><span>Çeşit · isteğe bağlı</span><input name="cultivar" maxlength="120" value="${html(plant.cultivar || "")}"></label>
-      ${plant.id ? `<p class="ga-field-note full">Konum: ${html(gaTrackingRecords().circuits?.[plant.circuit_id]?.name || "Henüz yerleştirilmedi")}. Kova ve döngü bilgisini “Konum / döngü” ile düzenle.</p>` : `<input type="hidden" name="circuit_id" data-new-plant-environment value="${html(environment?.id || '')}"><label class="ga-checkbox full" data-new-plant-cycle><input type="checkbox" name="join_cycle"><span></span></label><details class="advanced-settings full"><summary>Konum ve kayıt zamanı</summary><div class="dialog-grid"><label><span>Kova / saksı · isteğe bağlı</span><input name="slot" maxlength="64"></label>${gaTimeField()}</div></details>`}
+      ${plant.id ? `<p class="ga-field-note full">Konum: ${html(plant.slot || "Kova / saksı belirtilmedi")}. Kova ve döngü bilgisini “Konum / döngü” ile düzenle.</p>` : `<input type="hidden" name="circuit_id" data-new-plant-environment value="${html(environment?.id || '')}"><label class="ga-checkbox full" data-new-plant-cycle><input type="checkbox" name="join_cycle"><span></span></label><details class="advanced-settings full"><summary>Konum ve kayıt zamanı</summary><div class="dialog-grid"><label><span>Kova / saksı · isteğe bağlı</span><input name="slot" maxlength="64"></label>${gaTimeField()}</div></details>`}
       ${gaDialogError()}</div>`,
     onSubmit: async (data) => gaSaveDialog(() => {
       const payload = {plant_id:plant.id || newId, label:data.get("label"), species:data.get("species"), cultivar:data.get("cultivar")};
       if (!plant.id) {
         payload.occurred_at = gaOccurredAt(data); payload.circuit_id=data.get('circuit_id');
         payload.slot=payload.circuit_id ? data.get('slot') : '';
-        const cycle=gaAreaCycle(gaTrackingRecords().circuits[payload.circuit_id]?.area_id);
+        const cycle=gaAreaCycle();
         payload.cultivation_id=data.get('join_cycle') === 'on' ? cycle?.id || '' : '';
       }
       return api("/api/v1/tracking/plants/save", {method:"POST", body:JSON.stringify(payload)});
     }, "Bitki kaydedildi.") });
   if (!plant.id) {
-    const update=()=>{
-      const env=gaTrackingRecords().circuits[dialogBody.querySelector('[data-new-plant-environment]').value];
-      const cycle=env && gaAreaCycle(env.area_id), label=dialogBody.querySelector('[data-new-plant-cycle]'), input=label.querySelector('input');
-      label.hidden=!cycle; input.disabled=!cycle; input.checked=Boolean(cycle);
-      label.querySelector('span').textContent=cycle ? `${cycle.name} döngüsüne de ekle` : '';
-    };
-    dialogBody.querySelector('[data-new-plant-environment]').onchange=update;update();
+    const cycle=gaAreaCycle(), label=dialogBody.querySelector('[data-new-plant-cycle]'), input=label.querySelector('input');
+    label.hidden=!cycle; input.disabled=!cycle; input.checked=Boolean(cycle);
+    label.querySelector('span').textContent=cycle ? `${cycle.name} döngüsüne de ekle` : '';
   }
 }
 
 function gaOpenMoveDialog(plant) {
   openDialog({ kicker: plant.label, title: "Konum ve döngü", submitLabel: "Kaydet",
     body: `<p class="dialog-note">Çadır içindeki kova veya saksı konumunu ve bitkinin döngüsünü düzenle.</p><div class="dialog-grid">
-      <input type="hidden" name="circuit_id" value="${html(gaSelectedEnvironment()?.id || plant.circuit_id)}">
-      <label><span>Yetiştirme döngüsü</span><select name="target_cultivation_id"><option value="">Döngü dışında devam et</option>${gaCultivations().filter(g=>g.active).map(g=>`<option value="${html(g.id)}" ${plant.cultivation_id===g.id?'selected':''}>${html(g.name)} · ${html(gaAreaName(g.area_id))}</option>`).join('')}</select></label>
+      <input type="hidden" name="circuit_id" value="${html(gaGrowingSettings()?.id || plant.circuit_id)}">
+      <label><span>Yetiştirme döngüsü</span><select name="target_cultivation_id"><option value="">Döngü dışında devam et</option>${gaCultivations().filter(g=>g.active).map(g=>`<option value="${html(g.id)}" ${plant.cultivation_id===g.id?'selected':''}>${html(g.name)}</option>`).join('')}</select></label>
       <label><span>Yeni kova / konum</span><input name="slot" maxlength="64" value="${html(plant.slot || "")}"></label>
       ${gaTimeField()}<label class="full"><span>Not · isteğe bağlı</span><textarea name="note" maxlength="4000"></textarea></label>${gaDialogError()}</div>`,
     onSubmit: async (data) => gaSaveDialog(() => api("/api/v1/tracking/plants/move", { method: "POST", body: JSON.stringify({
       plant_id: plant.id, target_cultivation_id:data.get("target_cultivation_id"), circuit_id: data.get("circuit_id"), slot: data.get("circuit_id") ? data.get("slot") : "", note: data.get("note"), occurred_at: gaOccurredAt(data),
     }) }), "Bitkinin yeni konumu kaydedildi.") });
-  const environmentSelect=dialogBody.querySelector('[name="circuit_id"]'), cycleSelect=dialogBody.querySelector('[name="target_cultivation_id"]');
-  const updateCycle=(initial=false)=>{
-    const env=gaTrackingRecords().circuits[environmentSelect.value];
-    const cycles=env ? gaCultivations().filter(g=>g.active && g.area_id===env.area_id) : [];
-    cycleSelect.innerHTML=optionRows([["","Döngü dışında devam et"],...cycles.map(g=>[g.id,g.name])],initial ? plant.cultivation_id || '' : cycles[0]?.id || '');
-  };
-  environmentSelect.onchange=()=>updateCycle();updateCycle(true);
+
 }
 
 function gaOpenArchiveDialog(plant) {
@@ -218,8 +165,6 @@ function gaOpenArchiveDialog(plant) {
 
 function gaOpenObservationDialog(plant = {}) { gaOpenEntry("plant_observation", {plant_id:plant.id || ""}); }
 function gaJournalEventRow(event) { return gaDailyEventRow(event); }
-function renderJournalWorkspace() { nbRenderJournal(); }
-
 async function gaRenderArchiveContext(generation) {
   const node = viewContent.querySelector("[data-ga-archive-context]");
   const cultivationId = gaTrackingUI.cultivationId;
@@ -237,10 +182,8 @@ async function gaRenderArchiveContext(generation) {
 async function gaLoadMeasurementDays(generation, before = "") {
   const node = viewContent.querySelector("[data-ga-summary]");
   const params = new URLSearchParams({cultivation_id:gaTrackingUI.cultivationId, before});
-  if (!gaTrackingRecords().single_area_id && !gaTrackingUI.cultivationId && !gaTrackingUI.plantId && !gaDailyUI.allAreas && gaSelectedArea()) params.set("area_id", gaSelectedArea().id);
-  params.set("timezone", gaSelectedArea()?.timezone || "Europe/Istanbul");
-  // Plant-specific history may span several environments. Never attribute the
-  // whole installation's readings to an unplaced plant.
+  params.set("timezone", gaGrowingArea()?.timezone || "Europe/Istanbul");
+  // Limit sensor history to the dates when this plant was being tracked.
   if (gaTrackingUI.plantId) params.set("plant_id", gaTrackingUI.plantId);
   try {
     const response = await api(`/api/v1/telemetry/days?${params}`, {signal:gaTrackingUI.abort.signal});
@@ -251,7 +194,7 @@ async function gaLoadMeasurementDays(generation, before = "") {
     node.querySelector("[data-ga-more-days]")?.remove();
     if (response.next_before) node.insertAdjacentHTML("beforeend", '<button class="text-button" data-ga-more-days>Daha eski günler</button>');
     node.querySelector("[data-ga-more-days]")?.addEventListener("click", () => gaLoadMeasurementDays(generation, response.next_before));
-    node.querySelectorAll("[data-ga-measurement-day]").forEach((b) => b.onclick = () => {gaTrackingUI.day = b.dataset.gaMeasurementDay; renderJournalWorkspace();});
+    node.querySelectorAll("[data-ga-measurement-day]").forEach((b) => b.onclick = () => {gaTrackingUI.day = b.dataset.gaMeasurementDay; nbRenderJournal();});
   } catch (error) { if (generation === gaTrackingUI.generation && error.name !== "AbortError") node.innerHTML = `<p class="ga-error">Ölçüm günleri yüklenemedi: ${html(error.message)}</p>`; }
 }
 
@@ -260,8 +203,7 @@ async function gaLoadDailySummary(generation) {
   const node = viewContent.querySelector("[data-ga-summary]");
   if (!node) return;
   const params = new URLSearchParams({ day: gaTrackingUI.day });
-  if (!gaTrackingRecords().single_area_id && !gaTrackingUI.cultivationId && !gaTrackingUI.plantId && !gaDailyUI.allAreas && gaSelectedArea()) params.set("area_id", gaSelectedArea().id);
-  params.set("timezone", gaSelectedArea()?.timezone || "Europe/Istanbul");
+  params.set("timezone", gaGrowingArea()?.timezone || "Europe/Istanbul");
   if (gaTrackingUI.plantId) params.set("plant_id", gaTrackingUI.plantId);
   if (gaTrackingUI.cultivationId) params.set("cultivation_id", gaTrackingUI.cultivationId);
   try {
@@ -293,16 +235,9 @@ async function gaLoadGallery(node, generation, journal = false) {
     const response = await api(`/api/v1/media?${params}`, { signal: gaTrackingUI.abort.signal });
     if (generation !== gaTrackingUI.generation || !node.isConnected) return;
     const photoEvents = new Map((state.events || []).filter(e=>e.data?.media_id).map(e=>[e.data.media_id,e]));
-    let media = (response.media || []).map(item=>({...item, local_date:item.local_date || photoEvents.get(item.id || item.media_id)?.local_date || new Intl.DateTimeFormat('sv-SE',{timeZone:item.timezone || gaSelectedArea()?.timezone || 'Europe/Istanbul'}).format(new Date(item.occurred_at || item.created_at))}));
+    let media = (response.media || []).map(item=>({...item, local_date:item.local_date || photoEvents.get(item.id || item.media_id)?.local_date || new Intl.DateTimeFormat('sv-SE',{timeZone:item.timezone || gaGrowingArea()?.timezone || 'Europe/Istanbul'}).format(new Date(item.occurred_at || item.created_at))}));
     const voided = gaVoidIds();
     media = media.filter(item => !voided.has(photoEvents.get(item.id || item.media_id)?.id));
-    if (!gaTrackingUI.cultivationId && !gaTrackingUI.plantId && !(journal && gaDailyUI.allAreas)) {
-      const area = gaSelectedArea()?.id || "";
-      if (area) media = media.filter(item => {
-        const event = (state.events || []).find(e => e.data?.media_id === (item.id || item.media_id));
-        return (event ? gaEventArea(event) : gaTrackingRecords().circuits?.[item.circuit_id]?.area_id) === area;
-      });
-    }
     if (journal && gaTrackingUI.day) media = media.filter((item) => {
       const event = (state.events || []).find((event) => event.data?.media_id === (item.id || item.media_id));
       return (item.local_date || event?.local_date || (item.occurred_at ? new Date(new Date(item.occurred_at).getTime() - new Date(item.occurred_at).getTimezoneOffset() * 60000).toISOString().slice(0, 10) : "")) === gaTrackingUI.day;
@@ -354,7 +289,7 @@ function gaHydrateImages(container, generation, media) {
 
 function openPhotoDialog({ plant_id = "", cultivation_id = null, circuit_id = "" } = {}) {
   const selectedId = cultivation_id ?? (plant_id ? "" : ["journal","photos"].includes(currentView) ? gaTrackingUI.cultivationId : state.active_cultivation?.id || "");
-  const capturedArea = gaSelectedArea()?.id || "", capturedEnvironment = circuit_id || gaSelectedEnvironment()?.id || "";
+  const capturedArea = gaGrowingArea()?.id || "", capturedEnvironment = circuit_id || gaGrowingSettings()?.id || "";
   let previewURL = null;
   openDialog({ kicker: "Fotoğraf günlüğü", title: "Fotoğraf ekle", submitLabel: "Fotoğrafı kaydet",
     body: `<div class="dialog-grid"><label><span>Döngü</span><select name="cultivation_id" data-ga-photo-cultivation ${plant_id ? "disabled" : ""}>${gaCultivationOptions(selectedId)}</select></label>

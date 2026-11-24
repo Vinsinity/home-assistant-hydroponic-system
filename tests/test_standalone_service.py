@@ -98,14 +98,10 @@ def test_custom_plant_is_persisted_in_the_library(tmp_path):
 
 def test_later_setup_edits_cannot_rewrite_a_grow_snapshot(tmp_path):
     service = GrowAsistService(GrowAsistStore(tmp_path / "growasist.db"))
-    service.update_system_profile(
-        {"lighting": {"brand": "Original fixture", "model": "QB-240"}}
-    )
+    service.tracking.save_settings({"lights": [{"brand": "Original fixture", "model": "QB-240"}]})
     service.start_cultivation(_start_payload())
 
-    service.update_system_profile(
-        {"lighting": {"brand": "Replacement fixture", "model": "QB-320"}}
-    )
+    service.tracking.save_settings({"lights": [{"brand": "Replacement fixture", "model": "QB-320"}]})
     bootstrap = service.bootstrap()
 
     assert bootstrap["system_profile"]["lighting"]["brand"] == "Replacement fixture"
@@ -177,13 +173,11 @@ def test_light_setup_accepts_only_an_enrolled_light_device(tmp_path):
     }
     service.store.save_state(state)
 
-    saved = service.update_system_profile({
-        "lighting": {"device_id": "shelly-light", "model": "QB-240"}
-    })
+    saved = service.tracking.save_settings({"lights": [{"device_id": "shelly-light", "model": "QB-240"}]})
 
-    assert saved["lighting"]["device_id"] == "shelly-light"
+    assert saved["lights"][0]["device_id"] == "shelly-light"
     with pytest.raises(ValueError, match="ışık kontrolü"):
-        service.update_system_profile({"lighting": {"device_id": "missing"}})
+        service.tracking.save_settings({"lights": [{"device_id": "missing"}]})
 
 
 def test_setup_modules_are_visible_and_persist_without_enabling_control(tmp_path):

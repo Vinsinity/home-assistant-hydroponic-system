@@ -31,16 +31,13 @@ def tracking(tmp_path):
     start_cultivation(state, record)
     store.save_state(state)
     service = TrackingService(store)
-    for circuit_id in ("rdwc_a", "rdwc_b"):
-        service.upsert_circuit({"circuit_id": circuit_id, "name": circuit_id,
-            "area": "Çadır 1", "working_volume_l": 80,
-            "timezone": "Europe/Istanbul", "occurred_at": stamp(12)})
+    service.save_settings({'timezone':'Europe/Istanbul','growing':{'working_volume_l':80}})
     return service
 
 
 def register(tracking, **overrides):
     return tracking.upsert_plant({"plant_id": "plant_1", "cultivation_id": "grow_1",
-        "label": "T-01", "circuit_id": "rdwc_a", "slot": "Kova 1",
+        "label": "T-01", "circuit_id": "grow_environment", "slot": "Kova 1",
         "catalog_plant_id": "tomato", "occurred_at": stamp(10), **overrides})
 
 
@@ -52,7 +49,7 @@ def test_instances_restart_without_changing_catalog_or_cultivation(tracking):
     assert plant["id"] == "plant_1"
     assert plant["species"] == "Domates"
     assert reopened["plants"]["plant_1"]["catalog_plant_id"] == "tomato"
-    assert reopened["bindings"]["rdwc_a"][0]["plant_id"] == "plant_1"
+    assert reopened["bindings"]["grow_environment"][0]["plant_id"] == "plant_1"
     assert after["plant_catalog"] == before["plant_catalog"]
     assert after["cultivations"] == before["cultivations"]
 
@@ -61,20 +58,20 @@ def test_movement_preserves_placement_and_observation_context(tracking):
     register(tracking)
     original = deepcopy(tracking.overview()["placements"][0])
     before_events = deepcopy(tracking.store.load_state()["events"])
-    moved = tracking.move_plant({"plant_id": "plant_1", "circuit_id": "rdwc_b",
+    moved = tracking.move_plant({"plant_id": "plant_1", "circuit_id": "grow_environment",
                                  "slot": "Kova 3", "occurred_at": stamp(6)})
     old_note = tracking.record_observation({"plant_id": "plant_1", "note": "Eski kök gözlemi",
                                            "occurred_at": stamp(8)})
     new_note = tracking.record_observation({"plant_id": "plant_1", "note": "Yeni kök gözlemi",
                                            "occurred_at": stamp(4)})
     view = tracking.overview()
-    assert moved["circuit_id"] == "rdwc_b"
+    assert moved["circuit_id"] == "grow_environment"
     assert view["placements"][0]["id"] == original["id"]
     assert view["placements"][0]["started_at"] == original["started_at"]
     assert view["placements"][0]["ended_at"] == stamp(6)
-    assert old_note["data"]["circuit_id"] == "rdwc_a"
-    assert new_note["data"]["circuit_id"] == "rdwc_b"
-    assert view["bindings"]["rdwc_a"] == []
+    assert old_note["data"]["circuit_id"] == "grow_environment"
+    assert new_note["data"]["circuit_id"] == "grow_environment"
+    assert view["bindings"]["grow_environment"][0]["slot"] == "Kova 3"
     assert tracking.store.load_state()["events"][:len(before_events)] == before_events
 
 
@@ -89,10 +86,10 @@ def test_archived_plant_and_party_accept_late_observation(tracking):
         "note": "Hasat öncesi unutulan gözlem", "attachments": [{"media_id": "photo_1"}]})
     assert event["occurred_at"] == stamp(5)
     assert event["created_at"] > event["occurred_at"]
-    assert event["data"]["circuit_id"] == "rdwc_a"
+    assert event["data"]["circuit_id"] == "grow_environment"
     assert event["data"]["attachments"][0]["cultivation_id"] == "grow_1"
     assert tracking.overview()["plants"]["plant_1"]["status"] == "archived"
-    assert tracking.overview()["bindings"]["rdwc_a"] == []
+    assert tracking.overview()["bindings"]["grow_environment"] == []
     assert tracking.store.load_state()["cultivations"]["records"]["grow_1"] == archived
 
 
@@ -116,18 +113,18 @@ def test_occupied_bucket_rejected_without_partial_save(tracking):
 
 def test_backdated_placement_cannot_overlap_old_closed_bucket(tracking):
     register(tracking)
-    tracking.move_plant({"plant_id": "plant_1", "circuit_id": "rdwc_b", "slot": "Kova 2", "occurred_at": stamp(6)})
+    tracking.move_plant({"plant_id": "plant_1", "circuit_id": "grow_environment", "slot": "Kova 2", "occurred_at": stamp(6)})
     with pytest.raises(ValueError, match="başka bir bitkiye"):
         register(tracking, plant_id="plant_2", label="T-02", occurred_at=stamp(8))
     second = register(tracking, plant_id="plant_2", label="T-02", occurred_at=stamp(4))
-    assert second["circuit_id"] == "rdwc_a"
+    assert second["circuit_id"] == "grow_environment"
 
 
 def test_backdated_movement_after_detach_cannot_rewrite_history(tracking):
     register(tracking)
     tracking.move_plant({"plant_id": "plant_1", "circuit_id": "", "occurred_at": stamp(6)})
     with pytest.raises(ValueError, match="önceki yerleşim"):
-        tracking.move_plant({"plant_id": "plant_1", "circuit_id": "rdwc_b", "occurred_at": stamp(8)})
+        tracking.move_plant({"plant_id": "plant_1", "circuit_id": "grow_environment", "occurred_at": stamp(8)})
 
 
 def test_location_updates_require_move_and_label_is_unique_within_party(tracking):
@@ -138,26 +135,25 @@ def test_location_updates_require_move_and_label_is_unique_within_party(tracking
         register(tracking, plant_id="plant_2", slot="Kova 2")
 
 
-def test_circuit_archiving_requires_no_remaining_plants(tracking):
+def test_area_cannot_be_archived_even_after_all_plants_finish(tracking):
     register(tracking)
-    with pytest.raises(ValueError, match="önce bitkileri"):
-        tracking.upsert_circuit({"circuit_id": "rdwc_a", "status": "archived"})
-    tracking.archive_plant({"plant_id": "plant_1", "occurred_at": stamp(4)})
-    assert tracking.upsert_circuit({"circuit_id": "rdwc_a", "status": "archived"})["status"] == "archived"
-    with pytest.raises(ValueError, match="Arşivlenmiş ortam"):
-        register(tracking, plant_id="plant_2", label="T-02")
+    with pytest.raises(ValueError, match='arşivlenemez'):
+        tracking.save_settings({'status':'archived'})
+    tracking.archive_plant({'plant_id':'plant_1','occurred_at':stamp(4)})
+    with pytest.raises(ValueError, match='arşivlenemez'):
+        tracking.save_settings({'status':'archived'})
 
 
 @pytest.mark.parametrize("volume", [-1, float("nan"), float("inf"), True, "wrong"])
 def test_circuit_volume_is_validated(tracking, volume):
     with pytest.raises(ValueError, match="hacmi"):
-        tracking.upsert_circuit({"circuit_id": "rdwc_a", "working_volume_l": volume})
+        tracking.save_settings({"growing":{"working_volume_l":volume}})
 
 
 def test_observation_references_must_agree(tracking):
     register(tracking)
-    with pytest.raises(ValueError, match="seçilen devrede"):
-        tracking.record_observation({"plant_id": "plant_1", "circuit_id": "rdwc_b", "note": "Wrong", "occurred_at": stamp(8)})
+    with pytest.raises(ValueError):
+        tracking.record_observation({"plant_id": "plant_1", "circuit_id": "missing", "note": "Wrong", "occurred_at": stamp(8)})
     with pytest.raises(ValueError, match="kapsamıyla"):
         tracking.record_observation({"plant_id": "plant_1", "note": "Wrong", "occurred_at": stamp(8),
             "attachments": [{"media_id": "photo_1", "plant_id": "different"}]})
@@ -177,16 +173,16 @@ def test_invalid_dates_and_times_rejected(tracking):
         tracking.record_observation({"plant_id": "plant_1", "note": "Wrong", "occurred_at": stamp(13)})
 
 
-def test_circuit_changes_keep_old_values_in_journal(tracking):
-    tracking.upsert_circuit({"circuit_id": "rdwc_a", "values": {"name": "Yeni ad", "working_volume_l": 100}})
-    event = tracking.store.load_state()["events"][-1]
-    assert event["data"]["previous"]["working_volume_l"] == 80
-    assert event["data"]["current"]["working_volume_l"] == 100
+def test_settings_changes_keep_previous_growing_values_in_journal(tracking):
+    tracking.save_settings({'growing':{'working_volume_l':100}})
+    event=tracking.store.load_state()['events'][-1]
+    assert event['data']['previous_growing']['working_volume_l']==80
+    assert event['data']['growing']['working_volume_l']==100
 
 
 def test_shared_media_event_accepts_attachment_scope():
     event = make_event(event_type="media_attachment", cultivation_id="grow_1",
-        local_date=stamp(1)[:10], data={"media_id": "photo_1", "plant_id": "plant_1", "circuit_id": "rdwc_a"})
+        local_date=stamp(1)[:10], data={"media_id": "photo_1", "plant_id": "plant_1", "circuit_id": "grow_environment"})
     assert event["data"]["media_id"] == "photo_1"
 
 
@@ -194,7 +190,7 @@ def test_tracking_and_channel_bindings_export_import_roundtrip(tracking, tmp_pat
     register(tracking)
     state = tracking.store.load_state()
     state["channel_bindings"] = {"test-sensor/ph": {"device_id": "test-sensor", "channel_id": "ph",
-                                                    "circuit_id": "rdwc_a", "updated_at": stamp(8)}}
+                                                    "circuit_id": "grow_environment", "updated_at": stamp(8)}}
     tracking.store.save_state(state)
     export = tracking.store.export_journal()
     target = GrowAsistStore(tmp_path / "imported.db")
@@ -207,7 +203,7 @@ def test_tracking_and_channel_bindings_export_import_roundtrip(tracking, tmp_pat
 def test_stale_tracking_import_cannot_rewind_plant_location(tracking):
     register(tracking)
     export = tracking.store.export_journal()
-    tracking.move_plant({"plant_id": "plant_1", "circuit_id": "rdwc_b", "slot": "Kova 2", "occurred_at": stamp(6)})
+    tracking.move_plant({"plant_id": "plant_1", "circuit_id": "grow_environment", "slot": "Kova 2", "occurred_at": stamp(6)})
     current = tracking.store.load_state()
     with pytest.raises(ValueError, match="çakışması"):
         tracking.store.import_home_assistant_export(export)
@@ -232,11 +228,11 @@ def test_automatic_plant_registration_and_finish_use_one_commit(tmp_path):
     from growasist.service import GrowAsistService
     store = GrowAsistStore(tmp_path / "batch.db")
     tracking = TrackingService(store)
-    tracking.upsert_circuit({"circuit_id": "rdwc", "name": "RDWC", "working_volume_l": 80, "timezone": "UTC"})
+    tracking.save_settings({"growing":{"working_volume_l":80},"timezone":"UTC"})
     service = GrowAsistService(store)
     payload = {"cultivation_id": "first", "name": "İlk parti", "plant_id": "tomato",
                "grow_profile_id": "extended_fruiting", "plant_count": 2,
-               "register_plants": True, "circuit_id": "rdwc", "plant_label_prefix": "T"}
+               "register_plants": True, "circuit_id": "grow_environment", "plant_label_prefix": "T"}
     before = store.health()["revision_count"]
     service.start_cultivation(payload)
     assert store.health()["revision_count"] == before + 1
@@ -248,10 +244,11 @@ def test_automatic_plant_registration_and_finish_use_one_commit(tmp_path):
     finished = tracking.overview()
     assert store.health()["revision_count"] == before_finish + 1
     assert all(item["status"] == "active" and not item["cultivation_id"] for item in finished["plants"].values())
-    assert all(item["ended_at"] for item in finished["placements"])
+    assert len([item for item in finished["placements"] if item["ended_at"]]) == 2
+    assert len([item for item in finished["placements"] if not item["ended_at"] and not item["cultivation_id"]]) == 2
     service.start_cultivation({**payload, "cultivation_id": "second", "name": "İkinci parti"})
     assert len(tracking.overview()["plants"]) == 4
-    assert len(tracking.overview()["bindings"]["rdwc"]) == 2
+    assert len(tracking.overview()["bindings"]["grow_environment"]) == 4
 
 
 @pytest.mark.parametrize("invalid", [{"plant_count": 0}, {"plant_count": 1.5}, {"register_plants": "true"}, {"circuit_id": "missing"}])

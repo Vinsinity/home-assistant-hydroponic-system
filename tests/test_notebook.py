@@ -13,14 +13,13 @@ PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aB
 @pytest.fixture
 def service(tmp_path):
     s = GrowAsistService(GrowAsistStore(tmp_path / 'notebook.db'))
-    s.tracking.upsert_area({'area_id': 'a', 'name': 'Çadır A', 'select_after_save': True,
-        'timezone': 'Pacific/Auckland', 'environment': {'name': 'A ortamı'}})
+    s.tracking.save_settings({'name':'Çadırım','timezone':'Pacific/Auckland'})
     return s
 
 
 def entry(service, **extra):
-    a = service.tracking.overview()['areas']['a']
-    return {'request_id': 'daily-entry', 'area_id': 'a', 'environment_id': a['selected_environment_id'],
+    a = service.tracking.overview()['areas']['grow_area']
+    return {'request_id': 'daily-entry', 'area_id': 'grow_area', 'environment_id': a['selected_environment_id'],
         'cultivation_id': '', 'local_date': '2026-01-01', 'note': 'Sabah kontrolü',
         'measurements': {'ph': 6.1, 'ec': 0},
         'action': {'type': 'water_added', 'values': {'amount': 2, 'unit': 'L'}},
@@ -79,10 +78,9 @@ def test_void_composite_preserves_originals_but_excludes_every_component(service
     assert len(service.media.list()) == 1
 
 
-def test_retry_never_moves_entry_after_selected_area_changes(service):
+def test_retry_never_changes_entry_after_settings_change(service):
     payload = entry(service)
     result = service.save_notebook_entry(payload)
-    service.tracking.upsert_area({'area_id': 'b', 'name': 'B', 'select_after_save': True,
-        'environment': {'name': 'B ortamı'}})
+    service.tracking.save_settings({'name':'Yeni ad','growing':{'growing_method':'DWC'}})
     assert service.save_notebook_entry(payload) == result
-    assert all(e['data']['area_id'] == 'a' for e in result['events'])
+    assert all(e['data']['area_id'] == 'grow_area' for e in result['events'])

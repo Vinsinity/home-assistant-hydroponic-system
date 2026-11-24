@@ -24,17 +24,15 @@ def start(app, **values):
 def test_selected_environment_survives_restart_and_two_cycles(tmp_path):
     app = service(tmp_path)
     plant = app.tracking.upsert_plant({'label': 'Independent', 'species': 'Tomato'})
-    assert plant['cultivation_id'] == '' and plant['circuit_id'] == ''
-    environment = app.tracking.upsert_circuit({'name': 'Coco tent', 'growing_method': 'Coco', 'growing_medium': 'Coco coir'})
-    other = app.tracking.upsert_circuit({'name': 'Soil pots', 'growing_method': 'Soil', 'growing_medium': 'Soil'})
-    app.tracking.select_environment({'environment_id': other['id']})
-    app.tracking.select_environment({'environment_id': environment['id']})
+    assert plant['cultivation_id'] == '' and plant['circuit_id'] == 'grow_environment'
+    area = app.tracking.save_settings({'growing':{'growing_method':'Coco','growing_medium':'Coco coir'}})
+    environment = {'id':area['environment_id']}
     app = GrowAsistService(GrowAsistStore(app.store.database_path))
     first = start(app, cultivation_id='first', tracked_plant_ids=[plant['id']])
     assert first['environment_id'] == environment['id']
     assert first['identity']['growing_method'] == 'Coco'
     snapshot = deepcopy(first['environment_snapshot'])
-    app.tracking.upsert_circuit({'circuit_id': environment['id'], 'growing_medium': 'Mixed'})
+    app.tracking.save_settings({'growing':{'growing_medium':'Mixed'}})
     app.finish_cultivation({})
     view = app.tracking.overview()
     assert view['plants'][plant['id']]['status'] == 'active'
@@ -52,20 +50,17 @@ def test_selected_environment_survives_restart_and_two_cycles(tmp_path):
     assert len(fresh.load_state()['tracking']['memberships']) == 2
 
 
-def test_environment_change_between_dialog_and_start_is_atomic(tmp_path):
+def test_growing_area_cannot_be_replaced_by_a_stale_client(tmp_path):
     app = service(tmp_path)
-    first = app.tracking.upsert_circuit({'name': 'First'})
-    second = app.tracking.upsert_circuit({'name': 'Second'})
-    app.tracking.select_environment({'environment_id': second['id']})
     before = app.store.load_state()
-    with pytest.raises(ValueError, match='Seçili ortam değişti'):
-        start(app, expected_environment_id=first['id'])
+    with pytest.raises(ValueError):
+        app.tracking.save_settings({'environment_id':'other'})
     assert app.store.load_state() == before
 
 
 def test_cycle_environment_collects_telemetry_without_individual_plants(tmp_path):
     app = service(tmp_path)
-    env = app.tracking.upsert_circuit({'name': 'Reservoir'})
+    env = {'id':app.bootstrap()['growing_area']['environment_id']}
     grow = start(app)
     state = app.store.load_state()
     state['channel_bindings'] = {'probe/ph': {'circuit_id': env['id']}}

@@ -205,7 +205,6 @@ function render() {
   if (typeof cleanupWorkspaceMedia === "function") cleanupWorkspaceMedia();
   if (currentView === "journal" || currentView === "today") nbRenderJournal();
   else if (currentView === "area") nbRenderAreaSettings();
-  else if (currentView === "environments") renderEnvironmentsWorkspace();
   else if (currentView === "tracking") nbRenderPlants();
   else if (currentView === "photos") renderPhotosWorkspace();
   else if (currentView === "monitoring") renderMonitoringWorkspace();
@@ -241,7 +240,7 @@ function optionRows(choices, selected) {
 
 function renderSetup() {
   const modules = [
-    ["overview", "Alan ayarları", "Ortamlar ve ışıklar"],
+    ["overview", "Alan ayarları", "Yetiştirme ve ışık ayarları"],
     ["plants", "Bitki kütüphanesi", `${plantOptions().length} tür`],
     ["profiles", "Profiller", `${growProfileOptions().length} yetiştirme profili`],
     ["nutrients", "Besinler", `${ownedNutrients().length} ürün`],
@@ -277,7 +276,7 @@ function renderSetup() {
 }
 
 function renderSetupOverview(panel) {
-  renderAreasWorkspace(panel);
+  nbRenderAreaSettings();
 }
 
 function stageTargetFields(stage, target) {
@@ -877,8 +876,8 @@ function growProfileOptions() {
 }
 
 function openPlannedStartDialog() {
-  const environment = gaSelectedEnvironment();
-  if (!environment) { navigateTo("environments"); showToast("İlk ortamını bir kez tanımla; sonraki döngülerde otomatik kullanılır."); return; }
+  const environment = gaGrowingSettings();
+  if (!environment) { navigateTo("area"); showToast("Alan ayarları yüklenemedi; sayfayı yenile."); return; }
   const availablePlants = gaAvailableCyclePlants();
   const plants = plantOptions();
   const profiles = growProfileOptions();
@@ -888,7 +887,7 @@ function openPlannedStartDialog() {
     kicker: "Yeni yetiştirme",
     title: "Yetiştirmeyi başlat",
     submitLabel: "Yetiştirmeyi başlat",
-    body: `<p class="start-lead">Alan: <b>${html(gaSelectedArea()?.name || "Alan atanmamış")}</b> · Ortam: <b>${html(environment.name)}</b> · ${html(environment.growing_method)} · ${html(environment.growing_medium)}. Bu ortam otomatik kullanılacak.</p><input type="hidden" name="expected_area_id" value="${html(gaSelectedArea()?.id || "")}"><input type="hidden" name="expected_environment_id" value="${html(environment.id)}">
+    body: `<p class="start-lead"><b>${html(gaAreaName())}</b> · ${html(environment.growing_method)} · ${html(environment.growing_medium)}. Alan ayarlarındaki yöntem ve medya kullanılacak.</p><input type="hidden" name="expected_area_id" value="${html(gaGrowingArea()?.id || "")}"><input type="hidden" name="expected_environment_id" value="${html(environment.id)}">
       ${availablePlants.length ? `<fieldset class="ga-cycle-plants"><legend>Kayıtlı bitkilerimi dahil et</legend>${availablePlants.map((p) => `<label class="ga-checkbox"><input type="checkbox" name="tracked_plant_ids" value="${html(p.id)}"><span>${html(p.label)} · ${html(p.species)}</span></label>`).join("")}</fieldset>` : ""}
       <div class="dialog-grid start-core">
         <label><span>Döngü planının türü</span><select name="plant_id" data-plant-select>${plants.map((plant) => `<option value="${html(plant.id)}">${html(plant.name)}</option>`).join("")}<option value="">Diğer / kendi bitkim</option></select></label>
@@ -1095,30 +1094,13 @@ async function changeStage(stage) {
   const label = state.stage_labels[stage] || stage;
   if (!confirm(`${label} aşamasına geçilsin mi? Bu geçiş günlüğe eklenecek.`)) return;
   try {
-    await api("/api/v1/cultivations/stage", { method: "POST", body: JSON.stringify({ stage, local_date: localDate(), cultivation_id:state.active_cultivation?.id, expected_area_id:gaSelectedArea()?.id || "" }) });
+    await api("/api/v1/cultivations/stage", { method: "POST", body: JSON.stringify({ stage, local_date: localDate(), cultivation_id:state.active_cultivation?.id, expected_area_id:gaGrowingArea()?.id || "" }) });
     await loadState();
     showToast(`${label} aşamasına geçildi.`);
   } catch (error) { showToast(error.message, true); }
 }
 
 function finishGrow() { gaFinishCycle(); }
-
-async function saveSetup(event) {
-  event.preventDefault();
-  const data = new FormData(event.currentTarget);
-  const profile = JSON.parse(JSON.stringify(state.system_profile || {}));
-  for (const [path, value] of data.entries()) {
-    const [section, key] = path.split(".");
-    profile[section] ||= {};
-    const input = event.currentTarget.elements[path];
-    profile[section][key] = input.type === "number" ? Number(value) : value;
-  }
-  try {
-    await api("/api/v1/system-profile", { method: "POST", body: JSON.stringify(profile) });
-    await loadState();
-    showToast("Yetiştirme kurulumu kaydedildi.");
-  } catch (error) { showToast(error.message, true); }
-}
 
 dialog.addEventListener("click", (event) => {
   if (event.target === dialog) dialog.close();

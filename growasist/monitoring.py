@@ -49,23 +49,12 @@ class MonitoringWorker:
     @staticmethod
     def _context(item: dict, state: dict, interval: int) -> dict:
         item = dict(item)
-        bindings = state.get("channel_bindings", {})
-        key = item.get("device_id", "") + "/" + item.get("channel_id", "")
-        binding = bindings.get(key) or bindings.get(item.get("device_id", "")) or {}
-        item["circuit_id"] = state.get("tracking", {}).get("single_environment_id") or binding.get("circuit_id", "")
-        circuit_grows = {
-            plant.get("cultivation_id")
-            for plant in state.get("tracking", {}).get("plants", {}).values()
-            if plant.get("circuit_id") == item["circuit_id"] and plant.get("status") != "archived"
-        } if item["circuit_id"] else set()
-        environment = state.get("tracking", {}).get("circuits", {}).get(item["circuit_id"], {})
-        item["area_id"] = environment.get("area_id", "")
-        matches = [g["id"] for g in state.get("cultivations", {}).get("records", {}).values()
-                   if g.get("active") and item["circuit_id"] and
-                   ((item["area_id"] and g.get("area_id") == item["area_id"]) or
-                    g.get("environment_id") == item["circuit_id"] or g["id"] in circuit_grows)]
-        item["environment_id"] = item["circuit_id"]
-        item["cultivation_id"] = matches[0] if len(matches) == 1 else ""
+        tracking = state.get('tracking', {})
+        item['circuit_id'] = item['environment_id'] = tracking.get('single_environment_id', '')
+        item['area_id'] = tracking.get('single_area_id', '')
+        collection = state.get('cultivations', {})
+        active = collection.get('records', {}).get(collection.get('active_id'), {})
+        item['cultivation_id'] = active.get('id', '') if active.get('active') else ''
         item.setdefault("stale_after_seconds", interval * 3)
         return item
 

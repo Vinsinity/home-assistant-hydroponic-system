@@ -1,6 +1,6 @@
 # Aktif yetiştirme günlüğü
 
-0.34.0.dev14 ile bütün yetiştirme tek alandadır. Sol menüden **Günlük,
+0.34.0.dev15 ile bütün yetiştirme tek alandadır. Sol menüden **Günlük,
 Bitkiler, Döngü ve Alan ayarları** doğrudan açılır. Alan seçimi veya alanlar
 arasında geçiş yoktur. Tek çadırın tek yetiştirme ortamı vardır. RDWC, coco veya toprak yöntemi,
 medya ve çalışma hacmi Alan ayarlarında bir kez düzenlenir. Ortam listesi,
@@ -8,8 +8,8 @@ seçimi veya ikinci ortam ekleme yoktur.
 
 ## Başlama
 
-1. **Alan ayarları:** Alanın adını, ölçülerini ve ışıklarını düzenle.
-   **Yetiştirme ayarlarını düzenle** ile yöntem, medya ve hacmi belirle.
+1. **Alan ayarları → Düzenle:** Alanın adını, ölçülerini, ışıklarını, yöntemini,
+   medyasını, hacmini ve saat dilimini tek formda belirle.
 2. **Bitkiler → Bitki ekle:** Etiketini yaz; bitki çadırına eklenir. Açık döngü
    varsa katılım seçeneği görünür; bitkiyi döngü dışında da saklayabilirsin.
 3. **Döngü → Döngü oluştur:** Kayıtlı bitkilerini seç veya yeni bitkilerin türünü
@@ -20,7 +20,7 @@ seçimi veya ikinci ortam ekleme yoktur.
    bitkinin sonucunu belirleyerek döngüyü tamamla. Eski döngüler burada kalır.
 
 Bitki listesi günlük filtresinden bağımsızdır. Bütün bitkiler aynı alanda
-listelenir; henüz bir ortama yerleştirilmemiş bitkiler de görünür.
+listelenir; konum gerekiyorsa yalnızca kova/saksı etiketi girilir.
 
 **İzleme, Dozaj, Yerel donanım, IoT cihazları,
 Bitki kütüphanesi, Besinler, Profiller ve Fotoğraf arşivi** sol menüde ayrı ayrı
@@ -39,7 +39,7 @@ bulunur. Telefonda aynı liste menü düğmesiyle açılır.
    Bu kayıtlar pompa veya başka fiziksel cihaz çalıştırmaz.
 4. Notun hedefi varsayılan olarak alan genelidir; istersen bir bitki seç.
    “Kayıtları filtrele” içinden döngü, bitki veya işlem türünü daralt.
-   **Tüm günler** eski alanlardan gelen kayıtlar dahil ortak geçmişi açar.
+   **Tüm günler** bütün yetiştirme geçmişini açar.
 5. Sağdaki **Yaklaşan işler → İş planla** ile tarihli/tekrarlı bakım oluştur.
    Kutucuğuyla tamamla, İptal ile kapat. Tamamlama günlüğe eklenir; tekrarlı
    işin sonraki tarihi açılır. Kaçırılan her gün için ayrı iş çoğaltılmaz.
@@ -76,7 +76,7 @@ Bitkiler ekranında kaydedip daha sonra bir döngüye dahil edebilirsin.
 
 Fotoğraf ve ölçümlerin kapsamı gerçekleşme zamanına göre belirlenir. Geçmişe
 kayıt girerken doğru gün/saat seçilmelidir. Saat girilen formlar cihazın yerel
-saatini kullanır; günlük günü kayıtlı alan/ortam saat diliminde hesaplanır.
+saatini kullanır; günlük günü çadırın saat diliminde hesaplanır.
 Eski gün filtresinden açılan günlük ve fotoğraf formları seçili günü kullanır;
 saat bilinmiyorsa yalnızca gün bilgisiyle kayıt tutar. Günlükte tarih seçimi
 öndedir; döngü, bitki ve kayıt türü filtreleri isteğe bağlı açılır. “Filtreleri
@@ -137,19 +137,22 @@ kimlik doğrulaması `tests/test_feature_http.py` ile kontrol edilir.
 `tests/test_single_area.py` eski alanların birleştirilmesini, tekrar çalıştırmayı,
 başlangıç bilgilerinin korunmasını ve dışa/içe aktarımı kontrol eder.
 İsteğe bağlı `python tests/ui/single_area.py` geçici veritabanında eski alanın
-fotoğraflı günlüğünü ve taslağını açar; ortam, bitki, günlük, döngü ve 13 menüyü
+fotoğraflı günlüğünü ve taslağını açar; alan ayarlarını, bitkiyi, günlüğü, döngüyü ve 12 menüyü
 masaüstü ve telefonda doğrular. Canlı Pi'ye bağlanmaz. Playwright ve Chromium
 gerekir. `GROWASIST_BROWSER_PATH` tarayıcıyı, `GROWASIST_QA_OUTPUT` ekran
  görüntülerinin klasörünü seçer.
 
 ### Eski kurulumdan geçiş
 
-Sunucu açılırken seçili alan tek alan olarak korunur. Diğer alanların ortamları
-ve aktif ışık grupları buraya bağlanır. İlk alanın ölçüleri kullanılır; eski
-ölçüler ve ışık bilgileri **Önceki alan bilgileri** altında salt okunur saklanır.
-Bitki, ortam, fotoğraf ve ölçüm kimlikleri değişmez. Günlük olayları ve döngülerin
-başlangıç anındaki bilgileri yeniden yazılmaz. İşlem tekrar çalıştığında veri
-çoğalmaz; ikinci alan oluşturmak API üzerinden de engellenir.
+Eski kurulumların çoklu alan/ortam verisi yalnızca `legacy_workspace.py`
+geçiş katmanında birleştirilir. Günlük uygulama tek alan ve tek yetiştirme
+ayarını kullanır. Eski kimlikler fotoğraf ve ölçüm geçmişi için okunabilir;
+arayüzde eski alanlar, ortamlar veya bunlar arasında geçiş bulunmaz.
+
+Alan ayarları tek `POST /api/v1/settings/growing-area` isteğiyle kaydedilir.
+Eski alan/ortam oluşturma, seçme ve kanalın ortamını değiştirme API'leri kaldırılmıştır.
+İkinci alan veya ortam içe aktarmayla da eklenemez. Aynı anda tek döngü açıktır;
+biten döngülerin bitkileri sonraki döngüye seçilebilir.
 
 Bir eski kurulumda eşzamanlı birden fazla açık döngü varsa geçiş kayıtları
 kapatmaz veya silmez; açık bir hata ile durur. Böyle bir kurulum yayın öncesi

@@ -20,12 +20,31 @@ TOKEN = "feature-http-fixture-token"
 PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jr8sAAAAASUVORK5CYII=")
 
 
+def test_only_single_growing_area_settings_can_be_changed(feature_http):
+    _, service = feature_http
+    original = service.bootstrap()['growing_area']
+    payload = {'name': 'Çadırım', 'growing': {'growing_method': 'DWC',
+               'growing_medium': 'Expanded clay', 'working_volume_l': 80}}
+    path = '/api/v1/settings/growing-area'
+    assert request(feature_http, 'POST', path, payload, authorized=False)[0] == 401
+    assert service.bootstrap()['growing_area'] == original
+    assert request(feature_http, 'POST', path, payload)[0] == 200
+    saved = service.bootstrap()['growing_area']
+    assert saved['id'] == original['id'] and saved['environment_id'] == original['environment_id']
+    assert saved['name'] == 'Çadırım' and saved['growing']['working_volume_l'] == 80
+    assert request(feature_http, 'POST', path, {'id': 'another_tent'})[0] == 400
+    for retired in ('tracking/areas/save', 'tracking/areas/select',
+                    'tracking/environments/save', 'tracking/environments/select',
+                    'tracking/circuits/save', 'telemetry/bind', 'system-profile'):
+        assert request(feature_http, 'POST', '/api/v1/' + retired, {})[0] == 404
+    assert service.bootstrap()['growing_area'] == saved
+
+
 def test_notebook_http_auth_scope_and_retry(feature_http):
     _, service = feature_http
-    area = service.tracking.upsert_area({'area_id': 'note_area', 'name': 'Area',
-        'environment': {'name': 'Environment'}, 'select_after_save': True})
+    area = service.bootstrap()['growing_area']
     payload = {'request_id': 'http_notebook', 'area_id': area['id'],
-        'environment_id': area['selected_environment_id'], 'note': 'HTTP journal',
+        'environment_id': area['environment_id'], 'note': 'HTTP journal',
         'measurements': {'ph': 6}, 'photo': {'data': base64.b64encode(PNG).decode()}}
     status, _, _ = request(feature_http, 'POST', '/api/v1/journal/notebook', payload, authorized=False)
     assert status == 401

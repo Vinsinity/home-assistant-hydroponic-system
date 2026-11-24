@@ -17,8 +17,7 @@ output=Path(os.environ.get('GROWASIST_QA_OUTPUT','/private/tmp/growasist-device-
 output.mkdir(parents=True,exist_ok=True)
 with tempfile.TemporaryDirectory(prefix='ga-device-ui-') as temporary:
  app=GrowAsistService(GrowAsistStore(Path(temporary)/'qa.db'))
- area=app.tracking.upsert_area({'area_id':'main','name':'GrowRoom','environment':{'name':'RDWC'},'select_after_save':True})
- app.tracking.use_single_environment();env=area['selected_environment_id']
+ area=app.bootstrap()['growing_area'];env=area['environment_id']
  data=app.store.load_state();samples=[]
  for address,model,value,unit in [(97,'DO',1.48,'mg/L'),(99,'PH',7.323,'pH'),(101,'EC',614.4,'µS/cm'),(102,'RTD',23.8,'°C'),(107,'EC',653.8,'µS/cm')]:
   did=f'i2c_1_{address:02x}';name='EZO '+model+(' · 2' if address==107 else '')

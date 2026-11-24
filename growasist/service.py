@@ -150,10 +150,11 @@ class GrowAsistService(GrowFeatures):
         self._calibration_runs: dict[str, dict[str, Any]] = {}
         self._init_features()
 
-    @staticmethod
-    def _local_date(value: Any, *, field: str = "Tarih") -> str:
+    def _local_date(self, value: Any, *, field: str = "Tarih") -> str:
         """Accept a real local date, but never a future journal date."""
-        today = datetime.now(ZoneInfo("Europe/Istanbul")).date()
+        tracking = self.store.load_state()['tracking']
+        area = tracking['areas'][tracking['single_area_id']]
+        today = datetime.now(ZoneInfo(area['timezone'])).date()
         text = str(value or today.isoformat())
         try:
             parsed = date.fromisoformat(text)
@@ -353,16 +354,12 @@ class GrowAsistService(GrowFeatures):
             self._check_area_context(state, payload)
             if active_cultivation(state) is not None:
                 raise ValueError("Bu alanda zaten aktif bir döngü var; önce onu tamamlayın")
-            area = tracking.get("areas", {}).get(tracking.get("selected_area_id"), {})
-            if tracking.get("areas") and (not area or area.get("status") == "archived"):
-                raise ValueError("Döngü başlatmak için aktif bir alan seçin")
-            environment_id = tracking.get("selected_environment_id", "")
-            environment = _circuit(tracking, environment_id, active=True) if environment_id else {}
-            if area and (not environment or environment.get("area_id") != area["id"]):
-                raise ValueError("Bu alana bir yetiştirme ortamı ekleyin ve seçin")
-            expected_environment = payload.get("expected_environment_id")
-            if expected_environment is not None and expected_environment != environment_id:
-                raise ValueError("Seçili ortam değişti; ekranı yenileyin")
+            area = tracking['areas'][tracking['single_area_id']]
+            environment_id = tracking['single_environment_id']
+            for key in ('circuit_id', 'environment_id', 'expected_environment_id'):
+                if payload.get(key) and payload[key] != environment_id:
+                    raise ValueError('Yetiştirme ayarları kimliği uyuşmuyor; ekranı yenileyin')
+            environment = _circuit(tracking, environment_id, active=True)
             if environment:
                 payload = {**payload, "growing_method": environment["growing_method"],
                     "growing_medium": environment["growing_medium"], "circuit_id": environment_id,
@@ -630,7 +627,7 @@ class GrowAsistService(GrowFeatures):
     def _check_area_context(state, payload, *, cycle=False):
         area_id = state.get("tracking", {}).get("selected_area_id", "")
         if "expected_area_id" in payload and payload["expected_area_id"] != area_id:
-            raise ValueError("Seçili alan başka bir ekranda değişti; ekranı yenileyin")
+            raise ValueError("Yetiştirme alanı kimliği uyuşmuyor; ekranı yenileyin")
         if cycle and "cultivation_id" in payload:
             active = active_cultivation(state)
             if not active or active["id"] != payload["cultivation_id"]:
@@ -688,7 +685,7 @@ class GrowAsistService(GrowFeatures):
                 if outcome.get("outcome") != "continue":
                     self.journal.apply("harvest", {**outcome, "occurred_at": when["occurred_at"]}, _state=state)
             TrackingService(self.store).finish_cultivation_plants(
-                state, cultivation["id"], occurred_at=when["occurred_at"], preserve_locations="plant_outcomes" in payload
+                state, cultivation["id"], occurred_at=when["occurred_at"]
             )
             self.journal.close_related_tasks(state, when, cultivation_id=cultivation["id"])
             result = finish_cultivation(
@@ -699,21 +696,6 @@ class GrowAsistService(GrowFeatures):
             )
             self.store.save_state(state)
             return deepcopy(result)
-
-    def update_system_profile(self, payload: dict[str, Any]) -> dict[str, Any]:
-        """Persist the reusable grow-area, medium, and fixture context."""
-        with self._mutation_lock:
-            state = self.store.load_state()
-            lighting = payload.get("lighting") if isinstance(payload, dict) else None
-            device_id = str(lighting.get("device_id") or "") if isinstance(lighting, dict) else ""
-            devices = state.get("device_registry", {}).get("devices", {})
-            if device_id:
-                device = devices.get(device_id) if isinstance(devices, dict) else None
-                if not isinstance(device, dict) or device.get("role") not in {"light_dimmer", "light_power"}:
-                    raise ValueError("Seçilen cihaz ışık kontrolü olarak tanımlı değil")
-            state["system_profile"] = normalize_system_profile(payload)
-            saved = self.store.save_state(state)
-            return deepcopy(saved["system_profile"])
 
     def update_grow_profile(self, payload: dict[str, Any]) -> dict[str, Any]:
         """Create or update one independent, user-owned grow profile."""

@@ -1,123 +1,59 @@
-"""One physical workspace without rewriting events, photos or sensor history."""
+"""Only the upgrade adapter understands old multi-area installations."""
 from copy import deepcopy
-
 import pytest
-
 from growasist.service import GrowAsistService
 from growasist.storage import GrowAsistStore
-from growasist.journal_workflows import scope_for, task_projection
 
 
-def service(tmp_path, name='single'):
-    return GrowAsistService(GrowAsistStore(tmp_path / f'{name}.db'))
+def legacy_store(tmp_path):
+    store=GrowAsistStore(tmp_path/'legacy.db')
+    app=GrowAsistService(store)
+    plant=app.tracking.upsert_plant({'label':'Tomato'})
+    app.append_journal_event({'type':'user_note','note':'Existing journal','cultivation_id':''})
+    data=store.load_state();t=data['tracking']
+    source_area=deepcopy(t['areas'][t['single_area_id']]);source_env=deepcopy(t['circuits'][t['single_environment_id']])
+    for key in ['single_area_id','single_environment_id','area_aliases','area_archive','environment_aliases']:
+        t.pop(key,None)
+    t['areas']={};t['circuits']={}
+    for key in ['main','other']:
+        t['areas'][key]={**deepcopy(source_area),'id':key,'name':key,'selected_environment_id':key+'_water'}
+        t['circuits'][key+'_water']={**deepcopy(source_env),'id':key+'_water','area_id':key,'area':key,'name':key+' water'}
+    t.update(selected_area_id='main',selected_environment_id='main_water')
+    t['plants'][plant['id']]['circuit_id']='other_water'
+    for placement in t['placements']:placement['circuit_id']='other_water'
+    data['channel_bindings']={'sensor':{'device_id':'sensor','channel_id':'','circuit_id':'other_water'}}
+    store.save_state(data)
+    return store
 
 
-def area(app, key):
-    return app.tracking.upsert_area({'area_id': key, 'name': key,
-        'dimensions': {'width_cm': 150 if key == 'main' else 100},
-        'lights': [{'id': 'same_id', 'model': key + ' LED', 'fixture_count': 1}],
-        'environment': {'name': key + ' RDWC'}, 'select_after_save': True})
+def test_upgrade_consolidates_once_without_changing_journal_or_hardware(tmp_path):
+    store=legacy_store(tmp_path);before=store.load_state()
+    app=GrowAsistService(store);after=store.load_state()
+    assert list(after['tracking']['areas'])==['main']
+    assert list(after['tracking']['circuits'])==['main_water']
+    assert {p['circuit_id'] for p in after['tracking']['plants'].values()}=={'main_water'}
+    assert after['channel_bindings']['sensor']['circuit_id']=='main_water'
+    assert after['events']==before['events'] and after['hardware']==before['hardware']
+    GrowAsistService(store)
+    assert store.load_state()==after
 
 
-def test_consolidation_preserves_journal_and_physical_references(tmp_path):
-    app = service(tmp_path)
-    primary = area(app, 'main')
-    secondary = area(app, 'test')
-    env = secondary['selected_environment_id']
-    app.journal_operation({'operation': 'entry', 'area_id': 'test', 'environment_id': env,
-                           'type': 'user_note', 'note': 'Eski alandaki gözlem'})
-    app.journal_operation({'operation': 'task', 'area_id': 'test', 'environment_id': env,
-                           'title': 'Suyu kontrol et', 'due_date': '2026-12-01'})
-    app.tracking.upsert_plant({'plant_id': 'plant', 'label': 'Domates', 'circuit_id': env})
-    app.tracking.select_area({'area_id': 'main'})
-    before = deepcopy(app.store.load_state())
-    chosen = app.tracking.use_single_area()
-    after = app.store.load_state()
-    tracking = after['tracking']
-    assert set(tracking['areas']) == {'main'}
-    assert chosen['dimensions'] == primary['dimensions']
-    assert {l['model'] for l in chosen['lights']} == {'main LED', 'test LED'}
-    assert len({l['id'] for l in chosen['lights']}) == 2
-    assert tracking['area_archive'] == before['tracking']['areas']
-    assert {e['area_id'] for e in tracking['circuits'].values()} == {'main'}
-    assert tracking['selected_environment_id'] == primary['selected_environment_id']
-    for key in ('plants', 'placements', 'memberships'):
-        assert tracking[key] == before['tracking'][key]
-    for key in ('events', 'hardware', 'channel_bindings', 'probe_setups', 'device_registry'):
-        assert after[key] == before[key]
-    assert task_projection(after)[0]['area_id'] == 'main'
-    # An already saved browser draft may still carry the former area id.
-    scope, _ = scope_for(after, {'area_id': 'test', 'environment_id': env})
-    assert scope['area_id'] == 'main'
-    app.tracking.use_single_area()
-    assert app.store.load_state() == after
-    restarted = service(tmp_path)
-    assert restarted.store.load_state() == after
-    app.tracking.select_area({'area_id': 'test'})
-    assert app.tracking.overview()['selected_area_id'] == 'main'
+def test_upgrade_refuses_to_silently_close_conflicting_cycles(tmp_path):
+    store=legacy_store(tmp_path);data=store.load_state()
+    data['cultivations']={'records':{k:{'id':k,'name':k,'active':True,'start_date':'2026-01-01','area_id':k,'plan':[],'transitions':[]} for k in ['main','other']},'order':['main','other'],'active_id':'main','scope':'area','selected_area_id':'main'}
+    store.save_state(data)
+    before=store.load_state()
+    with pytest.raises(ValueError,match='eşzamanlı'):
+        GrowAsistService(store)
+    assert store.load_state()==before
 
 
-def test_single_area_is_immediately_usable_and_cannot_be_duplicated(tmp_path):
-    app = service(tmp_path)
-    selected = app.tracking.use_single_area()
-    assert selected['name'] == 'Yetiştirme alanım'
-    env = app.tracking.upsert_circuit({'name': 'Coco', 'growing_method': 'Coco'})
-    assert env['area_id'] == selected['id']
-    app.journal_operation({'operation': 'entry', 'type': 'user_note', 'note': 'Hazırlıklar başladı'})
-    before = app.store.load_state()
-    for payload in ({'name': 'İkinci alan'}, {'area_id': selected['id'], 'status': 'archived'}):
-        with pytest.raises(ValueError):
-            app.tracking.upsert_area(payload)
-        assert app.store.load_state() == before
-    app.tracking.upsert_area({'area_id': selected['id'], 'name': 'GrowRoom'})
-    assert app.tracking.overview()['circuits'][env['id']]['area'] == 'GrowRoom'
-
-
-def test_cycles_keep_start_snapshots_and_active_cycle_after_merge(tmp_path):
-    app = service(tmp_path)
-    area(app, 'main')
-    old = app.start_cultivation({'cultivation_id': 'old', 'name': 'Önceki dönem', 'plant_id': 'tomato', 'grow_profile_id': 'extended_fruiting'})
-    app.finish_cultivation({'cultivation_id': 'old'})
-    area(app, 'test')
-    active = app.start_cultivation({'cultivation_id': 'current', 'name': 'Devam eden', 'plant_id': 'tomato', 'grow_profile_id': 'extended_fruiting'})
-    app.tracking.select_area({'area_id': 'main'})
-    before = app.store.load_state()
-    app.tracking.use_single_area()
-    data = app.bootstrap()
-    assert data['active_cultivation']['id'] == active['id']
-    for grow in app.store.load_state()['cultivations']['records'].values():
-        original = before['cultivations']['records'][grow['id']]
-        assert grow['area_id'] == 'main'
-        assert grow['area_snapshot'] == original['area_snapshot']
-        assert grow['environment_snapshot'] == original['environment_snapshot']
-        assert grow['transitions'] == original['transitions']
-    assert app.store.load_state()['events'] == before['events']
-    app.finish_cultivation({'cultivation_id': active['id'], 'expected_area_id': 'main'})
-    assert app.bootstrap()['active_cultivation'] is None
-
-
-def test_conflicting_running_cycles_are_never_closed_or_lost(tmp_path):
-    app = service(tmp_path)
-    for key in ('main', 'test'):
-        area(app, key)
-        app.start_cultivation({'cultivation_id': key, 'name': key, 'plant_id': 'tomato', 'grow_profile_id': 'extended_fruiting'})
-    before = app.store.load_state()
-    with pytest.raises(ValueError, match='eşzamanlı'):
-        app.tracking.use_single_area()
-    assert app.store.load_state() == before
-
-
-def test_single_area_export_roundtrip_and_multi_area_import_guard(tmp_path):
-    app = service(tmp_path)
-    area(app, 'main'); area(app, 'test')
-    legacy = app.store.export_journal()
-    app.tracking.select_area({'area_id': 'main'})
-    app.tracking.use_single_area()
-    exported = app.store.export_journal()
-    target = service(tmp_path, 'import')
-    target.store.import_home_assistant_export(exported)
-    assert target.store.load_state()['tracking'] == app.store.load_state()['tracking']
-    before = target.store.load_state()
-    with pytest.raises(ValueError):
-        target.store.import_home_assistant_export(legacy)
-    assert target.store.load_state() == before
+def test_single_workspace_export_roundtrip_keeps_plants_and_settings(tmp_path):
+    app=GrowAsistService(GrowAsistStore(tmp_path/'source.db'))
+    app.tracking.save_settings({'name':'Tent','growing':{'working_volume_l':75}})
+    app.tracking.upsert_plant({'label':'A'})
+    target=GrowAsistStore(tmp_path/'target.db')
+    target.import_home_assistant_export(app.store.export_journal())
+    reopened=GrowAsistService(target)
+    assert reopened.bootstrap()['growing_area']==app.bootstrap()['growing_area']
+    assert reopened.tracking.overview()['plants']==app.tracking.overview()['plants']

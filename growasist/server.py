@@ -223,7 +223,6 @@ def build_handler(
                     "/api/v1/journal/events": application.append_journal_event,
                     "/api/v1/journal/workflows": application.journal_operation,
                     "/api/v1/journal/notebook": application.save_notebook_entry,
-                    "/api/v1/system-profile": application.update_system_profile,
                     "/api/v1/grow-profiles": application.update_grow_profile,
                     "/api/v1/grow-profiles/remove": application.remove_grow_profile,
                     "/api/v1/plants": application.update_plant,
@@ -240,11 +239,7 @@ def build_handler(
                     "/api/v1/dosing/test": application.test_pump,
                     "/api/v1/dosing/calibration/start": application.start_pump_calibration,
                     "/api/v1/dosing/calibration/complete": application.complete_pump_calibration,
-                    "/api/v1/tracking/areas/save": lambda p: application.tracking_operation("upsert_area", p),
-                    "/api/v1/tracking/areas/select": lambda p: application.tracking_operation("select_area", p),
-                    "/api/v1/tracking/environments/save": lambda p: application.tracking_operation("upsert_circuit", p),
-                    "/api/v1/tracking/environments/select": lambda p: application.tracking_operation("select_environment", p),
-                    "/api/v1/tracking/circuits/save": lambda p: application.tracking_operation("upsert_circuit", p),
+                    "/api/v1/settings/growing-area": lambda p: application.tracking_operation("save_settings", p),
                     "/api/v1/tracking/plants/save": lambda p: application.tracking_operation("upsert_plant", p),
                     "/api/v1/tracking/plants/move": lambda p: application.tracking_operation("move_plant", p),
                     "/api/v1/tracking/plants/archive": lambda p: application.tracking_operation("archive_plant", p),
@@ -257,7 +252,6 @@ def build_handler(
                     "/api/v1/connections/remove": application.remove_connection,
                     "/api/v1/devices/switch": application.switch_device,
                     "/api/v1/telemetry/refresh": lambda p: application.monitoring.poll_once(),
-                    "/api/v1/telemetry/bind": application.save_channel_binding,
                     "/api/v1/telemetry/probe-setup": application.save_probe_setup,
                     "/api/v1/i2c/calibrate": application.calibrate_probe,
                     "/api/v1/dosing/atlas": application.run_atlas_pump,
@@ -302,7 +296,6 @@ def serve(
     store.initialize()
     service = GrowAsistService(store)
     # Consolidate before any background worker can read or write area context.
-    service.tracking.use_single_environment()
     from .hardware_gateway import allow_hardware_operations
     allow_hardware_operations()
     try:

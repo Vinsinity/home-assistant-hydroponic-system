@@ -11,16 +11,11 @@ from growasist.tracking import _validate_tracking_import
 
 @pytest.fixture
 def garden(tmp_path):
-    service = GrowAsistService(GrowAsistStore(tmp_path / 'daily.db'))
-    areas = []
-    for key in ('A','B'):
-        a = service.tracking.upsert_area({'area_id':key,'name':key,'environment':{'name':key+' RDWC','working_volume_l':100}})
-        service.tracking.select_area({'area_id':key})
-        service.start_cultivation({'cultivation_id':'grow_'+key,'name':'grow '+key,'plant_id':'tomato',
-                                  'grow_profile_id':'extended_fruiting','register_plants':True,'plant_count':1})
-        areas.append(a)
-    service.tracking.select_area({'area_id':'A'})
-    return service, areas
+    service=GrowAsistService(GrowAsistStore(tmp_path/'daily.db'))
+    area=service.tracking.save_settings({'name':'Tent','growing':{'working_volume_l':100}})
+    service.start_cultivation({'cultivation_id':'grow_A','name':'grow A','plant_id':'tomato',
+        'grow_profile_id':'extended_fruiting','register_plants':True,'plant_count':1})
+    return service,area
 
 def write(s, **payload):
     return s.journal_operation({'operation':'entry',**payload})
@@ -29,31 +24,31 @@ def plant(s, cycle='grow_A'):
     return next(p for p in s.tracking.overview()['plants'].values() if p['cultivation_id']==cycle)
 
 def test_manual_scope_invalid_values_and_append_only_void(garden):
-    s,(a,b)=garden
+    s,area=garden
     before=deepcopy(s.store.load_state()['events'])
-    event=write(s,type='manual_measurement',environment_id=b['selected_environment_id'],cultivation_id='grow_B',
+    event=write(s,type='manual_measurement',environment_id=area['environment_id'],cultivation_id='grow_A',
                 values={'measurements':{'ph':0,'ec':1.2,'water_volume':75}},request_id='measurement_1')
-    assert event['data']['area_id']=='B' and event['cultivation_id']=='grow_B'
+    assert event['data']['area_id']=='grow_area' and event['cultivation_id']=='grow_A'
     assert event['data']['measurements']['ph']['value']==0
     assert s.telemetry.latest()==[]
     assert s.store.load_state()['events'][:len(before)]==before
     for readings in ({'ph':float('nan')},{'humidity':101},{'ec':True},{'unknown':2},{}):
         with pytest.raises(ValueError): write(s,type='manual_measurement',values={'measurements':readings})
     with pytest.raises(ValueError,match='farklı|uyuşmuyor'):
-        write(s,type='manual_measurement',area_id='A',environment_id=b['selected_environment_id'],values={'measurements':{'ph':6}})
+        write(s,type='manual_measurement',area_id='other',environment_id=area['environment_id'],values={'measurements':{'ph':6}})
     s.journal_operation({'operation':'void','target_event_id':event['id'],'note':'Yanlış kaba ait ölçüm'})
     assert event not in effective_events(s.store.load_state())
     assert event in s.store.load_state()['events']
     with pytest.raises(ValueError): s.journal_operation({'operation':'void','target_event_id':event['id'],'note':'again'})
 
 def test_request_retry_and_daily_water_ledger(garden):
-    s,(a,b)=garden
+    s,area=garden
     payload=dict(type='water_changed',note='Depo yenilendi',values={'amount':60,'removed_l':55,'unit':'L'},request_id='water_1')
     first=write(s,**payload); second=write(s,**payload)
     assert first==second
     assert len([e for e in s.store.load_state()['events'] if e['id']==first['id']])==1
     with pytest.raises(ValueError,match='kimliği'): write(s,**{**payload,'note':'different'})
-    assert s.tracking.overview()['circuits'][a['selected_environment_id']]['working_volume_l']==100
+    assert s.tracking.overview()['circuits'][area['environment_id']]['working_volume_l']==100
     with pytest.raises(ValueError,match='Ürün adı'):
         write(s,type='nutrient_dose',note='Besin',values={'amount':5})
     event=write(s,type='nutrient_dose',note='A ve B ayrı uygulandı',values={'amount':5,'product_name':'A çözeltisi','solution_volume_l':10})
@@ -61,9 +56,9 @@ def test_request_retry_and_daily_water_ledger(garden):
     assert event['data']['solution_volume_l']==10
 
 def test_tasks_complete_repeat_cancel_restart_and_export(garden,tmp_path):
-    s,(a,b)=garden
+    s,area=garden
     today=datetime.now(timezone.utc).date().isoformat()
-    event=s.journal_operation({'operation':'task','area_id':'A','environment_id':a['selected_environment_id'],
+    event=s.journal_operation({'operation':'task','area_id':area['id'],'environment_id':area['environment_id'],
         'title':'Su seviyesini kontrol et','due_date':today,'repeat_days':7})
     task_id=event['data']['task_id']
     complete={'operation':'complete_task','task_id':task_id,'request_id':'complete_1','note':'Kontrol edildi'}
@@ -72,7 +67,7 @@ def test_tasks_complete_repeat_cancel_restart_and_export(garden,tmp_path):
     tasks=task_projection(s.store.load_state())
     assert len(tasks)==2 and len([t for t in tasks if t['status']=='open'])==1
     next_task=next(t for t in tasks if t['status']=='open')
-    assert next_task['area_id']=='A' and next_task['due_date']>today
+    assert next_task['area_id']=='grow_area' and next_task['due_date']>today
     s.journal_operation({'operation':'cancel_task','task_id':next_task['task_id'],'note':'Plan değişti'})
     reopened=GrowAsistService(GrowAsistStore(s.store.database_path))
     assert len(reopened.bootstrap()['care_tasks'])==2
@@ -82,21 +77,23 @@ def test_tasks_complete_repeat_cancel_restart_and_export(garden,tmp_path):
     assert task_projection(imported.load_state())==task_projection(s.store.load_state())
 
 def test_transfer_history_and_backdated_measurement(garden):
-    s,(a,b)=garden
+    s,area=garden
     p=plant(s); before=datetime.now(timezone.utc).isoformat()
-    moved=s.tracking.move_plant({'plant_id':p['id'],'circuit_id':b['selected_environment_id'],'target_cultivation_id':'grow_B'})
+    s.finish_cultivation({'plant_outcomes':[{'plant_id':p['id'],'outcome':'continue'}]})
+    s.start_cultivation({'cultivation_id':'grow_B','plant_id':'tomato','grow_profile_id':'extended_fruiting','tracked_plant_ids':[p['id']]})
+    moved=s.tracking.overview()['plants'][p['id']]
     assert moved['cultivation_id']=='grow_B'
     old=write(s,type='manual_measurement',plant_id=p['id'],occurred_at=before,values={'measurements':{'height':15}})
     new=write(s,type='plant_observation',plant_id=p['id'],note='Yeni alana alındı',values={'health':'watch'})
-    assert old['cultivation_id']=='grow_A' and old['data']['area_id']=='A'
-    assert new['cultivation_id']=='grow_B' and new['data']['area_id']=='B'
+    assert old['cultivation_id']=='grow_A' and old['data']['area_id']=='grow_area'
+    assert new['cultivation_id']=='grow_B' and new['data']['area_id']=='grow_area'
     with pytest.raises(ValueError,match='tarihte'):
         write(s,type='user_note',plant_id=p['id'],cultivation_id='grow_A',note='wrong')
     state=s.store.load_state();_validate_tracking_import(state['tracking'],state)
     assert len([m for m in state['tracking']['memberships'] if m['plant_id']==p['id']])==2
 
 def test_partial_final_harvest_and_atomic_finish(garden):
-    s,(a,b)=garden
+    s,area=garden
     p=plant(s)
     s.journal_operation({'operation':'harvest','plant_id':p['id'],'outcome':'partial','amount':250,'unit':'g','harvest_form':'Taze meyve'})
     assert plant(s)['status']=='active'
@@ -107,37 +104,37 @@ def test_partial_final_harvest_and_atomic_finish(garden):
     final=s.tracking.overview()['plants'][p['id']]
     assert final['outcome']=='harvested' and final['harvested_at'] and final['status']=='archived'
     state=s.store.load_state();_validate_tracking_import(state['tracking'],state)
-    assert state['cultivations']['records']['grow_B']['active']
+    assert s.bootstrap()['active_cultivation'] is None
     assert len([e for e in state['events'] if e['type']=='plant_harvest'])==2
 
-def test_switch_uses_bound_area_and_preserves_sample_context(garden):
-    s,(a,b)=garden
+def test_switch_uses_single_area_and_preserves_sample_context(garden):
+    s,area=garden
     state=s.store.load_state()
     state['device_registry']['devices']['light_B']={'id':'light_B','name':'Light B','connection_id':'mock','role':'light_power'}
-    state['channel_bindings']['light_B/switch']={'device_id':'light_B','channel_id':'switch','circuit_id':b['selected_environment_id']}
+    state['channel_bindings']['light_B/switch']={'device_id':'light_B','channel_id':'switch','circuit_id':area['environment_id']}
     s.store.save_state(state)
     row={'device_id':'light_B','channel_id':'switch','name':'Light B','value':False,'quality':'valid','kind':'switch','controllable':True}
     s.telemetry.record([s.monitoring._context(row,state,30)])
     with patch('growasist.iot.set_switch',return_value={'on':True}),patch.object(s.connections,'get',return_value={}),patch.object(s.monitoring,'_poll_network',return_value=[{**row,'value':True}]):
         s.switch_device({'device_id':'light_B','channel_id':'switch','on':True,'confirmed':True})
     event=s.store.load_state()['events'][-1]
-    assert event['cultivation_id']=='grow_B' and event['data']['area_id']=='B'
+    assert event['cultivation_id']=='grow_A' and event['data']['area_id']=='grow_area'
     latest=s.telemetry.latest(device_ids={'light_B'})[0]
-    assert latest['circuit_id']==b['selected_environment_id'] and latest['cultivation_id']=='grow_B'
+    assert latest['circuit_id']==area['environment_id'] and latest['cultivation_id']=='grow_A'
     s._audit_action('Unbound hardware',{'address':99})
-    assert not s.store.load_state()['events'][-1]['cultivation_id']
+    assert s.store.load_state()['events'][-1]['cultivation_id']=='grow_A'
 
-def test_area_scoped_sensor_history_never_overwrites_global_rollup(garden):
-    s,(a,b)=garden
+def test_sensor_channels_keep_independent_history_in_one_area(garden):
+    s,area=garden
     now=datetime.now(timezone.utc).isoformat()
-    for area in ('A','B'):
-        s.telemetry.record([{'device_id':'sensor_'+area,'channel_id':'ph','kind':'sensor','value':5 if area=='A' else 7,
-            'quality':'valid','area_id':area,'observed_at':now,'circuit_id':a['selected_environment_id'] if area=='A' else b['selected_environment_id']}])
+    for sensor,value in [('one',5),('two',7)]:
+        s.telemetry.record([s.monitoring._context({'device_id':sensor,'channel_id':'ph','kind':'sensor',
+            'value':value,'quality':'valid','observed_at':now},s.store.load_state(),30)])
     day=datetime.now(timezone.utc).date().isoformat()
-    summary=s.telemetry.daily_summary(day,area_id='A')
-    assert len(summary['metrics'])==1 and summary['metrics'][0]['device_id']=='sensor_A'
-    assert s.telemetry.days(area_id='B')['days'][0]['samples']==1
-    assert len(s.telemetry.daily_summary(day)['metrics'])==2
+    summary=s.telemetry.daily_summary(day, timezone_name='UTC')
+    assert len(summary['metrics'])==2
+    assert {r['mean'] for r in summary['metrics']}=={5,7}
+    assert s.telemetry.days(timezone_name='UTC')['days'][0]['samples']==2
 
 def test_start_without_any_selected_or_new_plants_is_rejected(garden):
     s,_=garden
@@ -158,20 +155,21 @@ def test_harvest_correction_keeps_original_and_closed_plant(garden):
 
 
 def test_photo_follows_occurrence_time_after_transfer(garden):
-    s,(a,b)=garden;p=plant(s);when=datetime.now(timezone.utc).isoformat()
-    s.tracking.move_plant({'plant_id':p['id'],'circuit_id':b['selected_environment_id'],'target_cultivation_id':'grow_B'})
+    s,area=garden;p=plant(s);when=datetime.now(timezone.utc).isoformat()
+    s.finish_cultivation({'plant_outcomes':[{'plant_id':p['id'],'outcome':'continue'}]})
+    s.start_cultivation({'cultivation_id':'grow_B','plant_id':'tomato','grow_profile_id':'extended_fruiting','tracked_plant_ids':[p['id']]})
     image='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jr8sAAAAASUVORK5CYII='
     photo=s.upload_photo({'plant_id':p['id'],'occurred_at':when,'data':image,'note':'A alanındayken'})
-    assert photo['cultivation_id']=='grow_A' and photo['circuit_id']==a['selected_environment_id']
+    assert photo['cultivation_id']=='grow_A' and photo['circuit_id']==area['environment_id']
     event=s.store.load_state()['events'][-1]
-    assert event['data']['area_id']=='A'
+    assert event['data']['area_id']=='grow_area'
 
 def test_continuing_plant_keeps_location_when_cycle_finishes(garden):
-    s,(a,b)=garden;p=plant(s)
+    s,area=garden;p=plant(s)
     s.finish_cultivation({'plant_outcomes':[{'plant_id':p['id'],'outcome':'continue'}]})
     current=s.tracking.overview()['plants'][p['id']]
     assert current['status']=='active' and current['cultivation_id']==''
-    assert current['circuit_id']==a['selected_environment_id']
+    assert current['circuit_id']==area['environment_id']
     state=s.store.load_state();_validate_tracking_import(state['tracking'],state)
     placements=[i for i in state['tracking']['placements'] if i['plant_id']==p['id']]
     assert placements[-2]['cultivation_id']=='grow_A' and placements[-2]['ended_at']

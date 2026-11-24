@@ -62,7 +62,7 @@ def task_projection(state):
 
 
 def scope_for(state, payload):
-    """Resolve occurrence-time plant membership and explicit area context."""
+    """Resolve the plant and cycle at the event time within the single growing area."""
     tracking = _tracking(state)
     records = state.get("cultivations", {}).get("records", {})
     plant_id = _identifier(payload.get("plant_id"), "Bitki", optional=True)
@@ -73,12 +73,13 @@ def scope_for(state, payload):
     grow = records.get(cultivation_id, {})
     if cultivation_id and not grow:
         raise ValueError("Yetiştirme bulunamadı")
-    environment_id = canonical_environment(tracking, str(payload.get("environment_id") or payload.get("circuit_id") or ""))
-    area_id = canonical_area(tracking, str(payload.get("area_id") or ""))
-    if not plant_id and not environment_id:
-        environment_id = grow.get("environment_id", "")
-        if not environment_id and "environment_id" not in payload and "circuit_id" not in payload:
-            environment_id = tracking.get("selected_environment_id", "")
+    area_id = tracking['single_area_id']
+    environment_id = tracking['single_environment_id']
+    if payload.get('area_id') and canonical_area(tracking, payload['area_id']) != area_id:
+        raise ValueError('Yetiştirme alanı kimliği uyuşmuyor')
+    supplied = payload.get('environment_id') or payload.get('circuit_id')
+    if supplied and canonical_environment(tracking, supplied) != environment_id:
+        raise ValueError('Yetiştirme ayarı kimliği uyuşmuyor')
     environment = tracking["circuits"].get(environment_id, {})
     zone = environment.get("timezone") or tracking["areas"].get(area_id, {}).get("timezone") or (plant or {}).get("timezone") or "Europe/Istanbul"
     when = _when(payload, zone)
@@ -87,9 +88,9 @@ def scope_for(state, payload):
             raise ValueError("Kayıt bitkinin kayıt zamanından önce olamaz")
         placement = _placement_at(tracking, plant_id, when["occurred_at"])
         actual_environment = (placement or {}).get("circuit_id", "")
-        if environment_id and environment_id != actual_environment:
+        if supplied and canonical_environment(tracking, supplied) != (actual_environment or environment_id):
             raise ValueError("Kayıt ortamı bitkinin o tarihteki konumuyla uyuşmuyor")
-        environment_id = actual_environment
+        environment_id = actual_environment or environment_id
         environment = tracking["circuits"].get(environment_id, {})
         membership = next((m for m in reversed(tracking["memberships"]) if m["plant_id"] == plant_id
                            and m["started_at"] <= when["occurred_at"]
@@ -101,16 +102,6 @@ def scope_for(state, payload):
         grow = records.get(cultivation_id, {})
     if environment_id and not environment:
         raise ValueError("Ortam bulunamadı")
-    actual_area = environment.get("area_id") or grow.get("area_id") or ""
-    if area_id and actual_area and area_id != actual_area:
-        raise ValueError("Kayıt alanı, ortamı ve döngüsü uyuşmuyor")
-    if grow.get("area_id") and environment.get("area_id") and grow["area_id"] != environment["area_id"]:
-        raise ValueError("Döngü ve ortam farklı alanlara ait")
-    area_id = actual_area or area_id
-    if not area_id and not plant_id and not cultivation_id and "area_id" not in payload:
-        area_id = tracking.get("selected_area_id", "")
-    if area_id and area_id not in tracking["areas"]:
-        raise ValueError("Alan bulunamadı")
     zone = environment.get("timezone") or tracking["areas"].get(area_id, {}).get("timezone") or zone
     when = _when(payload, zone)
     if grow and when["local_date"] < grow["start_date"]:
@@ -186,7 +177,7 @@ class JournalWorkflows:
             if kind == "water_changed":
                 data["removed_l"] = numeric(values.get("removed_l", data["amount"]), "Boşaltılan su")
         if kind in {"water_added", "water_changed", "reservoir_volume", "nutrient_dose", "ph_dose"} and not scope["environment_id"]:
-            raise ValueError("Su ve besin kaydı için ortam seçin")
+            raise ValueError("Su ve besin kaydı için yetiştirme ayarları gerekli")
         return self.emit(state, kind, scope, when, note, data)
 
     def task(self, state, payload):

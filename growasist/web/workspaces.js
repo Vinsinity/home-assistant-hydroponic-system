@@ -50,8 +50,8 @@ function readingAge(item) {
 }
 
 function monitoringStrip() {
-  const area = gaSelectedArea();
-  const readings = (state.telemetry || []).filter((item) => item.kind === "sensor" && (!area || (item.area_id || state.tracking?.circuits?.[item.circuit_id]?.area_id) === area.id)).slice(0, 5);
+  const area = gaGrowingArea();
+  const readings = (state.telemetry || []).filter((item) => item.kind === "sensor").slice(0, 5);
   return `<section class="live-strip"><header><span>${area ? html(area.name) + " · " : ""}Canlı ölçümler</span><button class="text-button" data-open-monitor>İzlemeyi aç →</button></header><div class="live-values">${readings.length ? readings.map((item) => `<div><small>${html(item.name)}</small><b class="${item.quality === "valid" ? "" : "muted-reading"}">${html(measurementValue(item))} <em>${html(item.unit || "")}</em></b><small>${html(item.quality === "valid" ? readingAge(item) : qualityLabel(item.quality))}</small></div>`).join("") : '<p class="ga-muted">Bağladığın sensörlerin ilk ölçümleri burada görünecek.</p>'}</div></section>`;
 }
 
@@ -72,7 +72,7 @@ function monitoringCard(deviceId, rows) {
   const qualityOrder = ["unavailable", "invalid", "not_ready", "stale", "suspect", "test", "valid"];
   const quality = qualityOrder.find((value) => rows.some((r) => r.quality === value)) || "unknown";
   const attention = !["valid", "test"].includes(quality);
-  const context = gaSelectedArea()?.name || "";
+  const context = gaGrowingArea()?.name || "";
   const oldest = rows.reduce((a, b) => Date.parse(a.observed_at) < Date.parse(b.observed_at) ? a : b);
   const error = rows.find((r) => !["valid", "test"].includes(r.quality) && r.error)?.error;
   return `<article class="monitor-card ${attention ? "needs-attention" : ""}" data-monitor-device="${html(deviceId)}">

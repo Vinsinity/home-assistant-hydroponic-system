@@ -17,25 +17,20 @@ PNG='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aBVU
 output=Path(os.environ.get('GROWASIST_QA_OUTPUT','/private/tmp/growasist-single-area-qa'));output.mkdir(parents=True,exist_ok=True)
 with tempfile.TemporaryDirectory(prefix='ga-single-area-') as temporary:
  app=GrowAsistService(GrowAsistStore(Path(temporary)/'qa.db'))
- for aid in ['main','test']:
-  app.tracking.upsert_area({'area_id':aid,'name':'GrowRoom' if aid=='main' else 'Test', 'select_after_save':True,
-   'dimensions':{'width_cm':150 if aid=='main' else 100,'depth_cm':150,'height_cm':200},
-   'lights':[{'model':'LED '+aid,'fixture_count':1,'power_w_each':240}],
-   'environment':{'name':'RDWC' if aid=='main' else 'Test ortamı','working_volume_l':125 if aid=='main' else 0}})
- test_env=app.tracking.overview()['selected_environment_id']
- original=app.save_notebook_entry({'request_id':'old-test-note','area_id':'test','environment_id':test_env,'note':'Test alanından gelen kayıt', 'photo':{'data':PNG}})
- app.tracking.upsert_plant({'plant_id':'existing','label':'Mevcut domates','circuit_id':test_env})
- app.tracking.select_area({'area_id':'main'})
+ area=app.tracking.save_settings({'name':'GrowRoom','dimensions':{'width_cm':150,'depth_cm':150,'height_cm':200},'lights':[{'model':'LED','fixture_count':1,'power_w_each':240}],'growing':{'working_volume_l':125}})
+ test_env=area['environment_id']
+ original=app.save_notebook_entry({'request_id':'existing-note','note':'Önceki günlük kaydı','photo':{'data':PNG}})
+ app.tracking.upsert_plant({'plant_id':'existing','label':'Mevcut domates'})
  data=app.store.load_state();samples=[]
  for address,model,label,value,unit in [(97,'DO','Çözünmüş oksijen',1.48,'mg/L'),(99,'PH','pH',7.323,'pH'),(101,'EC','İletkenlik',614.4,'µS/cm'),(102,'RTD','Su sıcaklığı',23.8,'°C'),(107,'EC','İletkenlik',653.8,'µS/cm')]:
   did=f'i2c_1_{address:02x}';name='EZO '+model+(' · 2' if address==107 else '')
   data['hardware']['device_assignments'].append({'address':address,'name':name,'driver':'atlas_'+model.lower()})
   channels=[('ec',label,value,unit),('tds','TDS',value*.54,'ppm'),('salinity','Tuzluluk',.3,'PSU'),('specific_gravity','Özgül ağırlık',1,'SG')] if model=='EC' else [(model.lower(),label,value,unit)]
   for channel,metric,val,un in channels:
-   samples.append({'device_id':did,'channel_id':channel,'kind':'sensor','name':name+' · '+metric,'value':val,'unit':un,'quality':'valid','stale_after_seconds':3600,'area_id':'test','circuit_id':test_env,'metadata':{'transport_state':'responding','probe_state':'unknown','calibration_state':'calibrated'}})
+   samples.append({'device_id':did,'channel_id':channel,'kind':'sensor','name':name+' · '+metric,'value':val,'unit':un,'quality':'valid','stale_after_seconds':3600,'area_id':area['id'],'circuit_id':test_env,'metadata':{'transport_state':'responding','probe_state':'unknown','calibration_state':'calibrated'}})
  app.store.save_state(data);app.telemetry.record(samples)
  with app.telemetry.connection() as db: before_samples=[tuple(r) for r in db.execute('SELECT * FROM telemetry_samples')]
- app.tracking.use_single_environment()
+ app=GrowAsistService(GrowAsistStore(app.store.database_path))
  with app.telemetry.connection() as db: assert [tuple(r) for r in db.execute('SELECT * FROM telemetry_samples')]==before_samples
  assert app.media.list()[0]['id']==original['events'][-1]['data']['media_id']
  server=ThreadingHTTPServer(('127.0.0.1',0),build_handler(app.store,'single-area-qa',app));server.daemon_threads=True
@@ -65,22 +60,22 @@ with tempfile.TemporaryDirectory(prefix='ga-single-area-') as temporary:
    for target in ['environments','setup/overview']:
     route(target);expect(page).to_have_url(base+'/#area')
     expect(page.locator('[data-view-title]')).to_have_text('Alan ayarları')
-    expect(page.locator('[data-ga-edit-environment]')).to_have_count(1)
+    expect(page.locator('[data-ga-edit-environment]')).to_have_count(0)
     expect(page.locator('[data-nb-action=add-environment], [data-ga-select-environment], [data-monitor-circuit]')).to_have_count(0)
    page.screenshot(path=str(output/'settings.png'))
    page.locator('[data-nb-action=edit-area]').click()
    expect(page.locator('select[name=status]')).to_have_count(0)
    page.locator('input[name=name]').fill('Tek alan');save()
    expect(page.locator('.nb-single-area b')).to_have_text('Tek alan')
-   page.locator('[data-ga-edit-environment]').click()
-   expect(page.locator('select[name=status],select[name=area_id],input[name=name]')).to_have_count(0)
+   page.locator('[data-nb-action=edit-area]').click()
+   expect(page.locator('select[name=status],select[name=area_id],select[name=environment_id]')).to_have_count(0)
    page.locator('select[name=growing_method]').select_option('Coco');page.locator('select[name=growing_medium]').select_option('Coco coir');save()
    expect(page.locator('.settings-layout')).to_contain_text('Coco')
    assert len(app.tracking.overview()['circuits'])==1
    route('tracking');expect(page.locator('.plant-table')).to_contain_text('Mevcut domates')
    page.locator('[data-nb-action=add-plant]').click();expect(page.locator('select[name=circuit_id]')).to_have_count(0);page.locator('input[name=label]').fill('Yeni domates');page.locator('input[name=species]').fill('Domates');save()
    expect(page.locator('.plant-table')).to_contain_text('Yeni domates')
-   route('journal');expect(page.locator('.timeline')).to_contain_text('Test alanından gelen kayıt')
+   route('journal');expect(page.locator('.timeline')).to_contain_text('Önceki günlük kaydı')
    page.locator('[data-nb-action=add-task]').click()
    expect(page.locator('select[name=environment_id]')).to_have_count(0);close()
    expect(page.locator('.photo-record img')).to_be_visible()
@@ -95,13 +90,13 @@ with tempfile.TemporaryDirectory(prefix='ga-single-area-') as temporary:
    page.locator('.nb-daily-summary summary').click();expect(page.locator('.ga-day-index button')).to_have_count(1)
    page.screenshot(path=str(output/'journal.png'))
    route('cycles');page.locator('[data-nb-action=start-cycle]').click()
-   expect(page.locator('.dialog-note')).to_contain_text('Coco')
+   expect(page.locator('.dialog-note')).to_contain_text('Notlarını')
    expect(page.locator('select[name=area_id],select[name=environment_id]')).to_have_count(0)
    page.locator('input[name=tracked_plant_ids]').first.uncheck()
    page.locator('input[name=tracked_plant_ids]').last.check();save()
    expect(page.locator('.cycle-banner')).to_be_visible()
    page.reload();expect(page.locator('.cycle-banner')).to_be_visible()
-   assert app.bootstrap()['active_cultivation']['area_id']=='main'
+   assert app.bootstrap()['active_cultivation']['area_id']==area['id']
    # Every former tool/library stays reachable; titles match the sidebar.
    routes=['journal','tracking','cycles','area','monitoring','dosing','setup/hardware','setup/iot','setup/plants','setup/nutrients','setup/profiles','photos']
    for target in routes:

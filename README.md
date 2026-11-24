@@ -8,7 +8,9 @@ Assistant integration retained as a compatible adapter during migration.
 The standalone Core (0.34 development series) includes:
 
 - `growasist serve` starts the authenticated local web panel and API;
-- one persistent cultivation area contains all environments, plants and cycles.
+- one persistent cultivation area owns the growing method, medium, volume, lights,
+  plants and cycles. One settings form edits the tent; no area or environment
+  creation/selection API remains. All I²C and IoT channels use this area automatically.
   The sidebar opens **Günlük**, **Bitkiler**, **Döngü** and **Alan ayarları**
   directly, without choosing an area. **İzleme** uses the same title in the menu
   and page, with the existing compact 4/5/6-column sensor cards;
@@ -50,11 +52,11 @@ The standalone Core (0.34 development series) includes:
   including units, observation time, invalid/unavailable/stale quality, real
   history charts, and time-weighted daily summaries with coverage;
 - **My Plants** stores independent plant instances, dated placements and cycle
-  memberships. Plants can transfer between environments in the single area; the finish form records
+  memberships. Plants can move between bucket/slot positions in the tent; the finish form records
   each plant's outcome and leaves continuing plants in their physical location;
 - **Photos** stores authenticated local images attached to plants or cultivations,
   with a gallery and historical placement context;
-- **Connections** authenticates qualified Shelly Gen1/Gen2+, TP-Link/Tapo/Kasa,
+- **IoT devices** discovers and authenticates qualified Shelly Gen1/Gen2+, TP-Link/Tapo/Kasa,
   Home Assistant, MQTT, and ONVIF/HTTP/RTSP cameras. Discovered channels must be
   selected before enrolment. Explicit switch operations verify fresh capability
   and resulting state. Credentials stay outside UI/state exports;

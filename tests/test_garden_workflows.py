@@ -9,10 +9,7 @@ from growasist.storage import GrowAsistStore
 
 def garden(tmp_path):
     service = GrowAsistService(GrowAsistStore(tmp_path / 'garden.db'))
-    area = service.tracking.upsert_area({
-        'area_id': 'a', 'name': 'Çadır A', 'select_after_save': True,
-        'environment': {'name': 'Toprak saksılar', 'growing_method': 'Soil', 'growing_medium': 'Soil'},
-    })
+    area = service.tracking.save_settings({'name':'Çadırım','growing':{'growing_method':'Soil','growing_medium':'Soil'}})
     return service, area
 
 
@@ -30,13 +27,13 @@ def test_journal_cycle_needs_no_profile_and_survives_restart_export(tmp_path):
     state['grow_profiles'] = {'records': {}, 'order': []}
     s.store.save_state(state)
     cycle = start(s)
-    assert cycle['area_id'] == 'a'
-    assert cycle['environment_id'] == a['selected_environment_id']
+    assert cycle['area_id'] == 'grow_area'
+    assert cycle['environment_id'] == a['environment_id']
     assert cycle['grow_profile_snapshot'] == {}
     assert cycle['identity']['grow_profile_id'] == ''
     assert all(set(stage) == {'stage'} for stage in cycle['plan'])
     assert len(s.tracking.overview()['plants']) == 2
-    s.select_stage({'stage': 'bloom', 'cultivation_id': cycle['id'], 'expected_area_id': 'a'})
+    s.select_stage({'stage': 'bloom', 'cultivation_id': cycle['id'], 'expected_area_id': 'grow_area'})
     reopened = GrowAsistService(GrowAsistStore(s.store.database_path))
     assert reopened.bootstrap()['active_cultivation']['tracking_mode'] == 'journal'
     assert reopened.bootstrap()['active_stage'] == 'bloom'
@@ -48,32 +45,31 @@ def test_journal_cycle_needs_no_profile_and_survives_restart_export(tmp_path):
 
 def test_independent_plant_joins_cycle_and_continues_with_history(tmp_path):
     s, a = garden(tmp_path)
-    p = s.tracking.upsert_plant({'label': 'D-01', 'species': 'Domates', 'circuit_id': a['selected_environment_id'], 'slot': 'Saksı 3'})
+    p = s.tracking.upsert_plant({'label': 'D-01', 'species': 'Domates', 'circuit_id': a['environment_id'], 'slot': 'Saksı 3'})
     assert not p['cultivation_id']
     before = deepcopy(s.store.load_state()['events'])
     cycle = start(s, register_plants=False, tracked_plant_ids=[p['id']])
     assert s.tracking.overview()['plants'][p['id']]['slot'] == 'Saksı 3'
-    p2 = s.tracking.upsert_plant({'label': 'D-02', 'circuit_id': a['selected_environment_id'], 'cultivation_id': cycle['id']})
+    p2 = s.tracking.upsert_plant({'label': 'D-02', 'circuit_id': a['environment_id'], 'cultivation_id': cycle['id']})
     assert p2['cultivation_id'] == cycle['id']
     s.journal_operation({'operation': 'entry', 'type': 'plant_observation', 'plant_id': p['id'], 'note': 'Yeni yaprak', 'values': {'health': 'healthy'}})
-    s.finish_cultivation({'cultivation_id': cycle['id'], 'expected_area_id': 'a', 'plant_outcomes': [
+    s.finish_cultivation({'cultivation_id': cycle['id'], 'expected_area_id': 'grow_area', 'plant_outcomes': [
         {'plant_id': p['id'], 'outcome': 'continue'}, {'plant_id': p2['id'], 'outcome': 'continue'},
     ]})
     assert s.store.load_state()['events'][:len(before)] == before
     plants = s.tracking.overview()['plants']
-    assert all(p['circuit_id'] == a['selected_environment_id'] and not p['cultivation_id'] for p in plants.values())
+    assert all(p['circuit_id'] == a['environment_id'] and not p['cultivation_id'] for p in plants.values())
     start(s, register_plants=False, tracked_plant_ids=[p['id']])
     assert s.tracking.overview()['plants'][p['id']]['slot'] == 'Saksı 3'
     assert len([m for m in s.tracking.overview()['memberships'] if m['plant_id'] == p['id']]) == 2
 
 
-def test_cross_area_plant_selection_is_atomic_and_requires_explicit_transfer(tmp_path):
+def test_foreign_area_request_is_rejected_atomically(tmp_path):
     s, a = garden(tmp_path)
-    p = s.tracking.upsert_plant({'label': 'A-01', 'circuit_id': a['selected_environment_id']})
-    s.tracking.upsert_area({'area_id': 'b', 'name': 'Çadır B', 'select_after_save': True, 'environment': {'name': 'B ortamı'}})
+    p = s.tracking.upsert_plant({'label': 'A-01'})
     before = deepcopy(s.store.load_state())
-    with pytest.raises(ValueError, match='Başka alandaki'):
-        start(s, register_plants=False, tracked_plant_ids=[p['id']])
+    with pytest.raises(ValueError, match='kimliği'):
+        start(s, expected_area_id='other', register_plants=False, tracked_plant_ids=[p['id']])
     assert s.store.load_state() == before
 
 
@@ -83,7 +79,7 @@ def test_completed_cycle_cannot_accept_new_plants(tmp_path):
     s.finish_cultivation({'cultivation_id': cycle['id']})
     before = deepcopy(s.store.load_state())
     with pytest.raises(ValueError, match='tamamlanmış'):
-        s.tracking.upsert_plant({'label': 'Late', 'cultivation_id': cycle['id'], 'circuit_id': a['selected_environment_id']})
+        s.tracking.upsert_plant({'label': 'Late', 'cultivation_id': cycle['id'], 'circuit_id': a['environment_id']})
     assert s.store.load_state() == before
 
 
@@ -111,10 +107,10 @@ def test_structured_water_entry_needs_no_redundant_note_but_keeps_validation(tmp
 
 def test_area_only_photo_uses_selected_days_timezone_and_precision(tmp_path):
     s, _ = garden(tmp_path)
-    s.tracking.upsert_area({'area_id': 'a', 'timezone': 'Pacific/Auckland'})
+    s.tracking.save_settings({'timezone': 'Pacific/Auckland'})
     photo = s.upload_photo({
         'data': 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aBVUAAAAASUVORK5CYII=',
-        'area_id': 'a', 'environment_id': '', 'cultivation_id': '', 'local_date': '2026-01-01',
+        'area_id': 'grow_area', 'environment_id': '', 'cultivation_id': '', 'local_date': '2026-01-01',
     })
     event = next(e for e in s.store.load_state()['events'] if e['data'].get('media_id') == photo['id'])
     assert photo['local_date'] == '2026-01-01'

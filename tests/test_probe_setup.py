@@ -35,10 +35,8 @@ def legacy_report(app, status):
 
 @pytest.mark.parametrize('status', ['test', 'disconnected', 'idle', 'measuring', 'unknown'])
 def test_legacy_modes_cannot_mask_new_values_or_detach_their_environment(app, monkeypatch, status):
-    area = app.tracking.upsert_area({'area_id': 'main', 'name': 'GrowRoom',
-        'environment': {'name': 'RDWC'}, 'select_after_save': True})
-    environment_id = area['selected_environment_id']
-    app.save_channel_binding({'device_id': 'i2c_1_63', 'circuit_id': environment_id})
+    area = app.bootstrap()['growing_area']
+    environment_id = area['environment_id']
     reports = legacy_report(app, status)
     before = app.store.load_state()
     monkeypatch.setattr('growasist.monitoring.I2CHardwareGateway.read_devices', lambda *args: [sample()])
@@ -46,7 +44,7 @@ def test_legacy_modes_cannot_mask_new_values_or_detach_their_environment(app, mo
     row = app.latest_readings()[0]
     assert row['quality'] == 'valid' and row['value'] == 6.7
     assert row['circuit_id'] == row['environment_id'] == environment_id
-    assert row['area_id'] == 'main'
+    assert row['area_id'] == area['id']
     assert row['metadata']['calibration_state'] == 'uncalibrated'
     assert 'operator_setup' not in row['metadata']
     assert app.bootstrap()['telemetry'][0]['quality'] == 'valid'

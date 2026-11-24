@@ -16,6 +16,7 @@ from .media import MediaStore
 from .monitoring import MonitoringWorker
 from .telemetry import ConnectionStore, TelemetryStore
 from .tracking import TrackingService, _tracking, plant_in_cultivation
+from .areas import workspace
 from .journal_workflows import JournalWorkflows, task_projection, METRICS
 from .probe_setup import current_setup, probe_devices
 
@@ -43,7 +44,7 @@ class GrowFeatures:
                 device["connection_status"] = "connected" if valid else ("unavailable" if device_readings else "awaiting_telemetry")
                 device["verified_capabilities"] = sorted({row.get("kind", "sensor") for row in valid})
         return {
-            "tracking": self.tracking.overview(_state=state), "connections": self.connections.list(),
+            "tracking": self.tracking.overview(_state=state), "growing_area": workspace(state["tracking"]), "connections": self.connections.list(),
             "care_tasks": task_projection(state),
             "manual_metrics": {k: {"label": v[0], "unit": v[1], "min": v[2], "max": v[3]} for k, v in METRICS.items()},
             "device_registry": registry, "telemetry": readings,
@@ -76,7 +77,7 @@ class GrowFeatures:
         self.monitoring.stop()
 
     def tracking_operation(self, operation: str, payload: dict) -> dict:
-        allowed = {"upsert_circuit", "upsert_plant", "move_plant", "archive_plant", "record_observation", "select_environment", "upsert_area", "select_area"}
+        allowed = {"save_settings", "upsert_plant", "move_plant", "archive_plant", "record_observation"}
         if operation not in allowed:
             raise ValueError("Takip işlemi bulunamadı")
         with self._mutation_lock:
@@ -153,25 +154,6 @@ class GrowFeatures:
         if plant_id not in tracking["plants"]:
             raise ValueError("Bitki bulunamadı")
         return [p for p in tracking["placements"] if p["plant_id"] == plant_id]
-
-    def save_channel_binding(self, payload: dict) -> dict:
-        device_id = str(payload.get("device_id") or "")
-        channel_id = str(payload.get("channel_id") or "")
-        circuit_id = str(payload.get("environment_id") or payload.get("circuit_id") or "")
-        with self._mutation_lock:
-            state = self.store.load_state()
-            single = state.get("tracking", {}).get("single_environment_id")
-            if single and circuit_id != single:
-                raise ValueError("Tüm cihazlar tek yetiştirme ortamına bağlı; ortam seçimi gerekmiyor")
-            if device_id not in self._device_ids(state):
-                raise ValueError("Kayıtlı cihaz seçin")
-            if circuit_id and circuit_id not in state.get("tracking", {}).get("circuits", {}):
-                raise ValueError("Devre bulunamadı")
-            key = device_id + ("/" + channel_id if channel_id else "")
-            bindings = state.setdefault("channel_bindings", {})
-            bindings[key] = {"device_id": device_id, "channel_id": channel_id, "circuit_id": circuit_id, "environment_id": circuit_id, "updated_at": utc_now()}
-            self.store.save_state(state)
-            return deepcopy(bindings[key])
 
     def save_connection(self, payload: dict) -> dict:
         with self._mutation_lock:
