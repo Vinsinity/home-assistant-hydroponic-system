@@ -256,3 +256,9 @@ main:has(.monitoring-workspace)>.area-header{min-height:105px}
   .dosing-workspace .channel-settings input,.compact-controls .hardware-connection-form input{font-size:16px;min-height:44px}
   .control-details>summary>span{font-size:10px}
 }
+/* A single workspace has direct navigation, not a selectable area list. */
+.nb-single-area { cursor: default; margin-bottom: 10px; }
+.nb-area-archive { margin-top: 24px; color: var(--muted); }
+.nb-area-archive summary { cursor: pointer; font-weight: 600; }
+.nb-area-archive article { padding: 12px 0; border-bottom: 1px solid var(--line); }
+.nb-area-archive h3, .nb-area-archive p { margin: 4px 0; }

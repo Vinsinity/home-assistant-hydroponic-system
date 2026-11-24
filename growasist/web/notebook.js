@@ -41,23 +41,19 @@ function nbIconsRender(root=document) { root.querySelectorAll('[data-nb-icon]').
 function nbRoute(route) { const [view,sub]=route.split('/'); nbCloseMenu(); navigateTo(view,sub); }
 function nbRenderShell() {
   const a=gaSelectedArea(), env=gaSelectedEnvironment(), grow=state.active_cultivation;
-  const core=nbCoreViews.includes(currentView), all=currentView==='journal'&&gaDailyUI.allAreas;
+  const core=nbCoreViews.includes(currentView);
   const selectedRoute=currentView==='setup'?`setup/${currentSetupView}`:currentView;
-  document.querySelectorAll('[data-nb-view]').forEach(b=>b.classList.toggle('current',b.dataset.nbView===selectedRoute));
-  document.querySelector('[data-nb-all]').classList.toggle('current',all);
-  document.querySelector('[data-nb-areas]').innerHTML=gaAreas().filter(v=>v.status!=='archived').map(ar=>{
-    const cycle=gaAreaCycle(ar.id), count=gaAreaPlants(ar.id).length;
-    return `<button class="area-item ${a?.id===ar.id&&core&&!all?'active':''}" data-nb-area="${html(ar.id)}" ${a?.id===ar.id&&core&&!all?'aria-current="page"':''}><span class="area-icon">${nbIcon('area')}</span><span><b>${html(ar.name)}</b><small>${count} bitki${cycle?` · ${html(state.stage_labels?.[cycle.active_stage] || cycle.active_stage || 'Aktif')}`:''}</small></span>${cycle?'<span class="status-dot"></span>':''}</button>`;
-  }).join('') || '<button class="rail-link add-area" data-nb-action="add-area">+ İlk alanını ekle</button>';
-  const titles={plants:'Bitki kütüphanesi',profiles:'Profiller',nutrients:'Besinler',hardware:'Yerel donanım',iot:'IoT cihazları',overview:'Alanlar ve ışıklar'};
-  viewTitle.textContent=all?'Tüm kayıtlar':core?(a?.name || 'Yetiştirme günlüğü'):currentView==='setup'?titles[currentSetupView]:viewMeta[currentView]?.[1] || 'GrowAsist';
-  viewKicker.innerHTML=core&&!all?`Alanlar ${nbIcon('chevron')} ${html(a?.name || 'Başlangıç')}`:'Çalışma alanı';
-  document.querySelector('[data-nb-area-status]').innerHTML=core&&!all&&grow?'<span class="pill"><span class="status-dot"></span>Yetiştirme sürüyor</span>':'';
-  document.querySelector('[data-nb-area-subtitle]').innerHTML=core&&!all&&a?`${nbIcon('location')} ${html(a.location || gaAreaKinds.find(([v])=>v===a.kind)?.[1] || 'Yetiştirme alanı')} <span>·</span> ${html(gaDimensionText(a))} <span>·</span> ${gaAreaPlants().length} bitki`:all?'Bütün alanların yetiştirme geçmişi':'';
+  document.querySelectorAll('[data-nb-view]').forEach(b=>b.classList.toggle('current',b.dataset.nbView===(selectedRoute==='today'?'journal':selectedRoute)));
+  document.querySelector('[data-nb-areas]').innerHTML=a?`<div class="area-item nb-single-area"><span class="area-icon">${nbIcon('area')}</span><span><b>${html(a.name)}</b><small>${gaAreaPlants().length} bitki</small></span></div>`:'';
+  const titles={plants:'Bitki kütüphanesi',profiles:'Profiller',nutrients:'Besinler',hardware:'Yerel donanım',iot:'IoT cihazları',overview:'Alan ayarları'};
+  const workspaceTitles={today:'Günlük',journal:'Günlük',tracking:'Bitkiler',cycles:'Döngü',area:'Alan ayarları'};
+  viewTitle.textContent=core?workspaceTitles[currentView]:currentView==='setup'?titles[currentSetupView]:viewMeta[currentView]?.[1] || 'GrowAsist';
+  viewKicker.textContent=a?.name || 'Yetiştirme alanı';
+  document.querySelector('[data-nb-area-status]').innerHTML=core&&grow?'<span class="pill"><span class="status-dot"></span>Yetiştirme sürüyor</span>':'';
+  document.querySelector('[data-nb-area-subtitle]').textContent='';
   document.querySelector('[data-nb-mobile-area]').textContent=a?.name || '';
-  document.querySelector('[data-area-context]').innerHTML=core&&!all&&a?`<div class="environment-label"><small>Seçili ortam</small><b>${html(env?.name || 'Henüz ortam yok')}</b></div><button class="icon-button" data-nb-view="area" aria-label="Alan ayarlarını aç">${nbIcon('settings')}</button>`:'';
-  const tabs=document.querySelector('[data-nb-tabs]'); tabs.hidden=!core || all || !a;
-  tabs.innerHTML=[['journal','book','Günlük'],['tracking','leaf','Bitkiler'],['cycles','cycle','Döngü'],['area','settings','Alan ayarları']].map(([v,ic,label])=>`<button class="tab ${currentView===v||(v==='journal'&&currentView==='today')?'active':''}" data-nb-view="${v}">${nbIcon(ic)}${label}${v==='tracking'?`<span class="count">${gaAreaPlants().length}</span>`:''}</button>`).join('');
+  document.querySelector('[data-area-context]').innerHTML=core&&a&&env?`<div class="environment-label"><small>Varsayılan ortam</small><b>${html(env.name)}</b></div>`:'';
+  const tabs=document.querySelector('[data-nb-tabs]'); tabs.hidden=true; tabs.innerHTML='';
   document.querySelector('[data-nb-system]').textContent=`Yerel sistem · ${state.version || 'GrowAsist'}`;
   viewContent.classList.toggle('nb-secondary-view',!core || currentView==='area');
   nbIconsRender();
@@ -77,7 +73,17 @@ async function nbDraftDelete(key) {
   const db=await nbDraftDB;
   await new Promise((resolve,reject)=>{const tx=db.transaction('drafts','readwrite');tx.objectStore('drafts').delete(key);tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);});
 }
-function nbDraftKey() { return [gaSelectedArea()?.id || '',gaTrackingUI.day || gaAreaDay(),gaTrackingUI.cultivationId,gaTrackingUI.plantId].join(':'); }
+function nbDraftKey() {
+  const scope=[gaTrackingUI.day || gaAreaDay(),gaTrackingUI.cultivationId,gaTrackingUI.plantId].join(':');
+  if(nbUI.openDraftKey && nbUI.drafts.has(nbUI.openDraftKey) && nbUI.openDraftKey.split(':').slice(1).join(':')===scope)return nbUI.openDraftKey;
+  nbUI.openDraftKey='';
+  return [gaSelectedArea()?.id || '',scope].join(':');
+}
+function nbSavedDrafts() {
+  const current=nbDraftKey();
+  const drafts=[...nbUI.drafts.values()].filter(d=>d.key!==current&&(d.note||d.photo||d.action||d.pending||Object.values(d.metrics || {}).some(v=>v!=='')));
+  return drafts.length?`<details class="nb-journal-filters"><summary>Kaydedilmemiş taslaklar · ${drafts.length}</summary>${drafts.map(d=>`<button class="text-button" data-nb-draft="${html(d.key)}">${html(nbDateLabel(d.key.split(':')[1]))} · ${html(d.note?.slice(0,60) || 'Not, ölçüm veya fotoğraf')} — Taslağı aç</button>`).join('')}</details>`:'';
+}
 function nbDraft() {
   const key=nbDraftKey();
   if(!nbUI.drafts.has(key))nbUI.drafts.set(key,{key,note:'',measure:false,metrics:{},action:'',values:{},photo:null,plant:gaTrackingUI.plantId || '',pending:null});
@@ -105,7 +111,8 @@ function nbJournalGroups() {
   }).sort((a,b)=>String(b[0].local_date).localeCompare(String(a[0].local_date)) || String(b[0].occurred_at || b[0].created_at).localeCompare(String(a[0].occurred_at || a[0].created_at)));
 }
 function nbRenderJournal() {
-  const generation=gaBeginWorkspace(), a=gaSelectedArea(), all=gaDailyUI.allAreas;
+  const generation=gaBeginWorkspace(), a=gaSelectedArea(), all=false;
+  gaDailyUI.allAreas=false;
   if(!a&&!all){viewContent.innerHTML=`<section class="nb-first-area"><span class="brand-symbol">${nbIcon('leaf')}</span><h2>Yetiştirme günlüğünü aç</h2><p>Çadırını, odanı veya rafını bir kez kaydet. Bitkilerini ve günlük kayıtlarını bu alanda takip et.</p><button class="primary" data-nb-action="add-area">${nbIcon('plus')}İlk alanını ekle</button></section>`;return;}
   if(nbUI.area!==a?.id){nbUI.week=gaAreaDay();nbUI.area=a?.id;}
   if(gaTrackingUI.day)nbUI.week=gaTrackingUI.day;
@@ -117,7 +124,7 @@ function nbRenderJournal() {
     <div class="week" aria-label="Gün seç">${days.map(d=>`<button class="day ${day===d?'active':''}" data-nb-day="${d}" aria-label="${nbDateLabel(d)}" aria-pressed="${day===d}" ${d>today?'disabled':''}><span>${nbDateLabel(d,{weekday:'short'})}</span><b>${nbDate(d).getDate()}</b>${groups.some(es=>es[0].local_date===d)?'<i aria-label="Kayıt var"></i>':''}</button>`).join('')}</div>
     <details class="nb-journal-filters" ${filtered?'open':''}><summary>${nbIcon('settings')} ${filtered?'Seçili kayıtlar':'Kayıtları filtrele'}</summary><div class="nb-filter-fields"><label>Döngü<select data-nb-cycle-filter>${gaCultivationOptions(gaTrackingUI.cultivationId,true)}</select></label><label>Bitki<select data-nb-plant-filter>${gaPlantOptions(gaTrackingUI.plantId,gaTrackingUI.cultivationId,true)}</select></label><label>Kayıt türü<select data-nb-category>${optionRows([['care','Günlük kayıtları'],['measurements','Ölçümler'],['water','Su ve besin'],['plants','Bitki gelişimi'],['all','Tüm hareketler ve iptaller']],gaDailyUI.category)}</select></label><button class="text-button" data-nb-action="reset-filters">Filtreleri temizle</button></div></details>
     <div class="day-title"><h2>${day===today?'Bugün':day?nbDateLabel(day):'Tüm günler'}</h2><span>${day?`${nbDateLabel(day,{day:'numeric',month:'long',weekday:'long'})} · `:''}${rows.length} kayıt</span></div>
-    ${!all?nbComposer():`<p class="nb-all-note">Yeni kayıt eklemek için soldan bir alan seç.</p>`}
+    ${nbSavedDrafts()}${nbComposer()}
     ${!groups.length&&!filtered&&!all?nbEmptyJournal():rows.length?nbTimeline(rows.slice(0,gaDailyUI.limit)): `<div class="no-records">${nbIcon('book')}<h3>Bu sayfada kayıt yok</h3><p>Farklı bir gün seçebilir veya tüm günleri açabilirsin.</p><button class="text-button" data-nb-action="all-days">Tüm günleri göster ${nbIcon('arrow')}</button></div>`}
     ${rows.length>gaDailyUI.limit?'<button class="secondary" data-nb-action="more-records">Daha fazla kayıt göster</button>':''}
     <details class="nb-daily-summary"><summary>${day?'Günün sensör ve su özeti':'Ölçüm geçmişi'}</summary>${gaWaterSummary(gaJournalSelection(),day)}<div data-ga-summary></div></details></section>${!all?`<aside class="inspector" aria-label="Alan özeti">${nbInspector()}</aside>`:''}</div>`;
@@ -221,7 +228,7 @@ function nbRenderPlants() {
     const location=gaPlantArea(p), scope=gaPlantsUI.scope==='all'||(gaPlantsUI.scope==='unplaced'?!location:location===a?.id||!location);
     return scope&&(gaPlantsUI.status==='all'||p.status===gaPlantsUI.status)&&[p.label,p.species,p.cultivar].join(' ').toLocaleLowerCase('tr').includes(gaPlantsUI.query.toLocaleLowerCase('tr'));
   });
-  viewContent.innerHTML=`<section><div class="section-toolbar"><div><h2>Bitkiler</h2><p>${plants.length} kayıt · Her bitkinin ayrı geçmişi</p></div><button class="primary" data-nb-action="add-plant">${nbIcon('plus')}Bitki ekle</button></div><div class="nb-plant-filters"><input type="search" data-nb-plant-query aria-label="Bitki ara" placeholder="Bitki ara" value="${html(gaPlantsUI.query)}"><select data-nb-plant-scope aria-label="Bitki konumu">${optionRows([['area','Bu alan ve yerleştirilmemiş'],['unplaced','Henüz yerleştirilmemiş'],['all','Tüm alanlar']],gaPlantsUI.scope)}</select><select data-nb-plant-status aria-label="Bitki durumu">${optionRows([['active','Yaşayan bitkiler'],['archived','Arşiv'],['all','Tümü']],gaPlantsUI.status)}</select></div>${plants.length?`<table class="plant-table"><thead><tr><th>Bitki</th><th>Konum</th><th>Döngü</th><th>Son gözlem</th><th></th></tr></thead><tbody>${plants.map(p=>{
+  viewContent.innerHTML=`<section><div class="section-toolbar"><div><h2>Bitkiler</h2><p>${plants.length} kayıt · Her bitkinin ayrı geçmişi</p></div><button class="primary" data-nb-action="add-plant">${nbIcon('plus')}Bitki ekle</button></div><div class="nb-plant-filters"><input type="search" data-nb-plant-query aria-label="Bitki ara" placeholder="Bitki ara" value="${html(gaPlantsUI.query)}"><select data-nb-plant-scope aria-label="Bitki konumu">${optionRows([['area','Tüm bitkiler'],['unplaced','Henüz yerleştirilmemiş']],gaPlantsUI.scope)}</select><select data-nb-plant-status aria-label="Bitki durumu">${optionRows([['active','Yaşayan bitkiler'],['archived','Arşiv'],['all','Tümü']],gaPlantsUI.status)}</select></div>${plants.length?`<table class="plant-table"><thead><tr><th>Bitki</th><th>Konum</th><th>Döngü</th><th>Son gözlem</th><th></th></tr></thead><tbody>${plants.map(p=>{
     const latest=(state.events || []).filter(e=>e.data?.plant_id===p.id&&!voided.has(e.id)&&['plant_observation','media_attachment','manual_measurement'].includes(e.type)).sort((x,y)=>String(y.occurred_at).localeCompare(String(x.occurred_at)))[0];
     return `<tr><td><div class="plant-name"><span class="plant-avatar">${nbIcon('leaf')}</span><span><b>${html(p.label)}</b><small>${html(p.cultivar || p.species || 'Tür belirtilmedi')}${p.status==='archived'?' · Arşiv':''}</small></span></div></td><td>${html([gaTrackingRecords().circuits?.[p.circuit_id]?.name,p.slot].filter(Boolean).join(' · ') || 'Henüz yerleştirilmedi')}</td><td>${html(gaCultivations().find(g=>g.id===p.cultivation_id)?.name || 'Döngü dışında')}</td><td>${latest?html(nbDateLabel(latest.local_date)):'Henüz yok'}</td><td><button class="text-button" data-nb-plant="${html(p.id)}">İncele ${nbIcon('arrow')}</button></td></tr>`;
   }).join('')}</tbody></table>`:`<div class="no-records">${nbIcon('leaf')}<h3>Bu seçimde bitki yok</h3><p>İlk bitkini kaydedebilir veya kayıtlı bitkilerini farklı konum filtresiyle bulabilirsin.</p></div>`}</section>`;
@@ -243,7 +250,7 @@ function nbRenderCycle() {
 function nbRenderAreaSettings() {
   gaBeginWorkspace();const a=gaSelectedArea();if(!a){viewContent.innerHTML='<button class="primary" data-nb-action="add-area">İlk alanını ekle</button>';return;}
   const envs=Object.values(gaTrackingRecords().circuits || {}).filter(e=>e.area_id===a.id);
-  viewContent.innerHTML=`<section class="settings-layout"><div class="settings-group"><h2>Alan bilgileri</h2><dl><dt>Alan adı</dt><dd>${html(a.name)}</dd><dt>Konum</dt><dd>${html(a.location || 'Belirtilmedi')}</dd><dt>Ölçüler</dt><dd>${html(gaDimensionText(a))}</dd><dt>Saat dilimi</dt><dd>${html(a.timezone)}</dd><dt>Aydınlatma</dt><dd>${(a.lights || []).map(l=>`${html([l.brand,l.model].filter(Boolean).join(' ') || 'Armatür')} · ${l.fixture_count || 1} adet${l.power_w_each?` × ${l.power_w_each} W`:''}`).join('<br>') || 'Belirtilmedi'}</dd></dl><button class="text-button" data-nb-action="edit-area">Alanı ve ışıkları düzenle ${nbIcon('arrow')}</button></div><div class="settings-group"><div class="section-toolbar"><div><h2>Yetiştirme ortamları</h2><p>Yeni döngüler seçili ortamı kullanır.</p></div><button class="secondary" data-nb-action="add-environment">${nbIcon('plus')}Ortam ekle</button></div>${envs.map(e=>gaEnvironmentRow(e,a)).join('') || '<p class="weatherless">İlk yetiştirme ortamını ekle.</p>'}</div><button class="text-button" data-nb-view="environments">Tüm alanları yönet ${nbIcon('arrow')}</button></section>`;
+  viewContent.innerHTML=`<section class="settings-layout"><div class="settings-group"><h2>Alan bilgileri</h2><dl><dt>Alan adı</dt><dd>${html(a.name)}</dd><dt>Konum</dt><dd>${html(a.location || 'Belirtilmedi')}</dd><dt>Ölçüler</dt><dd>${html(gaDimensionText(a))}</dd><dt>Saat dilimi</dt><dd>${html(a.timezone)}</dd><dt>Aydınlatma</dt><dd>${(a.lights || []).map(l=>`${html([l.brand,l.model].filter(Boolean).join(' ') || 'Armatür')} · ${l.fixture_count || 1} adet${l.power_w_each?` × ${l.power_w_each} W`:''}`).join('<br>') || 'Belirtilmedi'}</dd></dl><button class="text-button" data-nb-action="edit-area">Alanı ve ışıkları düzenle ${nbIcon('arrow')}</button></div><div class="settings-group"><div class="section-toolbar"><div><h2>Yetiştirme ortamları</h2><p>Yeni döngüler seçili ortamı kullanır.</p></div><button class="secondary" data-nb-action="add-environment">${nbIcon('plus')}Ortam ekle</button></div>${envs.map(e=>gaEnvironmentRow(e,a)).join('') || '<p class="weatherless">İlk yetiştirme ortamını ekle.</p>'}</div>${nbAreaArchive()}</section>`;
   viewContent.querySelectorAll('[data-ga-edit-environment]').forEach(b=>b.onclick=()=>gaOpenCircuitDialog(gaTrackingRecords().circuits[b.dataset.gaEditEnvironment]));
   viewContent.querySelectorAll('[data-ga-select-environment]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{await api('/api/v1/tracking/environments/select',{method:'POST',body:JSON.stringify({environment_id:b.dataset.gaSelectEnvironment})});await loadState();showToast('Seçili ortam güncellendi.');}catch(error){b.disabled=false;showToast(error.message,true);}});
 }
@@ -267,9 +274,8 @@ document.addEventListener('click',async e=>{
   const b=e.target.closest('button');if(!b)return;
   try{
     if(b.dataset.nbView){if(b.dataset.nbView==='journal'){gaDailyUI.allAreas=false;nbRenderShell();}nbRoute(b.dataset.nbView);return;}
-    if(b.hasAttribute('data-nb-all')){gaDailyUI.allAreas=true;gaTrackingUI.day='';gaTrackingUI.cultivationId='';gaTrackingUI.plantId='';gaDailyUI.category='care';nbRoute('journal');return;}
-    if(b.dataset.nbArea){b.disabled=true;nbUI.week='';const wasAll=gaDailyUI.allAreas;await gaUseArea(b.dataset.nbArea);nbCloseMenu();if(!nbCoreViews.includes(currentView)||wasAll)nbRoute('journal');return;}
     if(b.dataset.nbDay){gaTrackingUI.day=b.dataset.nbDay;nbRenderJournal();return;}
+    if(b.dataset.nbDraft){const parts=b.dataset.nbDraft.split(':');nbUI.openDraftKey=b.dataset.nbDraft;gaTrackingUI.day=parts[1];gaTrackingUI.cultivationId=parts[2];gaTrackingUI.plantId=parts[3];nbRenderJournal();return;}
     if(b.dataset.nbEntry){nbEntryDetail(b.dataset.nbEntry);return;}
     if(b.dataset.nbPlant){nbPlantDetail(b.dataset.nbPlant);return;}
     if(b.dataset.nbCycleHistory){gaOpenHistory({cycle:b.dataset.nbCycleHistory});return;}
@@ -279,7 +285,7 @@ document.addEventListener('click',async e=>{
     if(b.dataset.nbPlantAction){const p=gaTrackingRecords().plants[b.dataset.plantId];dialog.close();const actions={observe:gaOpenObservationDialog,photo:p=>openPhotoDialog({plant_id:p.id,cultivation_id:p.cultivation_id,circuit_id:p.circuit_id}),move:gaOpenMoveDialog,edit:gaOpenPlantDialog,harvest:gaOpenHarvest,archive:gaOpenArchiveDialog};actions[b.dataset.nbPlantAction](p);return;}
     const action=b.dataset.nbAction;
     if(action==='menu'){document.body.classList.toggle('nav-open');b.setAttribute('aria-expanded',document.body.classList.contains('nav-open'));nbMenuAccessibility();}
-    if(action==='add-area'){nbCloseMenu();gaOpenAreaDialog();}
+    if(action==='add-area'){nbCloseMenu();gaOpenAreaDialog(gaSelectedArea());}
     if(action==='edit-area')gaOpenAreaDialog(gaSelectedArea());
     if(action==='add-environment')gaOpenCircuitDialog();
     if(action==='add-plant')gaOpenPlantDialog();

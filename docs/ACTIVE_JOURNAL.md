@@ -1,36 +1,33 @@
 # Aktif yetiştirme günlüğü
 
-0.34.0.dev7 ile her alanın **Günlük, Bitkiler, Döngü, Alan ayarları**
-sekmeleri vardır. Soldaki alan adına basarak bu çalışma alanını aç. Alanları yönet ekranında
-oda veya çadırını, onun altında yetiştirme ortamlarını tanımla. Seçili alan ve
-varsayılan ortam saklanır; yeni döngü bunları kullanır.
+0.34.0.dev12 ile bütün yetiştirme tek alandadır. Sol menüden **Günlük,
+Bitkiler, Döngü ve Alan ayarları** doğrudan açılır. Alan seçimi veya alanlar
+arasında geçiş yoktur. Bir alan içinde birden fazla RDWC, coco veya toprak
+ortamı tutulabilir; varsayılan ortam sonraki döngü için hatırlanır.
 
-## Başlama ve alan değiştirme
+## Başlama
 
-1. **Alanları yönet → Alan ekle:** Çadır veya odanı adlandır, yöntemi ve medyayı seç.
-   Ölçüler ve ışıklar isteğe bağlıdır. Alanla ilk ortam tek işlemde oluşturulur.
+1. **Alan ayarları:** Alanın adını, ölçülerini ve ışıklarını düzenle.
+   **Ortam ekle** ile yöntem ve medyayı tanımla. İlk ortam varsayılan olur.
 2. **Bitkiler → Bitki ekle:** Etiketini yaz, bulunduğu ortamı seç. Açık döngü
    varsa katılım seçeneği görünür; bitkiyi döngü dışında da saklayabilirsin.
 3. **Döngü → Döngü oluştur:** Kayıtlı bitkilerini seç veya yeni bitkilerin türünü
    ve sayısını gir. Varsayılan ortam otomatik kullanılır. Profil zorunlu değildir.
    Günlük takibinde hedef değerler ve aşama süreleri uydurulmaz. İstersen
    “Hedef profili ve besin programı kullan” bölümünden ayrıntılı akışa geç.
-4. Soldaki alan listesi tüm günlük işleri o alana taşır; her alan kendi
-   açık döngüsünü ve varsayılan ortamını hatırlar. Diğer alanın döngüsü sürer.
-5. **Döngü:** Açık döngünün aşamasını değiştir, yeni bitki ekle veya her
+4. **Döngü:** Açık döngünün aşamasını değiştir, yeni bitki ekle veya her
    bitkinin sonucunu belirleyerek döngüyü tamamla. Eski döngüler burada kalır.
 
-Bitki listesi günlük filtresinden bağımsızdır. Varsayılan olarak seçili alandaki
-ve henüz yerleştirilmemiş bitkiler görünür. Başka alandaki bitki önce açıkça
-“Taşı / döngüye kat” işlemiyle taşınır; döngü başlatma onu sessizce taşımaz.
+Bitki listesi günlük filtresinden bağımsızdır. Bütün bitkiler aynı alanda
+listelenir; henüz bir ortama yerleştirilmemiş bitkiler de görünür.
 
-**Sensörler ve cihazlar, Cihaz bağlantıları, Dozaj, Yerel donanım, IoT cihazları,
+**İzleme, Cihaz bağlantıları, Dozaj, Yerel donanım, IoT cihazları,
 Bitki kütüphanesi, Besinler, Profiller ve Fotoğraf arşivi** sol menüde ayrı ayrı
 bulunur. Telefonda aynı liste menü düğmesiyle açılır.
 
 ## Günlük kullanım
 
-1. Alanını aç, gün şeridinden tarihi seç ve doğrudan notunu yaz. Döngü
+1. Günlüğü aç, gün şeridinden tarihi seç ve doğrudan notunu yaz. Döngü
    başlamadan da hazırlıkları kaydedebilirsin. “Tüm günler” geçmişi açar;
    bu görünümde yazılan yeni kayıt bugüne eklenir.
 2. Aynı nota **Fotoğraf**, **Ölçüm** ve **İşlem** ekleyebilirsin. Tek Kaydet
@@ -41,19 +38,20 @@ bulunur. Telefonda aynı liste menü düğmesiyle açılır.
    Bu kayıtlar pompa veya başka fiziksel cihaz çalıştırmaz.
 4. Notun hedefi varsayılan olarak alan genelidir; istersen bir bitki seç.
    “Kayıtları filtrele” içinden döngü, bitki veya işlem türünü daralt.
-   Soldaki **Tüm kayıtlar** bütün alanların geçmişini açar.
+   **Tüm günler** eski alanlardan gelen kayıtlar dahil ortak geçmişi açar.
 5. Sağdaki **Yaklaşan işler → İş planla** ile tarihli/tekrarlı bakım oluştur.
    Kutucuğuyla tamamla, İptal ile kapat. Tamamlama günlüğe eklenir; tekrarlı
    işin sonraki tarihi açılır. Kaçırılan her gün için ayrı iş çoğaltılmaz.
 6. **Günün sensör ve su özeti** ölçümleri ve su/besin toplamlarını gösterir.
-   Sensörün bağlantısı ve veri kalitesi “Sensörler ve cihazlar” içinde kalır.
+   Sensörün bağlantısı ve veri kalitesi “İzleme” içinde kalır.
 7. Hatalı kaydın **Ayrıntı** düğmesinden neden yazarak iptal et. Birlikte
    kaydedilen not, ölçüm, işlem ve fotoğraf tek grup olarak iptal edilir.
    İlk kayıt ve iptal nedeni “Tüm hareketler ve iptaller” filtresinde korunur.
    Hasat miktarı için “Miktarı düzelt” kullanılır.
 
-Taslaklar bu tarayıcıda alan, gün ve filtreye göre saklanır; alan değiştirince
-birbirine karışmaz. Fotoğraf dahil taslak sayfa yenilense de geri gelir.
+Taslaklar bu tarayıcıda gün ve filtreye göre saklanır. Fotoğraf dahil taslak
+sayfa yenilense de geri gelir. Eski alana ait taslaklar da **Kaydedilmemiş
+taslaklar** bölümünden ayrı ayrı açılır; birbirinin üzerine yazılmaz.
 Bağlantı kesilirse **Yeniden dene** aynı işlem kimliğini kullanır; aynı kayıt
 iki kere oluşturulmaz. Kayıt sonucu belirsizken içerik değiştirilmez.
 Tarayıcı verileri temizlenirse kaydedilmemiş taslaklar silinir; Pi'ye
@@ -66,8 +64,8 @@ Bitkiler ekranında kaydedip daha sonra bir döngüye dahil edebilirsin.
 
 - **Gözlem:** Sağlık değerlendirmesi, açıklama, fotoğraf ve ölçüm bitkinin
   tarihli geçmişinde saklanır. Bu kayıt bir otomatik hastalık teşhisi değildir.
-- **Taşı:** Hedef ortamı ve varsa hedef alanın açık döngüsünü seç. Tek bir
-  bitkinin taşınması kaynak alandaki diğer bitkilerin döngüsünü bitirmez.
+- **Taşı:** Hedef ortamı ve döngüye katılımı seç. Bir bitkinin taşınması
+  diğer bitkilerin döngüsünü bitirmez.
 - **Kısmi hasat:** Miktar ve tartım biçimini kaydet; bitki yaşamaya devam eder.
 - **Son hasat / kayıp / çıkarma:** Sonucu kaydedilen bitki arşivlenir; eski
   ölçümleri, yerleşimleri ve fotoğrafları tutulur.
@@ -87,7 +85,7 @@ temizle” döngü, bitki ve kayıt türü seçimini kaldırır; gün seçimi ko
 
 ### Prob kurulumu ve deneme kabı
 
-0.34.0.dev5 ile **Sensörler ve cihazlar → Prob kurulumu** üzerinden her pH, EC, DO, ORP veya
+**İzleme → Ayrıntılar → Prob kurulumu** üzerinden her pH, EC, DO, ORP veya
 RTD kartı için probun kullanım yeri kaydedilir. Bu bir kullanıcı bildirimidir;
 kartın bağlantı hatası, sayısal okuma ve kalibrasyon kaydı ayrıca gösterilir.
 
@@ -126,11 +124,27 @@ bir durum gösterilmez. Gerçek donanım doğrulaması ayrıca yapılır.
 saklanması/geri alınması ve güvenli tekrar `tests/test_notebook.py`, HTTP
 kimlik doğrulaması `tests/test_feature_http.py` ile kontrol edilir.
 
-İsteğe bağlı `python tests/ui/garden_journey.py` ayrı, geçici bir veritabanı
-kullanır; canlı Pi'ye bağlanmaz. Playwright ve Chromium gerekir.
-`GROWASIST_BROWSER_PATH` tarayıcıyı, `GROWASIST_QA_OUTPUT` ekran görüntülerinin
-klasörünü seçer. Günlük, birleşik kayıt, taslak, tarih/alan filtreleri, bağımsız
-döngüler ve bütün menülerin 390/720/1440 piksel görünümü için senaryolar içerir.
+`tests/test_single_area.py` eski alanların birleştirilmesini, tekrar çalıştırmayı,
+başlangıç bilgilerinin korunmasını ve dışa/içe aktarımı kontrol eder.
+İsteğe bağlı `python tests/ui/single_area.py` geçici veritabanında eski alanın
+fotoğraflı günlüğünü ve taslağını açar; ortam, bitki, günlük, döngü ve 13 menüyü
+masaüstü ve telefonda doğrular. Canlı Pi'ye bağlanmaz. Playwright ve Chromium
+gerekir. `GROWASIST_BROWSER_PATH` tarayıcıyı, `GROWASIST_QA_OUTPUT` ekran
+ görüntülerinin klasörünü seçer.
+
+### Eski kurulumdan geçiş
+
+Sunucu açılırken seçili alan tek alan olarak korunur. Diğer alanların ortamları
+ve aktif ışık grupları buraya bağlanır. İlk alanın ölçüleri kullanılır; eski
+ölçüler ve ışık bilgileri **Önceki alan bilgileri** altında salt okunur saklanır.
+Bitki, ortam, fotoğraf ve ölçüm kimlikleri değişmez. Günlük olayları ve döngülerin
+başlangıç anındaki bilgileri yeniden yazılmaz. İşlem tekrar çalıştığında veri
+çoğalmaz; ikinci alan oluşturmak API üzerinden de engellenir.
+
+Bir eski kurulumda eşzamanlı birden fazla açık döngü varsa geçiş kayıtları
+kapatmaz veya silmez; açık bir hata ile durur. Böyle bir kurulum yayın öncesi
+incelenmeli, döngüler kullanıcıyla birlikte tamamlanmalıdır. Bu geçişten önce
+tam yedek alınır; canlı kayıtlarla deneme yapılmaz.
 
 Canlı sisteme yayın öncesi veritabanı ve fotoğraflar yedeklenir. Örnek bitkiler
 ve tasarım fotoğrafları yalnızca ayrı test veritabanında kullanılır.

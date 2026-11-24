@@ -16,7 +16,7 @@ from uuid import uuid4
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from custom_components.hydroponic_system.journal import append_event, make_event
-from .areas import migrate_areas, sync_selected_area, validate_area, number
+from .areas import migrate_areas, sync_selected_area, validate_area, number, canonical_area, consolidate_area
 
 if TYPE_CHECKING:
     from .storage import GrowAsistStore
@@ -179,11 +179,23 @@ class TrackingService:
         append_event(state, event)
         return event
 
+    def use_single_area(self):
+        """Apply the non-destructive appliance migration atomically and once."""
+        state = self.store.load_state()
+        tracking = _tracking(state)
+        if consolidate_area(state, tracking):
+            self.store.save_state(state)
+        return deepcopy(tracking['areas'][tracking['single_area_id']])
+
     def upsert_area(self, payload: dict[str, Any]) -> dict[str, Any]:
         values = _payload(payload)
         state = self.store.load_state()
         tracking = _tracking(state)
         area_id = _identifier(values.get("area_id") or values.get("id") or uuid4().hex, "Alan kimliği")
+        if tracking.get('single_area_id') and area_id != tracking['single_area_id']:
+            raise ValueError('Tek yetiştirme alanı kullanılıyor; mevcut alanı düzenleyin veya ortam ekleyin')
+        if tracking.get('single_area_id') and values.get('status') == 'archived':
+            raise ValueError('Yetiştirme alanı arşivlenemez; ortamları ayrı arşivleyebilirsiniz')
         previous = deepcopy(tracking["areas"].get(area_id, {}))
         merged = {**previous, **values}
         when = _when({}, merged.get("timezone", "Europe/Istanbul"))
@@ -244,6 +256,7 @@ class TrackingService:
         state = self.store.load_state()
         tracking = _tracking(state)
         area_id = _identifier(payload.get("area_id"), "Alan kimliği")
+        area_id = canonical_area(tracking, area_id)
         area = tracking["areas"].get(area_id)
         if not area or area.get("status") == "archived":
             raise ValueError("Aktif bir yetiştirme alanı seçin")
@@ -260,6 +273,7 @@ class TrackingService:
         previous = deepcopy(tracking["circuits"].get(circuit_id, {}))
         merged = {**previous, **values}
         area_id = _identifier(merged.get("area_id"), "Alan kimliği", optional=True)
+        area_id = canonical_area(tracking, area_id) or tracking.get('single_area_id', '')
         area = tracking["areas"].get(area_id, {})
         if area_id and (not area or area.get("status") == "archived"):
             raise ValueError("Aktif bir yetiştirme alanı seçin")
@@ -620,6 +634,13 @@ def merge_tracking_import(state: dict[str, Any], incoming: Any, incoming_binding
         raise ValueError("İçe aktarılan takip verisi bir nesne olmalı")
     current = deepcopy(_tracking(state))
     other = deepcopy(_tracking({**deepcopy(state), "tracking": deepcopy(incoming)}))
+    for key in ('single_area_id', 'area_archive', 'area_aliases'):
+        if key in other:
+            if key in current and current[key] != other[key]:
+                raise ValueError('İçe aktarma çakışması: tek alan geçmişi korunuyor')
+            current.setdefault(key, deepcopy(other[key]))
+    if current.get('single_area_id'):
+        current['domain_version'] = 4
     for key in ("areas", "circuits", "plants"):
         for record_id, record in other[key].items():
             if record_id in current[key] and current[key][record_id] != record:
@@ -668,6 +689,11 @@ def merge_tracking_import(state: dict[str, Any], incoming: Any, incoming_binding
 
 
 def _validate_tracking_import(tracking: dict[str, Any], state: dict[str, Any]) -> None:
+    if tracking.get('single_area_id'):
+        if set(tracking['areas']) != {tracking['single_area_id']}:
+            raise ValueError('Tek yetiştirme alanına ikinci bir alan içe aktarılamaz')
+        if tracking['areas'][tracking['single_area_id']].get('status') != 'active':
+            raise ValueError('Tek yetiştirme alanı aktif olmalı')
     def timestamp(value):
         try:
             parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))

@@ -8,9 +8,10 @@ Assistant integration retained as a compatible adapter during migration.
 The standalone Core (0.34 development series) includes:
 
 - `growasist serve` starts the authenticated local web panel and API;
-- the **Overview** workspace starts and tracks a cultivation from the persistent
-  Plant Library, including custom plant species and the versioned Cannabis
-  cultivar catalog;
+- one persistent cultivation area contains all environments, plants and cycles.
+  The sidebar opens **Günlük**, **Bitkiler**, **Döngü** and **Alan ayarları**
+  directly, without choosing an area. **İzleme** uses the same title in the menu
+  and page, with the existing compact 4/5/6-column sensor cards;
 - the grow-start flow selects plant/genetics, a reusable grow profile, and an
   optional nutrient set separately, then snapshots those choices with the
   method, growing medium, safe approved-IoT identities, and approved local I²C
@@ -49,7 +50,7 @@ The standalone Core (0.34 development series) includes:
   including units, observation time, invalid/unavailable/stale quality, real
   history charts, and time-weighted daily summaries with coverage;
 - **My Plants** stores independent plant instances, dated placements and cycle
-  memberships. Plants can transfer between active areas; the finish form records
+  memberships. Plants can transfer between environments in the single area; the finish form records
   each plant's outcome and leaves continuing plants in their physical location;
 - **Photos** stores authenticated local images attached to plants or cultivations,
   with a gallery and historical placement context;

@@ -301,6 +301,8 @@ def serve(
         raise ValueError("A non-empty API token is required")
     store.initialize()
     service = GrowAsistService(store)
+    # Consolidate before any background worker can read or write area context.
+    service.tracking.use_single_area()
     from .hardware_gateway import allow_hardware_operations
     allow_hardware_operations()
     try:

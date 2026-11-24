@@ -13,6 +13,7 @@ from zoneinfo import ZoneInfo
 
 from custom_components.hydroponic_system.journal import normalize_user_event_values
 from .tracking import _tracking, _when, _text, _identifier, _placement_at
+from .areas import canonical_area
 
 # Instrument bounds, not crop targets. Values outside a crop target remain valid
 # observations; growers can record a problem without the form rejecting it.
@@ -55,6 +56,8 @@ def task_projection(state):
         elif event["type"] in {"care_task_completed", "care_task_cancelled"} and data.get("task_id") in tasks:
             tasks[data["task_id"]].update(status="done" if event["type"] == "care_task_completed" else "cancelled",
                                          completed_at=event["occurred_at"])
+    for task in tasks.values():
+        task['area_id'] = canonical_area(state.get('tracking', {}), task.get('area_id', ''))
     return list(tasks.values())
 
 
@@ -71,7 +74,7 @@ def scope_for(state, payload):
     if cultivation_id and not grow:
         raise ValueError("Yetiştirme bulunamadı")
     environment_id = str(payload.get("environment_id") or payload.get("circuit_id") or "")
-    area_id = str(payload.get("area_id") or "")
+    area_id = canonical_area(tracking, str(payload.get("area_id") or ""))
     if not plant_id and not environment_id:
         environment_id = grow.get("environment_id", "")
         if not environment_id and "environment_id" not in payload and "circuit_id" not in payload:

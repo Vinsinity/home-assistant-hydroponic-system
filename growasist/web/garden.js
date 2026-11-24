@@ -7,7 +7,7 @@ function gaPlantArea(plant) {
   return tracking.circuits?.[plant.circuit_id || placement?.circuit_id]?.area_id || '';
 }
 function gaAreaPlants(areaId = gaSelectedArea()?.id) {
-  return Object.values(gaTrackingRecords().plants || {}).filter(p => p.status === 'active' && gaPlantArea(p) === areaId);
+  return Object.values(gaTrackingRecords().plants || {}).filter(p => p.status === 'active' && (gaTrackingRecords().single_area_id || gaPlantArea(p) === areaId));
 }
 function gaAvailableCyclePlants() {
   return Object.values(gaTrackingRecords().plants || {}).filter(p => p.status === 'active' && !p.cultivation_id && (!gaPlantArea(p) || gaPlantArea(p) === gaSelectedArea()?.id));
@@ -122,7 +122,7 @@ function openStartDialog() {
 }
 
 function renderMoreWorkspace() {
-  const links = [['environments','Alanlar','Çadırlar, ortamlar ve ışıklar'],['monitoring','Sensörler ve cihazlar','Canlı okumalar ve prob ayarları'],['photos','Fotoğraflar','Bitkilerin fotoğraf arşivi'],['connections','Bağlantılar','Yerel cihaz bağlantıları'],['dosing','Dozaj','Pompa ayarları ve kalibrasyon'],['setup/plants','Bitki türleri','Tür ve çeşit kütüphanesi'],['setup/profiles','Hedef profilleri','İsteğe bağlı yetiştirme planları'],['setup/nutrients','Besinler','Ürün kütüphanesi'],['setup/hardware','Yerel donanım','Kablolu kartlar'],['setup/iot','IoT cihazları','Ağdaki cihazlar']];
+  const links = [['area','Alan ayarları','Ortamlar ve ışıklar'],['monitoring','İzleme','Canlı okumalar ve prob ayarları'],['photos','Fotoğraflar','Bitkilerin fotoğraf arşivi'],['connections','Bağlantılar','Yerel cihaz bağlantıları'],['dosing','Dozaj','Pompa ayarları ve kalibrasyon'],['setup/plants','Bitki türleri','Tür ve çeşit kütüphanesi'],['setup/profiles','Hedef profilleri','İsteğe bağlı yetiştirme planları'],['setup/nutrients','Besinler','Ürün kütüphanesi'],['setup/hardware','Yerel donanım','Kablolu kartlar'],['setup/iot','IoT cihazları','Ağdaki cihazlar']];
   viewContent.innerHTML = `<div class="ga-more-list">${links.map(([route,label,detail])=>`<button class="ga-more-link" data-more-route="${route}"><span><b>${label}</b><small>${detail}</small></span><span>→</span></button>`).join('')}<button class="text-button" data-more-lock>Oturumu kilitle</button></div>`;
   viewContent.querySelectorAll('[data-more-route]').forEach(b => b.onclick = () => {const [view,sub] = b.dataset.moreRoute.split('/');navigateTo(view,sub);});
   viewContent.querySelector('[data-more-lock]').onclick = () => document.querySelector('[data-lock]').click();

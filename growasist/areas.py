@@ -4,6 +4,72 @@ import hashlib
 import math
 
 
+def canonical_area(tracking, area_id):
+    """Resolve historical area references without rewriting immutable records."""
+    return tracking.get('area_aliases', {}).get(area_id, area_id)
+
+
+def consolidate_area(state, tracking):
+    """Adopt one workspace, retaining source settings and all journal identities.
+
+    Called once at appliance startup, before monitoring. Multiple running cycles
+    must never be silently closed to satisfy the single-cycle invariant.
+    """
+    if tracking.get('single_area_id'):
+        return False
+    grows = state.get('cultivations', {}).get('records', {})
+    if sum(bool(g.get('active')) for g in grows.values()) > 1:
+        raise ValueError('Tek alana geçmeden önce eşzamanlı döngüleri tamamlayın; kayıtlar değiştirilmedi')
+    areas = tracking['areas']
+    original = deepcopy(areas)
+    active = [a for a in areas.values() if a.get('status') != 'archived']
+    area = areas.get(tracking.get('selected_area_id'))
+    if not area or area.get('status') == 'archived':
+        area = next(iter(active), None)
+    if area is None:
+        area = {'id': 'grow_area', 'name': 'Yetiştirme alanım', 'kind': 'other',
+                'location': '', 'dimensions': {}, 'lights': [], 'timezone': 'Europe/Istanbul',
+                'status': 'active', 'selected_environment_id': ''}
+    area = deepcopy(area)
+    target = area['id']
+    # Keep the chosen space's dimensions; never add unrelated floor dimensions.
+    # Light groups keep their original ids and settings; source copies stay archived.
+    light_ids = {light['id'] for light in area.get('lights', [])}
+    device_ids = {light.get('device_id') for light in area.get('lights', []) if light.get('device_id')}
+    for source in active:
+        if source['id'] == target:
+            continue
+        for light in source.get('lights', []):
+            if light.get('device_id') and light['device_id'] in device_ids:
+                continue
+            item = deepcopy(light)
+            if item['id'] in light_ids:
+                item['id'] = _legacy_id(source['id'] + '_' + item['id'])
+            light_ids.add(item['id'])
+            if item.get('device_id'):
+                device_ids.add(item['device_id'])
+            area.setdefault('lights', []).append(item)
+    if len(area.get('lights', [])) > 100:
+        raise ValueError('Tek alanda en fazla 100 ışık grubu olabilir; kayıtlar değiştirilmedi')
+    tracking['area_archive'] = original
+    tracking['area_aliases'] = {key: target for key in original if key != target}
+    tracking['areas'] = {target: area}
+    tracking['single_area_id'] = tracking['selected_area_id'] = target
+    tracking['domain_version'] = 4
+    for environment in tracking['circuits'].values():
+        environment.setdefault('original_area_id', environment.get('area_id', ''))
+        environment.update(area_id=target, area=area['name'])
+    for grow in grows.values():
+        grow.setdefault('original_area_id', grow.get('area_id', ''))
+        grow['area_id'] = target
+    selected = area.get('selected_environment_id')
+    environments = tracking['circuits']
+    if not selected or selected not in environments or environments[selected].get('status') == 'archived':
+        area['selected_environment_id'] = next((e['id'] for e in environments.values() if e.get('status') != 'archived'), '')
+    sync_selected_area(state, tracking)
+    return True
+
+
 def _legacy_id(name):
     return 'area_' + hashlib.sha256(name.casefold().encode()).hexdigest()[:20]
 

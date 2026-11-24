@@ -10,13 +10,13 @@ function gaAreaDay() {
 }
 function gaEventArea(event) {
   const data = event.data || {};
-  return data.area_id || gaCultivations().find(g => g.id === event.cultivation_id)?.area_id || gaTrackingRecords().circuits?.[data.environment_id || data.circuit_id]?.area_id || '';
+  return gaTrackingRecords().single_area_id || data.area_id || gaCultivations().find(g => g.id === event.cultivation_id)?.area_id || gaTrackingRecords().circuits?.[data.environment_id || data.circuit_id]?.area_id || '';
 }
 function gaEventInScope(event, {area = gaSelectedArea()?.id || '', cycle = '', plant = ''} = {}) {
   const data = event.data || {};
   if (plant) return data.plant_id === plant && (!cycle || [event.cultivation_id,data.source_cultivation_id,data.target_cultivation_id].includes(cycle));
   if (cycle) return [event.cultivation_id,data.source_cultivation_id,data.target_cultivation_id].includes(cycle);
-  return !area || gaEventArea(event) === area || data.source_area_id === area;
+  return Boolean(gaTrackingRecords().single_area_id) || !area || gaEventArea(event) === area || data.source_area_id === area;
 }
 function gaVoidIds() { return new Set((state.events || []).filter(e => e.type === 'journal_voided').map(e => e.data.target_event_id)); }
 function gaActualPlantCount(cycleId) { return Object.values(gaTrackingRecords().plants || {}).filter(p => p.status === 'active' && p.cultivation_id === cycleId).length; }

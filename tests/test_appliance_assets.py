@@ -92,7 +92,7 @@ def test_setup_tools_remain_addressable_from_secondary_navigation() -> None:
     for module in ("plants", "profiles", "nutrients", "hardware", "iot"):
         assert f'data-nb-view="setup/{module}"' in shell
         assert f'"{module}"' in application
-    assert 'data-nb-view="environments"' in shell
+    assert 'data-nb-view="area"' in shell
     assert 'data-nb-view="dosing"' in shell
     assert 'data-setup-shortcut="dosing"' not in shell
     assert 'data-nb-view="setup/profiles"' in shell

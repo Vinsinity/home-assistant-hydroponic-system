@@ -46,7 +46,7 @@ const viewMeta = {
   area: ["Yetiştirme", "Alan ayarları"],
   cycles: ["Yetiştirme", "Döngüler"], more: ["GrowAsist", "Diğer bölümler"],
   journal: ["Yetiştirme", "Günlük"],
-  monitoring: ["Cihazlar", "İzleme"], tracking: ["Yetiştirme", "Bitkiler"], environments: ["Yetiştirme", "Alanlar"], photos: ["Yetiştirme", "Fotoğraflar"], connections: ["Cihazlar", "Bağlantılar"],
+  monitoring: ["Cihazlar", "İzleme"], tracking: ["Yetiştirme", "Bitkiler"], environments: ["Yetiştirme", "Alan ayarları"], photos: ["Yetiştirme", "Fotoğraf arşivi"], connections: ["Cihazlar", "Cihaz bağlantıları"],
   dosing: ["Yetiştirme", "Dozaj"],
   setup: ["Sistem", "Alan ve ışık"],
 };
@@ -162,6 +162,10 @@ document.querySelector("[data-lock]").addEventListener("click", () => {
 function applyRoute() {
   const [view, setupView] = window.location.hash.replace(/^#/, "").split("/");
   currentView = ["journal", "dosing", "setup", "monitoring", "tracking", "environments", "photos", "connections", "cycles", "more", "area"].includes(view) ? view : "today";
+  if (currentView === "environments" || (currentView === "setup" && (!setupView || setupView === "overview"))) {
+    currentView = "area";
+    history.replaceState(null, "", "#area");
+  }
   if (currentView === "setup") {
     currentSetupView = setupViewIds.has(setupView) ? setupView : "overview";
   }
@@ -234,7 +238,7 @@ function optionRows(choices, selected) {
 
 function renderSetup() {
   const modules = [
-    ["overview", "Alanlar ve ışıklar", "Çadır, oda ve ortamlar"],
+    ["overview", "Alan ayarları", "Ortamlar ve ışıklar"],
     ["plants", "Bitki kütüphanesi", `${plantOptions().length} tür`],
     ["profiles", "Profiller", `${growProfileOptions().length} yetiştirme profili`],
     ["nutrients", "Besinler", `${ownedNutrients().length} ürün`],
@@ -242,7 +246,7 @@ function renderSetup() {
     ["iot", "IoT cihazları", `${Object.values(state.device_registry?.devices || {}).length} tanımlı`],
   ];
   const descriptions = {
-    overview: ["Sistem", "Her alanın ölçülerini, ışıklarını ve ortamlarını ayrı yönet."],
+    overview: ["Sistem", "Alanının ölçülerini, ışıklarını ve ortamlarını yönet."],
     plants: ["Kütüphane", "Bitki türlerini, çeşitleri ve kaynakları yönet."],
     profiles: ["Kütüphane", "Bağımsız profiller oluştur, kopyala, düzenle veya sil."],
     nutrients: ["Kütüphane", "Marka ürünlerini incele ve gerçekten kullandıklarını kendi listene ekle."],

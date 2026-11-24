@@ -166,7 +166,7 @@ function gaOpenCircuitDialog(circuit = {}, areaId = gaSelectedArea()?.id || "") 
   openDialog({ kicker: "Yetiştirme ortamı", title: circuit.id ? "Ortamı düzenle" : "Ortam ekle", submitLabel: "Kaydet",
     body: `<div class="dialog-grid">
       <label><span>Ortam adı</span><input name="name" value="${html(circuit.name || "")}" maxlength="120" placeholder="RDWC 1" required></label>
-      <label><span>Yetiştirme alanı</span><select name="area_id" required><option value="">Alan seçin</option>${optionRows(gaAreas().filter((a) => a.status !== "archived").map((a) => [a.id,a.name]), circuit.area_id || areaId)}</select></label>
+      <input type="hidden" name="area_id" value="${html(gaSelectedArea()?.id || areaId)}">
       <label><span>Yetiştirme yöntemi</span><select name="growing_method">${optionRows(cultivationMethods, circuit.growing_method || "RDWC")}</select></label>
       <label><span>Medya</span><select name="growing_medium">${optionRows(growingMedia, circuit.growing_medium || "Water only")}</select></label>
       <label><span>Çalışma hacmi · L · isteğe bağlı</span><input name="working_volume_l" type="number" min="0" max="100000" step="0.001" value="${html(circuit.working_volume_l || "")}"></label>
@@ -255,7 +255,7 @@ async function gaRenderArchiveContext(generation) {
 async function gaLoadMeasurementDays(generation, before = "") {
   const node = viewContent.querySelector("[data-ga-summary]");
   const params = new URLSearchParams({cultivation_id:gaTrackingUI.cultivationId, before});
-  if (!gaTrackingUI.cultivationId && !gaTrackingUI.plantId && !gaDailyUI.allAreas && gaSelectedArea()) params.set("area_id", gaSelectedArea().id);
+  if (!gaTrackingRecords().single_area_id && !gaTrackingUI.cultivationId && !gaTrackingUI.plantId && !gaDailyUI.allAreas && gaSelectedArea()) params.set("area_id", gaSelectedArea().id);
   params.set("timezone", gaSelectedArea()?.timezone || "Europe/Istanbul");
   // Plant-specific history may span several environments. Never attribute the
   // whole installation's readings to an unplaced plant.
@@ -278,7 +278,7 @@ async function gaLoadDailySummary(generation) {
   const node = viewContent.querySelector("[data-ga-summary]");
   if (!node) return;
   const params = new URLSearchParams({ day: gaTrackingUI.day });
-  if (!gaTrackingUI.cultivationId && !gaTrackingUI.plantId && !gaDailyUI.allAreas && gaSelectedArea()) params.set("area_id", gaSelectedArea().id);
+  if (!gaTrackingRecords().single_area_id && !gaTrackingUI.cultivationId && !gaTrackingUI.plantId && !gaDailyUI.allAreas && gaSelectedArea()) params.set("area_id", gaSelectedArea().id);
   params.set("timezone", gaSelectedArea()?.timezone || "Europe/Istanbul");
   if (gaTrackingUI.plantId) params.set("plant_id", gaTrackingUI.plantId);
   if (gaTrackingUI.cultivationId) params.set("cultivation_id", gaTrackingUI.cultivationId);
