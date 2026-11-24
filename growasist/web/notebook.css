@@ -56,18 +56,20 @@ main:has(.monitoring-workspace)>.area-header{min-height:105px}
 .monitoring-workspace .monitor-card-heading h2{font-size:13px;font-weight:650;letter-spacing:-.15px;line-height:1.4;overflow-wrap:anywhere}
 .monitor-address{color:var(--muted);font:10px var(--data);font-variant-numeric:tabular-nums;white-space:nowrap}
 .monitor-card-heading .monitor-address{margin-left:auto}
+.monitor-card-more{display:none;border:0;border-radius:3px;padding:2px 4px;background:var(--soft);color:var(--green);font-size:10px}
+.monitor-card-primary[data-monitor-channel="tds"]>span,.monitor-card-primary[data-monitor-channel="tds"]>strong{white-space:nowrap}
 .monitor-card-context{font-size:10px;color:var(--muted);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.monitor-card-readings{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;min-height:96px;padding:8px 0}
+.monitor-card-readings{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;padding:8px 0}
 .monitor-card-primary{padding:0;min-width:0}
 .monitor-card:has(.monitor-card-secondary) .monitor-card-primary>strong{font-size:clamp(18px,10cqw,29px)}
 .monitor-card-primary>span{display:block;font-size:11px;color:var(--muted)}
 .monitor-card-primary>strong{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 6px;font:500 29px/1.2 var(--data);font-variant-numeric:tabular-nums;letter-spacing:-.7px;margin-top:3px;overflow-wrap:anywhere}
 .monitor-card-primary>strong small{font:10px var(--body);color:var(--muted);letter-spacing:0}
-.monitor-card-secondary{margin:0;padding:0 0 0 9px;border-left:1px solid var(--line);font-size:10px;min-width:0;max-width:90px}
-.monitor-card-secondary>div{padding:1px 0}
-.monitor-card-secondary dt{color:var(--muted);font-size:9px;line-height:1.1;overflow-wrap:anywhere}
-.monitor-card-secondary dt small{font-size:8px}
-.monitor-card-secondary dd{margin:0;font:500 12px/1.1 var(--data);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.monitor-card-secondary{margin:0;padding:0 0 0 8px;border-left:1px solid var(--line);min-width:0}
+.monitor-card-secondary>div{display:flex;justify-content:space-between;align-items:baseline;gap:5px;line-height:14px}
+.monitor-card-secondary dt{color:var(--muted);font-size:9px;line-height:14px}
+.monitor-card-secondary dd{margin:0;font:500 10px/14px var(--data);font-variant-numeric:tabular-nums;white-space:nowrap}
+.monitor-card-secondary dd small{font:7px var(--body);color:var(--muted)}
 .monitor-card-status{display:flex;flex-wrap:wrap;gap:2px 8px;align-items:baseline;margin-top:auto;padding:6px 0 8px;font-size:10px}
 .monitor-card-status small{font-size:10px}
 .monitor-card-error{font-size:11px;color:var(--danger,#8d442d);line-height:1.5;margin:0 0 6px;overflow-wrap:anywhere}
@@ -114,6 +116,12 @@ main:has(.monitoring-workspace)>.area-header{min-height:105px}
 .monitor-raw code{display:block;font-size:11px;overflow-wrap:anywhere}
 .monitor-details-toggle span{display:inline-block;transition:transform .15s ease}
 .monitor-details-toggle[aria-expanded=true] span{transform:rotate(180deg)}
+@container(max-width:200px){
+  .monitor-card-readings{display:block}
+  .monitor-card-secondary{display:none}
+  .monitor-card-more{display:inline-block}
+  .monitor-card:has(.monitor-card-secondary) .monitor-card-primary>strong{font-size:25px}
+}
 @media(max-width:1199px){
   .monitor-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
   .monitoring-workspace .ga-toolbar label{flex:1 1 150px}
@@ -135,7 +143,8 @@ main:has(.monitoring-workspace)>.area-header{min-height:105px}
   .monitor-card>footer{flex-wrap:wrap;gap:0}
   .monitoring-workspace .monitor-card>footer .text-button,.monitoring-workspace .monitor-card>footer .secondary-button{min-height:40px}
   .monitor-card-readings{gap:6px}
-  .monitor-card-secondary{padding-left:7px;max-width:76px}
+  .monitor-card-secondary{padding-left:6px}
+  .monitor-card-secondary>div{gap:3px}
   .monitor-device-tools .text-button,.monitor-metric-actions .text-button,.monitor-metric-actions .secondary-button{min-height:44px}
   .monitor-diagnostics:not([hidden]){grid-template-columns:1fr}
 }
