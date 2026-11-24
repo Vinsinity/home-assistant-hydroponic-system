@@ -2,6 +2,7 @@
 let monitorKind = "all";
 let monitorCircuit = "";
 let workspaceRefreshPending = false;
+const monitoringDetails = new Set();
 const workspaceBlobs = new Set();
 
 function cleanupWorkspaceMedia() {
@@ -65,9 +66,62 @@ function monitoringStrip() {
   return `<section class="live-strip"><header><span>${area ? html(area.name) + " · " : ""}Canlı ölçümler</span><button class="text-button" data-open-monitor>İzlemeyi aç →</button></header><div class="live-values">${readings.length ? readings.map((item) => `<div><small>${html(item.name)}</small><b class="${item.quality === "valid" ? "" : "muted-reading"}">${html(measurementValue(item))} <em>${html(item.unit || "")}</em></b><small>${html(item.quality === "valid" ? readingAge(item) : qualityLabel(item.quality))}</small></div>`).join("") : '<p class="ga-muted">Ölçümleri görmek için İzleme bölümünden sensörü bu alanın ortamına bağla.</p>'}</div></section>`;
 }
 
+function monitoringChannelLabel(item) {
+  const label = item.name || item.channel_id;
+  const prefix = deviceLabel(item.device_id) + " · ";
+  return label.startsWith(prefix) ? label.slice(prefix.length) : label;
+}
+
+function monitoringDevice(deviceId, rows) {
+  const name = deviceLabel(deviceId);
+  const hardware = (state.hardware?.device_assignments || []).find((a) =>
+    `i2c_${state.hardware.i2c_bus ?? 1}_${Number(a.address).toString(16).padStart(2, "0")}` === deviceId);
+  const atlas = hardware?.driver?.startsWith("atlas_");
+  const test = rows.every((r) => r.metadata?.operator_setup?.status === "test");
+  const environments = new Set(rows.map((r) => r.circuit_id || ""));
+  const context = test ? "Deneme kabı · yetiştirmeye dahil değil"
+    : environments.size > 1 ? "Kanallar farklı ortamlara bağlı"
+    : state.tracking?.circuits?.[rows[0].circuit_id]?.name || "Ortam seçilmedi";
+  const qualities = [...new Set(rows.map((r) => r.quality))];
+  const sharedQuality = qualities.length === 1 ? qualities[0] : null;
+  const calibrationStates = [...new Set(rows.map((r) => r.metadata?.calibration_state).filter(Boolean))];
+  const calibration = calibrationStates.length === 1 ? ({calibrated:"Kalibrasyon kayıtlı", uncalibrated:"Kalibrasyon yok", factory:"Fabrika kalibrasyonu", unknown:"Kalibrasyon bilinmiyor"})[calibrationStates[0]] : "";
+  const open = monitoringDetails.has(deviceId);
+  const detailId = `monitor-details-${encodeURIComponent(deviceId)}`;
+  const diagnostics = new Map();
+  rows.forEach((r) => {
+    const content = readingDiagnostics(r);
+    if (content) diagnostics.set(content, [...(diagnostics.get(content) || []), monitoringChannelLabel(r)]);
+  });
+  const rawResponses = [...new Set(rows.map((r) => r.metadata?.raw_response).filter((r) => r != null))];
+  const meta = rows[0].metadata || {};
+  return `<section class="measurement-device" data-monitor-device="${html(deviceId)}">
+    <header class="monitor-device-header">
+      <div class="monitor-device-heading"><h2>${html(name)}</h2>${hardware ? `<span class="monitor-address">0x${Number(hardware.address).toString(16).toUpperCase()}</span>` : ""}<small>${html(context)}</small></div>
+      <div class="monitor-device-tools">${sharedQuality ? `<span class="reading-quality ${sharedQuality === "valid" ? "reading-valid" : "reading-attention"}">${html(qualityLabel(sharedQuality))}</span>` : ""}${calibration ? `<span class="monitor-calibration ${calibrationStates[0] === "uncalibrated" ? "reading-attention" : ""}">${html(calibration)}</span>` : ""}${hasProbeSetup(deviceId) ? `<button class="text-button" data-probe-setup="${html(deviceId)}">Prob kurulumu</button>` : ""}${atlas ? `<button class="text-button" data-monitor-atlas="${hardware.address}">Ayarlar</button>` : ""}<button class="text-button monitor-details-toggle" data-monitor-details="${html(deviceId)}" aria-expanded="${open}" aria-controls="${html(detailId)}">Tanılama <span aria-hidden="true">⌄</span></button></div>
+    </header>
+    <div class="monitor-metrics">${rows.map((r) => {
+      const attention = !["valid", "test"].includes(r.quality);
+      return `<article class="monitor-metric">
+        <div class="monitor-metric-label"><b>${html(monitoringChannelLabel(r))}</b><small>${html(readingAge(r))}</small></div>
+        <strong class="monitor-value ${attention ? "reading-attention" : ""}">${html(measurementValue(r))} <small>${html(r.unit || "")}</small></strong>
+        ${!sharedQuality ? `<span class="reading-quality ${r.quality === "valid" ? "reading-valid" : "reading-attention"}">${html(qualityLabel(r.quality))}</span>` : ""}
+        ${attention && r.error ? `<p class="monitor-reading-error">${html(r.error)}</p>` : ""}
+        ${environments.size > 1 ? `<small class="monitor-metric-environment">${html(state.tracking?.circuits?.[r.circuit_id]?.name || "Ortam seçilmedi")}</small>` : ""}
+        <div class="monitor-metric-actions">${r.kind === "switch" && r.controllable ? `<button class="secondary-button compact" data-switch="${html(deviceId)}" data-channel="${html(r.channel_id)}" ${r.quality === "valid" ? "" : "disabled"}>${r.value ? "Kapat" : "Aç"}</button>` : ""}${r.kind === "camera" ? `<button class="secondary-button compact" data-camera="${html(deviceId)}" data-channel="${html(r.channel_id)}">Görüntü al</button>` : ""}${r.kind === "sensor" ? `<button class="text-button" data-history="${html(deviceId)}" data-channel="${html(r.channel_id)}" aria-label="${html(name + ' · ' + monitoringChannelLabel(r) + ' geçmişi')}">Geçmiş</button>` : ""}<button class="text-button" data-bind-reading="${html(deviceId)}" data-channel="${html(r.channel_id)}">Ortam seç</button></div>
+      </article>`;
+    }).join("")}</div>
+    <div id="${html(detailId)}" class="monitor-diagnostics" ${open ? "" : "hidden"}>
+      ${[...diagnostics].map(([content, channels]) => `<div>${diagnostics.size > 1 ? `<b>${html(channels.join(" · "))}</b>` : ""}${content}</div>`).join("") || '<p class="ga-muted">Bu cihaz ayrıntılı tanılama bildirmiyor.</p>'}
+      ${atlas ? `<dl><dt>Yazılım</dt><dd>${html(meta.firmware || "Bilinmiyor")}</dd>${meta.probe_k ? `<dt>Prob K ayarı</dt><dd>${html(meta.probe_k.split(",").slice(1).join(","))}</dd>` : ""}${meta.temperature_setting ? `<dt>Kompanzasyon</dt><dd>${html(meta.temperature_setting.split(",").slice(1).join(","))} °C</dd>` : ""}</dl>` : ""}
+      ${rawResponses.length ? `<div class="monitor-raw"><b>Ham yanıt</b>${rawResponses.map((raw) => `<code>${html(raw)}</code>`).join("")}</div>` : ""}
+    </div>
+  </section>`;
+}
+
 function renderMonitoringWorkspace() {
   const circuits = Object.values(state.tracking?.circuits || {}).filter((c) => c.status !== "archived");
-  viewContent.innerHTML = `<section class="ga-workspace"><div class="ga-toolbar"><label><span>Cihaz türü</span><select data-monitor-kind>${optionRows([["all","Tümü"],["sensor","Sensörler"],["switch","Anahtarlar"],["camera","Kameralar"]], monitorKind)}</select></label><label><span>Ortam</span><select data-monitor-circuit>${optionRows([["","Tüm alanlardaki ortamlar"], ...circuits.map((c) => [c.id,`${c.area_id ? gaAreaName(c.area_id) + " · " : ""}${c.name}`])], monitorCircuit)}</select></label><div class="ga-actions"><button class="secondary-button" data-monitor-refresh>Şimdi oku</button><button class="primary-button" data-go-connections>Cihaz bağla</button></div></div><p class="ga-muted">Ölçüm zamanı, bağlantı durumu ve veri kalitesi birlikte gösterilir. Ortama bağlanan sensörün ölçümleri, o ortamın aktif döngüsünde saklanır.</p><div data-live-readings></div><div data-monitor-empty></div><div class="ga-section-head"><div><h2>Atlas işlemleri</h2><p>Önce Yerel donanım bölümünden kartı tanımla.</p></div><button class="text-button" data-go-hardware>Kartları yönet →</button></div><div class="atlas-operations">${(state.hardware?.device_assignments || []).filter((a) => a.driver?.startsWith("atlas_")).map((a) => `<button class="secondary-button" data-atlas-operation="${a.address}">${html(a.name)} · Ayarlar</button>`).join("") || '<p class="ga-muted">Henüz tanımlı Atlas kartı yok.</p>'}</div></section>`;
+  viewContent.innerHTML = `<section class="ga-workspace monitoring-workspace"><div class="ga-toolbar"><label><span>Cihaz türü</span><select data-monitor-kind>${optionRows([["all","Tümü"],["sensor","Sensörler"],["switch","Anahtarlar"],["camera","Kameralar"]], monitorKind)}</select></label><label><span>Ortam</span><select data-monitor-circuit>${optionRows([["","Tüm alanlardaki ortamlar"], ...circuits.map((c) => [c.id,`${c.area_id ? gaAreaName(c.area_id) + " · " : ""}${c.name}`])], monitorCircuit)}</select></label><div class="ga-actions"><button class="secondary-button" data-monitor-refresh>Şimdi oku</button><button class="primary-button" data-go-connections>Cihaz bağla</button></div></div><p class="monitor-intro">Canlı ölçümler · Ayrıntılı bağlantı ve prob bilgileri Tanılama bölümünde.</p><div data-live-readings></div><div data-monitor-empty></div><details class="monitor-atlas-tools"><summary>Atlas kart ayarları</summary><div class="ga-section-head"><p>Kalibrasyon, kompanzasyon ve pompa işlemleri.</p><button class="text-button" data-go-hardware>Kartları yönet →</button></div><div class="atlas-operations">${(state.hardware?.device_assignments || []).filter((a) => a.driver?.startsWith("atlas_")).map((a) => `<button class="secondary-button" data-atlas-operation="${a.address}">${html(a.name)} · Ayarlar</button>`).join("") || '<p class="ga-muted">Henüz tanımlı Atlas kartı yok.</p>'}</div></details></section>`;
   viewContent.querySelector("[data-monitor-kind]").onchange = (event) => { monitorKind = event.target.value; updateLiveReadings(); };
   viewContent.querySelector("[data-monitor-circuit]").onchange = (event) => { monitorCircuit = event.target.value; updateLiveReadings(); };
   viewContent.querySelector("[data-go-connections]").onclick = () => navigateTo("connections");
@@ -89,9 +143,17 @@ function updateLiveReadings() {
   const all = state.telemetry || [];
   const readings = all.filter((r) => (monitorKind === "all" || r.kind === monitorKind) && (!monitorCircuit || r.circuit_id === monitorCircuit));
   const groups = Map.groupBy ? Map.groupBy(readings, (r) => r.device_id) : readings.reduce((m, r) => m.set(r.device_id, [...(m.get(r.device_id) || []), r]), new Map());
-  panel.innerHTML = [...groups].map(([deviceId, rows]) => `<section class="measurement-device"><header><h2>${html(deviceLabel(deviceId))}</h2>${hasProbeSetup(deviceId) ? `<button class="text-button" data-probe-setup="${html(deviceId)}">Prob kurulumu</button>` : ""}<small>${html(rows.every((r) => r.metadata?.operator_setup?.status === "test") ? "Deneme kabı · yetiştirmeye dahil değil" : new Set(rows.map((r) => r.circuit_id || "")).size > 1 ? "Kanallar farklı ortamlara bağlı" : state.tracking?.circuits?.[rows[0].circuit_id]?.name || "Ortam seçilmedi")}</small></header><div class="measurement-list">${rows.map((r) => `<article class="measurement-row"><div><b>${html(r.name || r.channel_id)}</b><small>${html(readingAge(r))}${r.circuit_id ? ` · ${html(state.tracking?.circuits?.[r.circuit_id]?.name || r.circuit_id)}` : ""}</small></div><strong>${html(measurementValue(r))} <small>${html(r.unit || "")}</small></strong><div><span class="reading-quality ${r.quality === "valid" ? "reading-valid" : "reading-attention"}">${html(qualityLabel(r.quality))}</span><small>${html(r.error || "")}</small>${readingDiagnostics(r)}</div><div class="measurement-actions">${r.kind === "switch" && r.controllable ? `<button class="secondary-button compact" data-switch="${html(deviceId)}" data-channel="${html(r.channel_id)}" ${r.quality === "valid" ? "" : "disabled"}>${r.value ? "Kapat" : "Aç"}</button>` : ""}${r.kind === "camera" ? `<button class="secondary-button compact" data-camera="${html(deviceId)}" data-channel="${html(r.channel_id)}">Görüntü al</button>` : ""}${r.kind === "sensor" ? `<button class="text-button" data-history="${html(deviceId)}" data-channel="${html(r.channel_id)}">Geçmiş</button>` : ""}<button class="text-button" data-bind-reading="${html(deviceId)}" data-channel="${html(r.channel_id)}">Ortam seç</button></div></article>`).join("")}</div></section>`).join("") || '<p class="ga-empty">Bu seçimde ölçüm yok. Cihaz bağlantısını doğrula ve ilk okumanın gelmesini bekle.</p>';
+  panel.innerHTML = [...groups].map(([deviceId, rows]) => monitoringDevice(deviceId, rows)).join("") || '<p class="ga-empty">Bu seçimde ölçüm yok. Cihaz bağlantısını doğrula ve ilk okumanın gelmesini bekle.</p>';
   const pending = [...Object.keys(state.device_registry?.devices || {}), ...(state.hardware?.device_assignments || []).filter((a) => !a.driver?.includes("pmp") && a.driver !== "waveshare_motor_hat").map((a) => `i2c_${state.hardware.i2c_bus ?? 1}_${Number(a.address).toString(16).padStart(2,"0")}`)].filter((deviceId) => !all.some((r) => r.device_id === deviceId));
   viewContent.querySelector("[data-monitor-empty]").innerHTML = pending.length ? `<p class="ga-muted">Ölçüm beklenen cihazlar: ${pending.map((deviceId) => html(deviceLabel(deviceId))).join(", ")}. Bağlantılar ekranından erişim bilgilerini tamamlayabilirsin.</p>` : "";
+  panel.querySelectorAll("[data-monitor-details]").forEach((button) => button.onclick = () => {
+    const deviceId = button.dataset.monitorDetails;
+    const open = !monitoringDetails.has(deviceId);
+    if (open) monitoringDetails.add(deviceId); else monitoringDetails.delete(deviceId);
+    button.setAttribute("aria-expanded", String(open));
+    button.closest("[data-monitor-device]").querySelector(".monitor-diagnostics").hidden = !open;
+  });
+  panel.querySelectorAll("[data-monitor-atlas]").forEach((button) => button.onclick = () => openAtlasOperation(Number(button.dataset.monitorAtlas)));
   panel.querySelectorAll("[data-probe-setup]").forEach((button) => button.onclick = () => openProbeSetup(button.dataset.probeSetup));
   panel.querySelectorAll("[data-history]").forEach((button) => button.onclick = () => openReadingHistory(button.dataset.history, button.dataset.channel));
   panel.querySelectorAll("[data-bind-reading]").forEach((button) => button.onclick = () => openReadingBinding(button.dataset.bindReading, button.dataset.channel));
