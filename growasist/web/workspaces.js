@@ -1,6 +1,5 @@
 /* Device workspaces use only authenticated Core endpoints. */
 let monitorKind = "all";
-let monitorCircuit = "";
 let workspaceRefreshPending = false;
 const workspaceBlobs = new Set();
 const monitorColumnsKey = "growasist.monitor.columns";
@@ -53,7 +52,7 @@ function readingAge(item) {
 function monitoringStrip() {
   const area = gaSelectedArea();
   const readings = (state.telemetry || []).filter((item) => item.kind === "sensor" && (!area || (item.area_id || state.tracking?.circuits?.[item.circuit_id]?.area_id) === area.id)).slice(0, 5);
-  return `<section class="live-strip"><header><span>${area ? html(area.name) + " · " : ""}Canlı ölçümler</span><button class="text-button" data-open-monitor>İzlemeyi aç →</button></header><div class="live-values">${readings.length ? readings.map((item) => `<div><small>${html(item.name)}</small><b class="${item.quality === "valid" ? "" : "muted-reading"}">${html(measurementValue(item))} <em>${html(item.unit || "")}</em></b><small>${html(item.quality === "valid" ? readingAge(item) : qualityLabel(item.quality))}</small></div>`).join("") : '<p class="ga-muted">Ölçümleri görmek için sensörün Yerel donanım veya IoT cihazları ayarlarından ortamını seç.</p>'}</div></section>`;
+  return `<section class="live-strip"><header><span>${area ? html(area.name) + " · " : ""}Canlı ölçümler</span><button class="text-button" data-open-monitor>İzlemeyi aç →</button></header><div class="live-values">${readings.length ? readings.map((item) => `<div><small>${html(item.name)}</small><b class="${item.quality === "valid" ? "" : "muted-reading"}">${html(measurementValue(item))} <em>${html(item.unit || "")}</em></b><small>${html(item.quality === "valid" ? readingAge(item) : qualityLabel(item.quality))}</small></div>`).join("") : '<p class="ga-muted">Bağladığın sensörlerin ilk ölçümleri burada görünecek.</p>'}</div></section>`;
 }
 
 function monitoringChannelLabel(item) {
@@ -73,9 +72,7 @@ function monitoringCard(deviceId, rows) {
   const qualityOrder = ["unavailable", "invalid", "not_ready", "stale", "suspect", "test", "valid"];
   const quality = qualityOrder.find((value) => rows.some((r) => r.quality === value)) || "unknown";
   const attention = !["valid", "test"].includes(quality);
-  const contexts = new Set(rows.map((r) => r.circuit_id || ""));
-  const context = contexts.size > 1 ? "Birden fazla ortam"
-    : state.tracking?.circuits?.[primary.circuit_id]?.name || gaSelectedArea()?.name || "";
+  const context = gaSelectedArea()?.name || "";
   const oldest = rows.reduce((a, b) => Date.parse(a.observed_at) < Date.parse(b.observed_at) ? a : b);
   const error = rows.find((r) => !["valid", "test"].includes(r.quality) && r.error)?.error;
   return `<article class="monitor-card ${attention ? "needs-attention" : ""}" data-monitor-device="${html(deviceId)}">
@@ -104,14 +101,6 @@ function monitoringDevice(deviceId, rows) {
 }
 
 // Device configuration belongs to its hardware/IoT inventory, never to monitoring.
-function deviceChannelSettings(deviceId) {
-  const rows = (state.telemetry || []).filter((r) => r.device_id === deviceId);
-  return rows.length ? `<section class="device-channel-settings"><h3>İzlediği ortam</h3>${rows.map((r) => {
-    const binding = state.channel_bindings?.[`${deviceId}/${r.channel_id}`] || state.channel_bindings?.[deviceId];
-    return `<div class="device-channel-row"><span>${html(monitoringChannelLabel(r))}<small>${html(state.tracking?.circuits?.[binding?.circuit_id]?.name || "Ortam eşlenmedi")}</small></span><button type="button" class="text-button" data-bind-reading="${html(deviceId)}" data-channel="${html(r.channel_id)}">Ortamı seç</button></div>`;
-  }).join("")}<p class="ga-field-note">Eşlenen sensörün yeni ölçümleri ortamın günlüğüne katılır.</p></section>` : "";
-}
-
 function hardwareDiagnostics(deviceId) {
   const rows = (state.telemetry || []).filter((r) => r.device_id === deviceId);
   const meta = rows[0]?.metadata || {};
@@ -121,8 +110,7 @@ function hardwareDiagnostics(deviceId) {
 }
 
 function renderMonitoringWorkspace() {
-  const circuits = Object.values(state.tracking?.circuits || {}).filter((c) => c.status !== "archived");
-  viewContent.innerHTML = `<section class="ga-workspace monitoring-workspace" data-monitor-layout="${monitorColumns}"><div class="ga-toolbar"><label><span>Cihaz türü</span><select data-monitor-kind>${optionRows([["all","Tümü"],["sensor","Sensörler"],["switch","Anahtarlar"],["camera","Kameralar"]], monitorKind)}</select></label><label><span>Ortam</span><select data-monitor-circuit>${optionRows([["","Tüm ortamlar"], ...circuits.map((c) => [c.id,c.name])], monitorCircuit)}</select></label><fieldset class="monitor-layout"><legend>Satırda kart</legend><div>${[4,5,6].map((count) => `<button type="button" data-monitor-columns="${count}" aria-pressed="${count === monitorColumns}" aria-label="Satırda ${count} kart">${count}</button>`).join("")}</div></fieldset><div class="ga-actions"><button class="secondary-button" data-monitor-refresh>Şimdi oku</button></div></div><div class="monitor-grid-caption"><p data-monitor-count></p><small>Canlı ölçümler · Geçmiş için kartı aç</small></div><div class="monitor-grid" data-live-readings></div><div data-monitor-empty></div></section>`;
+  viewContent.innerHTML = `<section class="ga-workspace monitoring-workspace" data-monitor-layout="${monitorColumns}"><div class="ga-toolbar"><label><span>Cihaz türü</span><select data-monitor-kind>${optionRows([["all","Tümü"],["sensor","Sensörler"],["switch","Anahtarlar"],["camera","Kameralar"]], monitorKind)}</select></label><fieldset class="monitor-layout"><legend>Satırda kart</legend><div>${[4,5,6].map((count) => `<button type="button" data-monitor-columns="${count}" aria-pressed="${count === monitorColumns}" aria-label="Satırda ${count} kart">${count}</button>`).join("")}</div></fieldset><div class="ga-actions"><button class="secondary-button" data-monitor-refresh>Şimdi oku</button></div></div><div class="monitor-grid-caption"><p data-monitor-count></p><small>Canlı ölçümler · Geçmiş için kartı aç</small></div><div class="monitor-grid" data-live-readings></div><div data-monitor-empty></div></section>`;
   viewContent.querySelectorAll("[data-monitor-columns]").forEach((button) => button.onclick = () => {
     monitorColumns = Number(button.dataset.monitorColumns);
     try { localStorage.setItem(monitorColumnsKey, String(monitorColumns)); } catch (_) {}
@@ -130,7 +118,6 @@ function renderMonitoringWorkspace() {
     viewContent.querySelectorAll("[data-monitor-columns]").forEach((item) => item.setAttribute("aria-pressed", String(Number(item.dataset.monitorColumns) === monitorColumns)));
   });
   viewContent.querySelector("[data-monitor-kind]").onchange = (event) => { monitorKind = event.target.value; updateLiveReadings(); };
-  viewContent.querySelector("[data-monitor-circuit]").onchange = (event) => { monitorCircuit = event.target.value; updateLiveReadings(); };
   viewContent.querySelector("[data-monitor-refresh]").onclick = async (event) => {
     const button = event.currentTarget; button.disabled = true; button.textContent = "Okunuyor…";
     try { await api("/api/v1/telemetry/refresh", {method: "POST", body: "{}"}); await refreshLiveReadings(); }
@@ -145,7 +132,7 @@ function updateLiveReadings() {
   if (!panel) return;
   const focused = panel.contains(document.activeElement) ? {...document.activeElement.dataset} : null;
   const all = state.telemetry || [];
-  const readings = all.filter((r) => (monitorKind === "all" || r.kind === monitorKind) && (!monitorCircuit || r.circuit_id === monitorCircuit));
+  const readings = all.filter((r) => (monitorKind === "all" || r.kind === monitorKind));
   const groups = Map.groupBy ? Map.groupBy(readings, (r) => r.device_id) : readings.reduce((m, r) => m.set(r.device_id, [...(m.get(r.device_id) || []), r]), new Map());
   panel.innerHTML = [...groups].map(([deviceId, rows]) => monitoringCard(deviceId, rows)).join("") || '<p class="ga-empty">Bu seçimde ölçüm yok. Cihaz bağlantısını doğrula ve ilk okumanın gelmesini bekle.</p>';
   viewContent.querySelector("[data-monitor-count]").textContent = `${groups.size} cihaz · ${readings.length} ölçüm`;
@@ -158,7 +145,6 @@ function updateLiveReadings() {
 
 function bindMonitoringActions(panel) {
   panel.querySelectorAll("[data-history]").forEach((button) => button.onclick = () => openReadingHistory(button.dataset.history, button.dataset.channel));
-  panel.querySelectorAll("[data-bind-reading]").forEach((button) => button.onclick = () => openReadingBinding(button.dataset.bindReading, button.dataset.channel));
   panel.querySelectorAll("[data-switch]").forEach((button) => button.onclick = () => openSwitchConfirmation(button.dataset.switch, button.dataset.channel));
   panel.querySelectorAll("[data-camera]").forEach((button) => button.onclick = () => openCameraSnapshot(button.dataset.camera, button.dataset.channel));
 }
@@ -179,13 +165,6 @@ async function refreshLiveReadings() {
   } finally { workspaceRefreshPending = false; }
 }
 setInterval(() => { if (["today", "journal", "monitoring"].includes(currentView) && !document.hidden) refreshLiveReadings().catch(() => {}); }, 10000);
-
-function openReadingBinding(deviceId, channelId) {
-  const key = `${deviceId}/${channelId}`;
-  openDialog({kicker:"Ölçüm bağlantısı",title:"Hangi ortamı izliyor?",submitLabel:"Kaydet",body:`<p class="ga-muted">${html(deviceLabel(deviceId))} · ${html(channelId)}</p><label><span>Ortam</span><select name="circuit_id">${optionRows([["","Bağlantıyı kaldır"], ...Object.values(state.tracking?.circuits || {}).filter((c) => c.status !== "archived").map((c) => [c.id,c.name])], state.channel_bindings?.[key]?.circuit_id || "")}</select></label>`,onSubmit:async (data) => {
-    await api("/api/v1/telemetry/bind", {method:"POST",body:JSON.stringify({device_id:deviceId,channel_id:channelId,circuit_id:data.get("circuit_id")})}); dialog.close(); await loadState(); showToast("Bağlantı yeni ölçümlere uygulanacak.");
-  }});
-}
 
 async function openReadingHistory(deviceId, channelId) {
   openDialog({kicker:deviceLabel(deviceId),title:"Ölçüm geçmişi",submitLabel:"Kapat",body:`<label><span>Zaman aralığı</span><select data-history-period><option value="24">Son 24 saat</option><option value="168">Son 7 gün</option><option value="720">Son 30 gün</option></select></label><div data-history-chart><p class="ga-muted">Yükleniyor…</p></div>`,onSubmit:async () => dialog.close()});

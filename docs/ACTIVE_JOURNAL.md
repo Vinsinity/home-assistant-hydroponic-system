@@ -1,18 +1,19 @@
 # Aktif yetiştirme günlüğü
 
-0.34.0.dev12 ile bütün yetiştirme tek alandadır. Sol menüden **Günlük,
+0.34.0.dev14 ile bütün yetiştirme tek alandadır. Sol menüden **Günlük,
 Bitkiler, Döngü ve Alan ayarları** doğrudan açılır. Alan seçimi veya alanlar
-arasında geçiş yoktur. Bir alan içinde birden fazla RDWC, coco veya toprak
-ortamı tutulabilir; varsayılan ortam sonraki döngü için hatırlanır.
+arasında geçiş yoktur. Tek çadırın tek yetiştirme ortamı vardır. RDWC, coco veya toprak yöntemi,
+medya ve çalışma hacmi Alan ayarlarında bir kez düzenlenir. Ortam listesi,
+seçimi veya ikinci ortam ekleme yoktur.
 
 ## Başlama
 
 1. **Alan ayarları:** Alanın adını, ölçülerini ve ışıklarını düzenle.
-   **Ortam ekle** ile yöntem ve medyayı tanımla. İlk ortam varsayılan olur.
-2. **Bitkiler → Bitki ekle:** Etiketini yaz, bulunduğu ortamı seç. Açık döngü
+   **Yetiştirme ayarlarını düzenle** ile yöntem, medya ve hacmi belirle.
+2. **Bitkiler → Bitki ekle:** Etiketini yaz; bitki çadırına eklenir. Açık döngü
    varsa katılım seçeneği görünür; bitkiyi döngü dışında da saklayabilirsin.
 3. **Döngü → Döngü oluştur:** Kayıtlı bitkilerini seç veya yeni bitkilerin türünü
-   ve sayısını gir. Varsayılan ortam otomatik kullanılır. Profil zorunlu değildir.
+   ve sayısını gir. Çadırın yetiştirme ayarları otomatik kullanılır. Profil zorunlu değildir.
    Günlük takibinde hedef değerler ve aşama süreleri uydurulmaz. İstersen
    “Hedef profili ve besin programı kullan” bölümünden ayrıntılı akışa geç.
 4. **Döngü:** Açık döngünün aşamasını değiştir, yeni bitki ekle veya her
@@ -64,7 +65,7 @@ Bitkiler ekranında kaydedip daha sonra bir döngüye dahil edebilirsin.
 
 - **Gözlem:** Sağlık değerlendirmesi, açıklama, fotoğraf ve ölçüm bitkinin
   tarihli geçmişinde saklanır. Bu kayıt bir otomatik hastalık teşhisi değildir.
-- **Taşı:** Hedef ortamı ve döngüye katılımı seç. Bir bitkinin taşınması
+- **Konum / döngü:** Kova veya saksı konumunu ve döngüye katılımı düzenle. Bir bitkinin taşınması
   diğer bitkilerin döngüsünü bitirmez.
 - **Kısmi hasat:** Miktar ve tartım biçimini kaydet; bitki yaşamaya devam eder.
 - **Son hasat / kayıp / çıkarma:** Sonucu kaydedilen bitki arşivlenir; eski
@@ -91,14 +92,14 @@ temizle” döngü, bitki ve kayıt türü seçimini kaldırır; gün seçimi ko
   gösterilebilir. EC kartında TDS/ppm büyük, diğer kanallar yanında küçük görünür.
   Bağlantı hataları, geçersiz veya eskimiş ölçümler açıkça belirtilir.
 - **Yerel donanım:** Kablolu kartı tara/tanımla; satırındaki **Kalibrasyon** ile
-  Atlas işlemlerini aç. **Ayarlar** içinde adını ve izlediği ortamı düzenle.
+  Atlas işlemlerini aç. **Ayarlar** içinde cihaz adını ve kart seçeneklerini düzenle.
   Motor kartının **Ayarlar** bölümünde kanal bazında pompa kalibrasyonu vardır.
   Kalibrasyon düğmesiyle pencereyi açmak karta komut göndermez; uygulama ayrı
   onay gerektirir. Kartın kalibrasyon kaydı doğruluk garantisi değildir.
 - **IoT cihazları:** Cihazı ağda bul veya **Cihaz ekle** ile Shelly, Tapo/Kasa
   ya da kamera bağlantısını tanımla. Erişim bilgilerini kaydettikten sonra
   **Cihazları doğrula** ile kullanılacak cihazları seç. Bağlı cihazın ayarlarında
-  erişim bilgilerini ve ortam eşlemesini düzenle. Eski `#connections` adresi
+  erişim bilgilerini düzenle. Eski `#connections` adresi
   buraya yönlenir; ayrı bir Cihaz bağlantıları menüsü yoktur.
 
 **Cihaz ekle → Gelişmiş bağlantılar** isteğe bağlıdır. Home Assistant köprüsü,
@@ -109,7 +110,8 @@ kameraların doğrudan yerel bağlantıları için bunları kurmak gerekmez.
 Probun kullanım yeri için ayrıca “deneme / ölçümde / takılı değil” seçimi yoktur.
 Yeni okumaların kalitesi cihaz sürücüsünün yanıtından gelir. Eski kullanıcı
 bildirimleri yeni sayıları gizlemez veya kayıtlı ortam bağlantısını kaldırmaz.
-Ortam eşlemesi, sonraki ölçümlerin hangi günlükte saklanacağını belirler.
+Tüm I²C ve IoT cihazlarının yeni ölçümleri otomatik olarak tek çadırın
+yetiştirme ortamına bağlanır; kanal bazında ortam seçimi yapılmaz.
 
 Eski ölçümler, bildirim olayları ve kalibrasyonlar korunur. Önceden `test`
 olarak kaydedilen sayılar ortak ölçüm geçmişinde görülebilir; eski kayıtların
@@ -158,5 +160,9 @@ Canlı sisteme yayın öncesi veritabanı ve fotoğraflar yedeklenir. Örnek bit
 ve tasarım fotoğrafları yalnızca ayrı test veritabanında kullanılır.
 
 Cihaz akışları için `tests/ui/device_workspaces.py`, geçici veritabanı ve sahte
-IoT yanıtlarıyla menü birleşimini, kalibrasyon erişimini, ortam eşlemesini ve
+IoT yanıtlarıyla menü birleşimini, kalibrasyon erişimini, otomatik ortam bağlamını ve
 mobil görünümü kontrol eder. Canlı donanıma kalibrasyon/pompa komutu göndermez.
+
+Tek ortam davranışı `tests/test_single_environment.py` ile kontrol edilir.
+İkinci ortam API veya içe aktarma yoluyla da eklenemez. Bu kısıtlama cihaz
+sayısını sınırlamaz; her sensör, pompa ve IoT cihazı kendi kimliğiyle çalışır.

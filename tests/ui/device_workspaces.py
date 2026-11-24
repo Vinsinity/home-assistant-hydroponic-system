@@ -18,7 +18,7 @@ output.mkdir(parents=True,exist_ok=True)
 with tempfile.TemporaryDirectory(prefix='ga-device-ui-') as temporary:
  app=GrowAsistService(GrowAsistStore(Path(temporary)/'qa.db'))
  area=app.tracking.upsert_area({'area_id':'main','name':'GrowRoom','environment':{'name':'RDWC'},'select_after_save':True})
- app.tracking.use_single_area();env=area['selected_environment_id']
+ app.tracking.use_single_environment();env=area['selected_environment_id']
  data=app.store.load_state();samples=[]
  for address,model,value,unit in [(97,'DO',1.48,'mg/L'),(99,'PH',7.323,'pH'),(101,'EC',614.4,'µS/cm'),(102,'RTD',23.8,'°C'),(107,'EC',653.8,'µS/cm')]:
   did=f'i2c_1_{address:02x}';name='EZO '+model+(' · 2' if address==107 else '')
@@ -76,11 +76,8 @@ with tempfile.TemporaryDirectory(prefix='ga-device-ui-') as temporary:
    assert len(writes)==count
    page.screenshot(path=str(output/'calibration.png'));page.locator('[data-dialog-cancel]').click()
    page.locator('[data-hardware-address="101"]').click()
-   expect(page.locator('dialog [data-bind-reading]')).to_have_count(4)
-   page.locator('dialog [data-bind-reading][data-channel=tds]').click()
-   page.locator('dialog [name=circuit_id]').select_option(env);page.locator('dialog button[type=submit]').click()
-   expect(page.locator('dialog')).not_to_be_visible()
-   assert app.store.load_state()['channel_bindings']['i2c_1_65/tds']['circuit_id']==env
+   expect(page.locator('dialog [data-bind-reading]')).to_have_count(0)
+   page.locator('[data-dialog-cancel]').click()
    page.locator('[data-hardware-address="64"]').click();page.locator('[data-hardware-pump-calibrate]').click()
    expect(page.locator('[data-dialog-title]')).to_have_text('Kanal A · ölçüm');page.locator('[data-dialog-cancel]').click()
    # Old bookmarks lead to the sole network workspace.
@@ -118,7 +115,7 @@ with tempfile.TemporaryDirectory(prefix='ga-device-ui-') as temporary:
    assert app.telemetry.history()[:len(old_history)]==old_history
    assert not any('/calibrate' in w or '/dosing/calibration/' in w or '/probe-setup' in w for w in writes),writes
    assert not errors,errors
-   print(json.dumps({'menus':12,'cards':5,'channels':11,'calibration_commands':0,'iot_save_enroll_edit':'passed','environment_binding':'passed','page_errors':errors,'screenshots':str(output)},ensure_ascii=False))
+   print(json.dumps({'menus':12,'cards':5,'channels':11,'calibration_commands':0,'iot_save_enroll_edit':'passed','automatic_environment':'passed','page_errors':errors,'screenshots':str(output)},ensure_ascii=False))
    browser.close()
  finally:
   server.shutdown();server.server_close()

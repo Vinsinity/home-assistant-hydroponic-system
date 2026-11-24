@@ -55,12 +55,6 @@ function gaPlantOptions(selected, cultivationId, includeAll = false) {
     `<option value="${html(item.id)}" ${item.id === selected ? "selected" : ""}>${html(item.label)}${item.status === "archived" ? " · Arşiv" : ""}</option>`).join("")}`;
 }
 
-function gaCircuitOptions(selected, activeOnly = false) {
-  return `<option value="">Ortam seçilmedi</option>${Object.values(gaTrackingRecords().circuits || {})
-    .filter((item) => !activeOnly || item.status !== "archived" || item.id === selected)
-    .map((item) => `<option value="${html(item.id)}" ${item.id === selected ? "selected" : ""}>${html(item.name)}${item.area_id ? ` · ${html(gaAreaName(item.area_id))}` : ""}${item.status === "archived" ? " · Arşiv" : ""}</option>`).join("")}`;
-}
-
 function gaDateTimeInput(value = new Date()) {
   const now = value instanceof Date ? value : new Date(value);
   return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
@@ -162,31 +156,19 @@ function gaPlantRow(plant) {
     <div class="ga-plant-actions">${action("observe", "Gözlem ekle")}${action("history", "Geçmiş")}<details class="ga-plant-more"><summary>İşlemler</summary><div>${action("photo", "Fotoğraf")}${active ? `${action("move", "Taşı / döngüye kat")}${action("edit", "Düzenle")}${action("harvest", "Hasat / sonuç")}${action("archive", "Arşivle")}` : ""}</div></details></div></article>`;
 }
 
-function gaOpenCircuitDialog(circuit = {}, areaId = gaSelectedArea()?.id || "") {
-  openDialog({ kicker: "Yetiştirme ortamı", title: circuit.id ? "Ortamı düzenle" : "Ortam ekle", submitLabel: "Kaydet",
-    body: `<div class="dialog-grid">
-      <label><span>Ortam adı</span><input name="name" value="${html(circuit.name || "")}" maxlength="120" placeholder="RDWC 1" required></label>
-      <input type="hidden" name="area_id" value="${html(gaSelectedArea()?.id || areaId)}">
-      <label><span>Yetiştirme yöntemi</span><select name="growing_method">${optionRows(cultivationMethods, circuit.growing_method || "RDWC")}</select></label>
-      <label><span>Medya</span><select name="growing_medium">${optionRows(growingMedia, circuit.growing_medium || "Water only")}</select></label>
-      <label><span>Çalışma hacmi · L · isteğe bağlı</span><input name="working_volume_l" type="number" min="0" max="100000" step="0.001" value="${html(circuit.working_volume_l || "")}"></label>
-      <label><span>Saat dilimi</span><input name="timezone" value="${html(circuit.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC")}" placeholder="Europe/Istanbul" required></label>
-      ${circuit.id ? `<label><span>Durum</span><select name="status"><option value="active" ${circuit.status !== "archived" ? "selected" : ""}>Aktif</option><option value="archived" ${circuit.status === "archived" ? "selected" : ""}>Arşiv</option></select></label>` : ""}
-      ${gaDialogError()}</div>`,
-    onSubmit: async (data) => gaSaveDialog(() => api("/api/v1/tracking/environments/save", { method: "POST", body: JSON.stringify({
-      growing_method: data.get("growing_method"), growing_medium: data.get("growing_medium"), circuit_id: circuit.id, name: data.get("name"), area_id: data.get("area_id"), working_volume_l: Number(data.get("working_volume_l")), timezone: data.get("timezone"), status: data.get("status") || "active",
-    }) }), "Ortam kaydedildi.") });
+function gaOpenCircuitDialog(circuit = gaSelectedEnvironment()) {
+  if (!circuit) { showToast("Yetiştirme ayarları yüklenemedi.", true); return; }
+  openDialog({kicker:gaSelectedArea()?.name || "Yetiştirme alanı",title:"Yetiştirme ayarları",submitLabel:"Kaydet",body:`<div class="dialog-grid"><label><span>Yetiştirme yöntemi</span><select name="growing_method">${optionRows(cultivationMethods,circuit.growing_method || "RDWC")}</select></label><label><span>Medya</span><select name="growing_medium">${optionRows(growingMedia,circuit.growing_medium || "Water only")}</select></label><label><span>Çalışma hacmi · L · isteğe bağlı</span><input name="working_volume_l" type="number" min="0" max="100000" step="0.001" value="${html(circuit.working_volume_l || "")}"></label>${gaDialogError()}</div>`,onSubmit:async (data)=>gaSaveDialog(()=>api("/api/v1/tracking/environments/save",{method:"POST",body:JSON.stringify({circuit_id:circuit.id,area_id:gaSelectedArea()?.id,name:data.get("growing_method"),growing_method:data.get("growing_method"),growing_medium:data.get("growing_medium"),working_volume_l:Number(data.get("working_volume_l")),timezone:gaSelectedArea()?.timezone || circuit.timezone,status:"active"})}),"Yetiştirme ayarları kaydedildi.")});
 }
 
 function gaOpenPlantDialog(plant = {}) {
   const environment = gaSelectedEnvironment(), area = gaSelectedArea(), newId = id();
-  const envs = Object.values(gaTrackingRecords().circuits || {}).filter(e=>e.area_id===area?.id && e.status!=='archived');
   openDialog({ kicker: area?.name || "Bitkiler", title: plant.id ? `${plant.label} · Düzenle` : "Bitki ekle", submitLabel: "Bitkiyi kaydet",
     body: `<div class="dialog-grid">
       <label><span>Bitki adı / etiketi</span><input name="label" maxlength="64" value="${html(plant.label || "")}" placeholder="Örn. Domates-01" required></label>
       <label><span>Tür · isteğe bağlı</span><input name="species" maxlength="120" value="${html(plant.species || "")}" list="ga-species"><datalist id="ga-species">${plantOptions().map((p) => `<option value="${html(p.name)}">`).join("")}</datalist></label>
       <label><span>Çeşit · isteğe bağlı</span><input name="cultivar" maxlength="120" value="${html(plant.cultivar || "")}"></label>
-      ${plant.id ? `<p class="ga-field-note full">Konum: ${html(gaTrackingRecords().circuits?.[plant.circuit_id]?.name || "Henüz yerleştirilmedi")}. Yer değişikliğini “Taşı” ile kaydet.</p>` : `<label><span>Bulunduğu ortam</span><select name="circuit_id" data-new-plant-environment>${optionRows([["","Daha sonra yerleştireceğim"],...envs.map(e=>[e.id,e.name])],environment?.id || "")}</select></label><label class="ga-checkbox full" data-new-plant-cycle><input type="checkbox" name="join_cycle"><span></span></label><details class="advanced-settings full"><summary>Konum ve kayıt zamanı</summary><div class="dialog-grid"><label><span>Kova / saksı · isteğe bağlı</span><input name="slot" maxlength="64"></label>${gaTimeField()}</div></details>`}
+      ${plant.id ? `<p class="ga-field-note full">Konum: ${html(gaTrackingRecords().circuits?.[plant.circuit_id]?.name || "Henüz yerleştirilmedi")}. Kova ve döngü bilgisini “Konum / döngü” ile düzenle.</p>` : `<input type="hidden" name="circuit_id" data-new-plant-environment value="${html(environment?.id || '')}"><label class="ga-checkbox full" data-new-plant-cycle><input type="checkbox" name="join_cycle"><span></span></label><details class="advanced-settings full"><summary>Konum ve kayıt zamanı</summary><div class="dialog-grid"><label><span>Kova / saksı · isteğe bağlı</span><input name="slot" maxlength="64"></label>${gaTimeField()}</div></details>`}
       ${gaDialogError()}</div>`,
     onSubmit: async (data) => gaSaveDialog(() => {
       const payload = {plant_id:plant.id || newId, label:data.get("label"), species:data.get("species"), cultivar:data.get("cultivar")};
@@ -210,10 +192,10 @@ function gaOpenPlantDialog(plant = {}) {
 }
 
 function gaOpenMoveDialog(plant) {
-  openDialog({ kicker: plant.label, title: "Bitkiyi taşı", submitLabel: "Taşınmayı kaydet",
-    body: `<p class="dialog-note">Önceki konum ve o ortamdaki ölçüm geçmişi korunur.</p><div class="dialog-grid">
-      <label><span>Yeni ortam</span><select name="circuit_id">${gaCircuitOptions(plant.circuit_id, true)}</select></label>
-      <label><span>Taşıma sonrası döngü</span><select name="target_cultivation_id"><option value="">Döngü dışında devam et</option>${gaCultivations().filter(g=>g.active).map(g=>`<option value="${html(g.id)}" ${plant.cultivation_id===g.id?'selected':''}>${html(g.name)} · ${html(gaAreaName(g.area_id))}</option>`).join('')}</select></label>
+  openDialog({ kicker: plant.label, title: "Konum ve döngü", submitLabel: "Kaydet",
+    body: `<p class="dialog-note">Çadır içindeki kova veya saksı konumunu ve bitkinin döngüsünü düzenle.</p><div class="dialog-grid">
+      <input type="hidden" name="circuit_id" value="${html(gaSelectedEnvironment()?.id || plant.circuit_id)}">
+      <label><span>Yetiştirme döngüsü</span><select name="target_cultivation_id"><option value="">Döngü dışında devam et</option>${gaCultivations().filter(g=>g.active).map(g=>`<option value="${html(g.id)}" ${plant.cultivation_id===g.id?'selected':''}>${html(g.name)} · ${html(gaAreaName(g.area_id))}</option>`).join('')}</select></label>
       <label><span>Yeni kova / konum</span><input name="slot" maxlength="64" value="${html(plant.slot || "")}"></label>
       ${gaTimeField()}<label class="full"><span>Not · isteğe bağlı</span><textarea name="note" maxlength="4000"></textarea></label>${gaDialogError()}</div>`,
     onSubmit: async (data) => gaSaveDialog(() => api("/api/v1/tracking/plants/move", { method: "POST", body: JSON.stringify({

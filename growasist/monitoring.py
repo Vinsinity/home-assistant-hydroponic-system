@@ -52,7 +52,7 @@ class MonitoringWorker:
         bindings = state.get("channel_bindings", {})
         key = item.get("device_id", "") + "/" + item.get("channel_id", "")
         binding = bindings.get(key) or bindings.get(item.get("device_id", "")) or {}
-        item["circuit_id"] = binding.get("circuit_id", "")
+        item["circuit_id"] = state.get("tracking", {}).get("single_environment_id") or binding.get("circuit_id", "")
         circuit_grows = {
             plant.get("cultivation_id")
             for plant in state.get("tracking", {}).get("plants", {}).values()

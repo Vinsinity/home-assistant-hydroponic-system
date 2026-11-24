@@ -70,6 +70,47 @@ def consolidate_area(state, tracking):
     return True
 
 
+def consolidate_environment(state, tracking):
+    """One tent owns one environment; every device monitors that environment."""
+    if tracking.get('single_environment_id'):
+        return False
+    area = tracking['areas'][tracking['single_area_id']]
+    environments = tracking['circuits']
+    selected = environments.get(area.get('selected_environment_id'))
+    if not selected or selected.get('status') == 'archived':
+        selected = next((e for e in environments.values() if e.get('status') != 'archived'), None)
+    if selected is None:
+        selected = {'id': 'grow_environment', 'name': 'RDWC', 'growing_method': 'RDWC',
+            'growing_medium': 'Water only', 'working_volume_l': 0,
+            'timezone': area['timezone'], 'status': 'active'}
+    selected = deepcopy(selected)
+    target = selected['id']
+    selected.update(area_id=area['id'], area=area['name'], status='active')
+    tracking['environment_aliases'] = {key: target for key in environments if key != target}
+    tracking['circuits'] = {target: selected}
+    tracking['single_environment_id'] = tracking['selected_environment_id'] = target
+    area['selected_environment_id'] = target
+    for plant in tracking['plants'].values():
+        if plant.get('circuit_id'):
+            plant['circuit_id'] = target
+    for placement in tracking['placements']:
+        if placement.get('circuit_id'):
+            placement['circuit_id'] = target
+    for membership in tracking['memberships']:
+        if membership.get('environment_id'):
+            membership['environment_id'] = target
+    for grow in state.get('cultivations', {}).get('records', {}).values():
+        grow['environment_id'] = target
+    for binding in state.get('channel_bindings', {}).values():
+        binding.update(circuit_id=target, environment_id=target)
+    sync_selected_area(state, tracking)
+    return True
+
+
+def canonical_environment(tracking, environment_id):
+    return tracking.get('environment_aliases', {}).get(environment_id, environment_id)
+
+
 def _legacy_id(name):
     return 'area_' + hashlib.sha256(name.casefold().encode()).hexdigest()[:20]
 

@@ -160,6 +160,9 @@ class GrowFeatures:
         circuit_id = str(payload.get("environment_id") or payload.get("circuit_id") or "")
         with self._mutation_lock:
             state = self.store.load_state()
+            single = state.get("tracking", {}).get("single_environment_id")
+            if single and circuit_id != single:
+                raise ValueError("Tüm cihazlar tek yetiştirme ortamına bağlı; ortam seçimi gerekmiyor")
             if device_id not in self._device_ids(state):
                 raise ValueError("Kayıtlı cihaz seçin")
             if circuit_id and circuit_id not in state.get("tracking", {}).get("circuits", {}):

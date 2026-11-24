@@ -9,16 +9,7 @@ function gaDimensionText(area) {
   return [d.width_cm, d.depth_cm, d.height_cm].some(Boolean) ? `${d.width_cm || "—"} × ${d.depth_cm || "—"} × ${d.height_cm || "—"} cm` : "Ölçü girilmedi";
 }
 function gaRenderAreaSelector() { /* One area: no switching control. */ }
-function gaEnvironmentRow(env, area) {
-  const selected = area?.selected_environment_id === env.id;
-  return `<div class="ga-area-environment"><div><b>${html(env.name)}</b><small>${html(env.growing_method)} · ${html(growingMedia.find(([v]) => v === env.growing_medium)?.[1] || env.growing_medium || "Medya belirtilmedi")}${env.working_volume_l ? ` · ${html(env.working_volume_l)} L` : ""}</small></div><div class="ga-actions"><button class="text-button" data-ga-select-environment="${html(env.id)}" ${selected || env.status === "archived" ? "disabled" : ""}>${env.status === "archived" ? "Arşiv" : selected ? "Varsayılan ortam ✓" : "Varsayılan yap"}</button><button class="text-button" data-ga-edit-environment="${html(env.id)}">Düzenle</button></div></div>`;
-}
 function renderAreasWorkspace() { nbRenderAreaSettings(); }
-function nbAreaArchive() {
-  const areas=Object.values(gaTrackingRecords().area_archive || {});
-  if(areas.length<2)return '';
-  return `<details class="nb-area-archive"><summary>Önceki alan bilgileri</summary><p class="ga-muted">Birleştirme öncesindeki ölçüler ve ışıklar. Günlükler ortak geçmişte korunur.</p>${areas.map(a=>`<article><h3>${html(a.name)}</h3><p>${html(gaDimensionText(a))}${a.location?` · ${html(a.location)}`:''}</p>${(a.lights || []).map(l=>`<p>${html([l.brand,l.model].filter(Boolean).join(' ') || 'Armatür')} · ${html(l.fixture_count || 1)} adet${l.power_w_each?` × ${html(l.power_w_each)} W`:''}</p>`).join('')}</article>`).join('')}</details>`;
-}
 function gaLightFields(light, index) {
   const choices = [["","Cihaz bağlamadan kaydet"], ...Object.values(state.device_registry?.devices || {}).filter((d) => ["light_power","light_dimmer"].includes(d.role)).map((d) => [d.id,d.name || d.model || d.host])];
   if (light.device_id && !choices.some(([id]) => id === light.device_id)) choices.push([light.device_id,"Önceki cihaz · şu an tanımlı değil"]);

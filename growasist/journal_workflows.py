@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 
 from custom_components.hydroponic_system.journal import normalize_user_event_values
 from .tracking import _tracking, _when, _text, _identifier, _placement_at
-from .areas import canonical_area
+from .areas import canonical_area, canonical_environment
 
 # Instrument bounds, not crop targets. Values outside a crop target remain valid
 # observations; growers can record a problem without the form rejecting it.
@@ -73,7 +73,7 @@ def scope_for(state, payload):
     grow = records.get(cultivation_id, {})
     if cultivation_id and not grow:
         raise ValueError("Yetiştirme bulunamadı")
-    environment_id = str(payload.get("environment_id") or payload.get("circuit_id") or "")
+    environment_id = canonical_environment(tracking, str(payload.get("environment_id") or payload.get("circuit_id") or ""))
     area_id = canonical_area(tracking, str(payload.get("area_id") or ""))
     if not plant_id and not environment_id:
         environment_id = grow.get("environment_id", "")
