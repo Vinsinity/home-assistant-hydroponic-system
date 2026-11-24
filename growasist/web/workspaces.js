@@ -84,6 +84,8 @@ function monitoringCard(deviceId, rows) {
     `i2c_${state.hardware.i2c_bus ?? 1}_${Number(a.address).toString(16).padStart(2, "0")}` === deviceId);
   const primary = rows.find((r) => r.channel_id === "tds") || rows.find((r) => r.channel_id === "ec") || rows[0];
   const secondary = rows.filter((r) => r !== primary);
+  const primaryValue = primary.channel_id === "tds" && ["valid", "test"].includes(primary.quality) && typeof primary.value === "number"
+    ? primary.value.toLocaleString("tr-TR", {maximumFractionDigits: 0}) : measurementValue(primary);
   const qualityOrder = ["unavailable", "invalid", "not_ready", "stale", "suspect", "test", "valid"];
   const quality = qualityOrder.find((value) => rows.some((r) => r.quality === value)) || "unknown";
   const attention = !["valid", "test"].includes(quality);
@@ -95,10 +97,10 @@ function monitoringCard(deviceId, rows) {
   const error = rows.find((r) => !["valid", "test"].includes(r.quality) && r.error)?.error;
   const uncalibrated = rows.some((r) => r.metadata?.calibration_state === "uncalibrated");
   return `<article class="monitor-card ${attention ? "needs-attention" : ""}" data-monitor-device="${html(deviceId)}">
-    <header class="monitor-card-heading"><h2>${html(name)}</h2>${secondary.length ? `<button type="button" class="monitor-card-more" data-monitor-more="${html(deviceId)}" aria-label="${html(name + ' · ' + secondary.length + ' ek ölçümü aç')}">+${secondary.length}</button>` : ""}${hardware ? `<span class="monitor-address">0x${Number(hardware.address).toString(16).toUpperCase()}</span>` : ""}</header>
+    <header class="monitor-card-heading"><h2>${html(name)}</h2>${hardware ? `<span class="monitor-address">0x${Number(hardware.address).toString(16).toUpperCase()}</span>` : ""}</header>
     <p class="monitor-card-context" title="${html(context)}">${html(context)}</p>
-    <div class="monitor-card-readings"><div class="monitor-card-primary" data-monitor-channel="${html(primary.channel_id)}"><span>${html(monitoringChannelLabel(primary))}${primary.channel_id === "tds" ? ` · ${html(primary.unit || "ppm")}` : ""}</span><strong class="${["valid", "test"].includes(primary.quality) ? "" : "reading-attention"}">${html(measurementValue(primary))}${primary.channel_id === "tds" ? "" : `<small>${html(primary.unit || "")}</small>`}</strong></div>
-    ${secondary.length ? `<dl class="monitor-card-secondary">${secondary.map((r) => `<div data-monitor-channel="${html(r.channel_id)}" title="${html(monitoringChannelLabel(r) + ' · ' + qualityLabel(r.quality) + ' · ' + readingAge(r))}"><dt>${html(({ec:"EC",salinity:"Tuz",specific_gravity:"SG"})[r.channel_id] || monitoringChannelLabel(r))}</dt><dd class="${["valid", "test"].includes(r.quality) ? "" : "reading-attention"}">${html(measurementValue(r))}${r.unit && r.unit !== "SG" ? ` <small>${html(r.unit)}</small>` : ""}</dd></div>`).join("")}</dl>` : ""}</div>
+    <div class="monitor-card-readings"><div class="monitor-card-primary" data-monitor-channel="${html(primary.channel_id)}"><span>${html(monitoringChannelLabel(primary))}${primary.channel_id === "tds" ? ` · ${html(primary.unit || "ppm")}` : ""}</span><strong class="${["valid", "test"].includes(primary.quality) ? "" : "reading-attention"}">${html(primaryValue)}${primary.channel_id === "tds" ? "" : `<small>${html(primary.unit || "")}</small>`}</strong></div>
+    ${secondary.length ? `<dl class="monitor-card-secondary">${secondary.map((r) => `<div data-monitor-channel="${html(r.channel_id)}" title="${html(monitoringChannelLabel(r) + ' · ' + (r.unit || '') + ' · ' + qualityLabel(r.quality) + ' · ' + readingAge(r))}"><dt>${html(({ec:"EC",salinity:"Tuz",specific_gravity:"SG"})[r.channel_id] || monitoringChannelLabel(r))}</dt><dd class="${["valid", "test"].includes(r.quality) ? "" : "reading-attention"}">${html(measurementValue(r))}${r.unit && r.unit !== "SG" ? ` <small>${html(r.unit)}</small>` : ""}</dd></div>`).join("")}</dl>` : ""}</div>
     ${error ? `<p class="monitor-card-error" title="${html(error)}">${html(error)}</p>` : ""}
     <div class="monitor-card-status"><span class="${quality === "valid" ? "reading-valid" : "reading-attention"}">${html(qualityLabel(quality))}</span>${uncalibrated ? '<small class="reading-attention">Kalibrasyon yok</small>' : ""}</div>
     <footer><small>${html(readingAge(oldest))}</small><div>${primary.kind === "switch" && primary.controllable ? `<button type="button" class="secondary-button compact" data-switch="${html(deviceId)}" data-channel="${html(primary.channel_id)}" ${primary.quality === "valid" ? "" : "disabled"}>${primary.value ? "Kapat" : "Aç"}</button>` : ""}${primary.kind === "camera" ? `<button type="button" class="secondary-button compact" data-camera="${html(deviceId)}" data-channel="${html(primary.channel_id)}">Görüntü al</button>` : ""}<button type="button" class="text-button" data-monitor-open="${html(deviceId)}" aria-label="${html(name + ' ayrıntıları')}">Ayrıntılar <span aria-hidden="true">↗</span></button></div></footer>
@@ -193,7 +195,7 @@ function updateLiveReadings() {
   viewContent.querySelector("[data-monitor-count]").textContent = `${groups.size} cihaz · ${readings.length} ölçüm`;
   const pending = [...Object.keys(state.device_registry?.devices || {}), ...(state.hardware?.device_assignments || []).filter((a) => !a.driver?.includes("pmp") && a.driver !== "waveshare_motor_hat").map((a) => `i2c_${state.hardware.i2c_bus ?? 1}_${Number(a.address).toString(16).padStart(2,"0")}`)].filter((deviceId) => !all.some((r) => r.device_id === deviceId));
   viewContent.querySelector("[data-monitor-empty]").innerHTML = pending.length ? `<p class="ga-muted">Ölçüm beklenen cihazlar: ${pending.map((deviceId) => html(deviceLabel(deviceId))).join(", ")}. Bağlantılar ekranından erişim bilgilerini tamamlayabilirsin.</p>` : "";
-  panel.querySelectorAll("[data-monitor-open], [data-monitor-more]").forEach((button) => button.onclick = () => openMonitoringDevice(button.dataset.monitorOpen || button.dataset.monitorMore));
+  panel.querySelectorAll("[data-monitor-open]").forEach((button) => button.onclick = () => openMonitoringDevice(button.dataset.monitorOpen));
   bindMonitoringActions(panel);
   if (focused) [...panel.querySelectorAll("button")].find((button) => Object.entries(focused).every(([key,value]) => button.dataset[key] === value))?.focus({preventScroll:true});
 }

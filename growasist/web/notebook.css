@@ -56,19 +56,18 @@ main:has(.monitoring-workspace)>.area-header{min-height:105px}
 .monitoring-workspace .monitor-card-heading h2{font-size:13px;font-weight:650;letter-spacing:-.15px;line-height:1.4;overflow-wrap:anywhere}
 .monitor-address{color:var(--muted);font:10px var(--data);font-variant-numeric:tabular-nums;white-space:nowrap}
 .monitor-card-heading .monitor-address{margin-left:auto}
-.monitor-card-more{display:none;border:0;border-radius:3px;padding:2px 4px;background:var(--soft);color:var(--green);font-size:10px}
 .monitor-card-primary[data-monitor-channel="tds"]>span,.monitor-card-primary[data-monitor-channel="tds"]>strong{white-space:nowrap}
 .monitor-card-context{font-size:10px;color:var(--muted);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .monitor-card-readings{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;padding:8px 0}
 .monitor-card-primary{padding:0;min-width:0}
-.monitor-card:has(.monitor-card-secondary) .monitor-card-primary>strong{font-size:clamp(18px,10cqw,29px)}
+.monitor-card:has(.monitor-card-secondary) .monitor-card-primary>strong{font-size:clamp(21px,10cqw,29px)}
 .monitor-card-primary>span{display:block;font-size:11px;color:var(--muted)}
 .monitor-card-primary>strong{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 6px;font:500 29px/1.2 var(--data);font-variant-numeric:tabular-nums;letter-spacing:-.7px;margin-top:3px;overflow-wrap:anywhere}
 .monitor-card-primary>strong small{font:10px var(--body);color:var(--muted);letter-spacing:0}
-.monitor-card-secondary{margin:0;padding:0 0 0 8px;border-left:1px solid var(--line);min-width:0}
-.monitor-card-secondary>div{display:flex;justify-content:space-between;align-items:baseline;gap:5px;line-height:14px}
+.monitor-card-secondary{margin:0;padding:0 0 0 8px;border-left:1px solid var(--line);min-width:0;width:92px}
+.monitor-card-secondary>div{display:grid;grid-template-columns:14px minmax(0,1fr);align-items:baseline;gap:3px;line-height:14px}
 .monitor-card-secondary dt{color:var(--muted);font-size:9px;line-height:14px}
-.monitor-card-secondary dd{margin:0;font:500 10px/14px var(--data);font-variant-numeric:tabular-nums;white-space:nowrap}
+.monitor-card-secondary dd{margin:0;text-align:right;font:500 10px/14px var(--data);font-variant-numeric:tabular-nums;white-space:nowrap}
 .monitor-card-secondary dd small{font:7px var(--body);color:var(--muted)}
 .monitor-card-status{display:flex;flex-wrap:wrap;gap:2px 8px;align-items:baseline;margin-top:auto;padding:6px 0 8px;font-size:10px}
 .monitor-card-status small{font-size:10px}
@@ -117,10 +116,9 @@ main:has(.monitoring-workspace)>.area-header{min-height:105px}
 .monitor-details-toggle span{display:inline-block;transition:transform .15s ease}
 .monitor-details-toggle[aria-expanded=true] span{transform:rotate(180deg)}
 @container(max-width:200px){
-  .monitor-card-readings{display:block}
-  .monitor-card-secondary{display:none}
-  .monitor-card-more{display:inline-block}
-  .monitor-card:has(.monitor-card-secondary) .monitor-card-primary>strong{font-size:25px}
+  .monitor-card-readings{gap:6px}
+  .monitor-card-secondary{width:58px;padding-left:5px}
+  .monitor-card-secondary dd small{display:none}
 }
 @media(max-width:1199px){
   .monitor-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
