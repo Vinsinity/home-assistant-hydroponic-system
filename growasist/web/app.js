@@ -246,7 +246,7 @@ function renderSetup() {
   const descriptions = {
     overview: ["Sistem", "Çadırının ölçülerini, ışıklarını ve yetiştirme ayarlarını düzenle."],
     plants: ["Kütüphane", "Bitki türlerini, çeşitleri ve kaynakları yönet."],
-    profiles: ["Kütüphane", "Bağımsız profiller oluştur, kopyala, düzenle veya sil."],
+    profiles: ["Kütüphane", "Profiller, döngü boyunca kullanılacak aşamaları ve ölçüm hedeflerini saklar."],
     nutrients: ["Kütüphane", "Marka ürünlerini incele ve gerçekten kullandıklarını kendi listene ekle."],
     hardware: ["Sistem", "Kablolu kartları tanımla; kalibrasyon ve kart ayarlarını buradan yönet."],
     iot: ["Sistem", "Ağdaki cihazları bul, bağla ve yönet."],
@@ -324,26 +324,32 @@ function renderPlants(panel) {
   panel.querySelector("[data-cultivar-breeder]")?.addEventListener("change",filterCultivars);
 }
 
+function profilePlanSummary(profile) {
+  const enabled = Object.values(profile.stages || {}).filter(stage => stage.enabled);
+  const days = enabled.reduce((total, stage) => total + (Number(stage.planned_days) || 0), 0);
+  return enabled.length ? `${enabled.length} aşama · ${days} gün plan` : "Etkin aşama yok";
+}
+
 function renderProfiles(panel) {
   const profiles = growProfileOptions();
   if (!selectedProfileId || !state.grow_profiles?.records?.[selectedProfileId]) selectedProfileId = profiles[0]?.id || "";
   const profile = state.grow_profiles?.records?.[selectedProfileId];
   if (!profile) {
-    panel.innerHTML = `<section class="empty-profile-library"><span class="record-type">Profil kütüphanesi</span><h3>Henüz profil yok</h3><p>İlk bağımsız yetiştirme profilini oluştur. Bitki ve besin seçimini daha sonra yetiştirme başlatırken yapacaksın.</p><button class="primary-button" type="button" data-add-profile>Yeni profil oluştur</button></section>`;
+    panel.innerHTML = `<section class="empty-profile-library"><span class="record-type">Profil kütüphanesi</span><h3>Henüz profil yok</h3><p>Aşama planını ve ölçüm hedeflerini bir profile kaydet; döngü başlatırken bu profili seç.</p><button class="primary-button" type="button" data-add-profile>Yeni profil oluştur</button></section>`;
     panel.querySelector("[data-add-profile]").addEventListener("click", openAddProfileDialog);
     return;
   }
   const stages = profile.stages || {};
   panel.innerHTML = `<div class="library-layout profile-workspace">
-    <aside class="library-index"><div class="profile-library-heading"><span class="record-type">Profil kütüphanesi</span><h3>Bağımsız hedef setleri</h3><p>Her profili istediğin bitkiyle kullanabilirsin.</p><button class="secondary-button compact" type="button" data-add-profile>+ Yeni profil</button></div>
-      <div>${profiles.map((item) => `<button type="button" class="library-item ${item.id === profile.id ? "active" : ""}" data-profile-id="${html(item.id)}"><span><b>${html(item.name)}</b><small>${html(item.description || "Açıklama yok")}</small></span><em>${Object.values(item.stages || {}).filter((stage) => stage.enabled).length}</em></button>`).join("")}</div>
+    <aside class="library-index"><div class="profile-library-heading"><span class="record-type">Kayıtlı profiller</span><h3>Döngü planları</h3><p>Bir profil seçerek amacını ve aşamalarını incele.</p><button class="secondary-button compact" type="button" data-add-profile>+ Yeni profil</button></div>
+      <div>${profiles.map((item) => `<button type="button" class="library-item ${item.id === profile.id ? "active" : ""}" data-profile-id="${html(item.id)}"><span><b>${html(item.name)}</b><small>${html(profilePlanSummary(item))}</small><small class="profile-origin">${item.starter ? "Hazır şablon" : "Kendi profilin"}</small></span></button>`).join("")}</div>
     </aside>
     <form class="library-detail" data-profile-form>
-      <div class="record-heading"><div><span class="record-type">${profile.starter ? "Hazır hedef örneği" : "Kullanıcı profili"}</span><h3>${html(profile.name)}</h3><p>Yalnızca aşama ve ortam hedefleri. Bu kayıt bitki veya besin içermez.</p></div><div class="record-actions"><button class="secondary-button compact" type="button" data-duplicate-profile>Kopyala</button><button class="danger-button" type="button" data-delete-profile>Sil</button><button class="primary-button" type="submit">Kaydet</button></div></div>
-      <section class="profile-identity"><div class="field-grid simple-grid"><label><span>Profil adı</span><input name="profile.name" value="${html(profile.name)}" maxlength="96" required></label><label class="wide"><span>Açıklama</span><textarea name="profile.description" maxlength="1200">${html(profile.description)}</textarea></label></div></section>
-      <section class="profile-boundary" aria-label="Profil kapsamı"><span><b>Bu profilde olanlar</b><small>Aşama süresi · ışık · sıcaklık · nem · VPD · CO₂ · pH · EC · su hedefleri</small></span><span><b>Bu profilde olmayanlar</b><small>Bitki türü · cultivar · besin markası · ürün · pompa · doz miktarı</small></span></section>
-      <section class="target-ledger"><header><div><h3>Aşama hedefleri</h3><p>Yetiştirme başlatırken profil bağımsız seçilir ve değişmez kopyası alınır.</p></div></header>
-        ${stageOrder.map((stage) => { const target = stages[stage] || {}; return `<details class="target-row"><summary><span><b>${html(state.stage_labels[stage] || stage)}</b><small>${target.enabled ? `${html(target.planned_days)} gün · ${html(target.photoperiod)} saat` : "Kullanılmıyor"}</small></span><label class="inline-check"><input name="stage.${stage}.enabled" type="checkbox" ${target.enabled ? "checked" : ""}> Kullan</label></summary><div class="field-grid compact-grid">
+      <div class="record-heading"><div><span class="record-type">${profile.starter ? "Hazır şablon" : "Kendi profilin"}</span><h3>${html(profile.name)}</h3><p data-profile-summary>${html(profilePlanSummary(profile))}</p></div><div class="record-actions"><button class="secondary-button compact" type="button" data-duplicate-profile>Kopyala</button><button class="danger-button" type="button" data-delete-profile>Sil</button><button class="primary-button" type="submit">Kaydet</button></div></div>
+      <section class="profile-identity"><div class="field-grid simple-grid"><label><span>Profil adı</span><input name="profile.name" value="${html(profile.name)}" maxlength="96" required></label><label class="wide"><span>Kullanım amacı ve notlar</span><textarea name="profile.description" maxlength="1200" aria-describedby="profile-purpose-help">${html(profile.description)}</textarea><small id="profile-purpose-help" class="profile-help">Hangi bitki ve koşullar için hazırladığını burada belirt. Kayıtlı profillerin bitki türüyle otomatik eşleştirmesi yok.</small></label></div></section>
+      <section class="profile-boundary" aria-label="Profil kapsamı"><span><b>Plan ve hedefler</b><small>Aşama süreleri, ışık, iklim ve su ölçüm hedefleri burada düzenlenir.</small></span><span><b>Besin ve cihaz seçimi</b><small>Ürünler Besinler'de, pompa ve doz ayarları Dozaj'da yönetilir.</small></span></section>
+      <section class="target-ledger"><header><div><h3>Aşamalar ve hedefler</h3><p>Bir aşamayı açarak ayarlarını gör. Buradaki değişiklikler başlamış döngüye uygulanmaz.</p></div></header>
+        ${stageOrder.map((stage) => { const target = stages[stage] || {}; return `<details class="target-row"><summary><span><b>${html(state.stage_labels[stage] || stage)}</b><small>${target.enabled ? `${html(target.planned_days)} gün · Işık ${html(target.photoperiod)} saat/gün` : "Planda kapalı"}</small></span><label class="inline-check"><input name="stage.${stage}.enabled" type="checkbox" ${target.enabled ? "checked" : ""}> Plana dahil</label></summary><div class="field-grid compact-grid">
           ${stageTargetFields(stage, target)}
         </div></details>`; }).join("")}
       </section>

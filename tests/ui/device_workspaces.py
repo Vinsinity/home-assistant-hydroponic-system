@@ -17,6 +17,28 @@ from playwright.sync_api import sync_playwright, expect
 
 output=Path(os.environ.get('GROWASIST_QA_OUTPUT','/private/tmp/growasist-device-ui-qa'))
 output.mkdir(parents=True,exist_ok=True)
+def check_form_contrast(page):
+ # Check rendered colors, including placeholders and inherited/transparent surfaces.
+ failures=page.locator('input,select,textarea').evaluate_all('''fields => {
+  const rgb = color => (color.match(/[\\d.]+/g)||[]).map(Number);
+  const luminance = values => values.slice(0,3).reduce((sum,v,i) => {
+   v/=255; return sum+[.2126,.7152,.0722][i]*(v<=.04045?v/12.92:((v+.055)/1.055)**2.4);
+  },0);
+  const background = el => {
+   if(!el) return [255,255,255];
+   const color=rgb(getComputedStyle(el).backgroundColor), alpha=color[3]??1;
+   if(alpha===1) return color;
+   return background(el.parentElement).slice(0,3).map((v,i)=>v*(1-alpha)+color[i]*alpha);
+  };
+  const ratio = (a,b) => (Math.max(a,b)+.05)/(Math.min(a,b)+.05);
+  return fields.filter(el=>el.checkVisibility()&&!el.disabled&&!['checkbox','radio','range','file','color','hidden'].includes(el.type)).flatMap(el=>{
+   const bg=luminance(background(el)), fg=luminance(rgb(getComputedStyle(el).color));
+   const placeholder=el.placeholder ? luminance(rgb(getComputedStyle(el,'::placeholder').color)) : fg;
+   return bg<.8 || ratio(bg,fg)<4.5 || ratio(bg,placeholder)<4.5 ? [{field:el.name||el.outerHTML.slice(0,160),bg,contrast:ratio(bg,fg),placeholder:ratio(bg,placeholder)}] : [];
+  });
+ }''')
+ assert not failures,(page.url,failures)
+
 with tempfile.TemporaryDirectory(prefix='ga-device-ui-') as temporary:
  app=GrowAsistService(GrowAsistStore(Path(temporary)/'qa.db'))
  area=app.bootstrap()['growing_area'];env=area['environment_id']
@@ -130,12 +152,14 @@ with tempfile.TemporaryDirectory(prefix='ga-device-ui-') as temporary:
     link=page.locator(f'.sidebar [data-nb-view="{target}"]');label=link.inner_text().strip();link.click()
     expect(page.locator('[data-view-title]')).to_have_text(label)
     expect(page.locator('[data-setup-view],.setup-modules')).to_have_count(0)
+    check_form_contrast(page)
    page.locator('.sidebar [data-nb-view="setup/nutrients"]').click()
    expect(page.locator('[data-nutrient-view]')).to_have_count(2)
    page.locator('[data-nutrient-view="mine"]').click()
    expect(page.locator('.my-nutrients')).to_be_visible()
    page.locator('[data-nutrient-view="products"]').click()
    expect(page.locator('.nutrient-catalog')).to_be_visible()
+   check_form_contrast(page)
    page.screenshot(path=str(output/'nutrients.png'))
    page.locator('.sidebar [data-nb-view="setup/plants"]').click()
    page.locator('[data-plant-id="cannabis"]').click()
@@ -145,10 +169,19 @@ with tempfile.TemporaryDirectory(prefix='ga-device-ui-') as temporary:
    expect(page.locator('.cultivar-row')).to_have_count(2)
    assert all('Anesia Seeds' in text for text in page.locator('.cultivar-row').all_text_contents())
    page.screenshot(path=str(output/'anesia-library.png'))
+   page.locator('.sidebar [data-nb-view="setup/profiles"]').click()
+   expect(page.locator('[data-profile-summary]')).to_contain_text('aşama')
+   expect(page.locator('#profile-purpose-help')).to_be_visible()
+   expect(page.locator('.profile-library-heading')).not_to_contain_text('Her profili istediğin bitkiyle')
+   page.locator('.target-row').first.locator(':scope > summary').click()
+   expect(page.locator('[name="stage.germination.planned_days"]')).to_be_visible()
+   check_form_contrast(page)
+   page.screenshot(path=str(output/'profiles.png'))
    for target in ['monitoring','setup/hardware','setup/iot','setup/plants','setup/profiles','setup/nutrients']:
     page.goto(base+'/#'+target);page.set_viewport_size({'width':390,'height':844})
     expect(page.locator('[data-view-title]')).to_be_visible()
     expect(page.locator('[data-setup-view],.setup-modules')).to_have_count(0)
+    check_form_contrast(page)
     assert page.evaluate('document.documentElement.scrollWidth<=innerWidth'),target
     page.screenshot(path=str(output/(target.replace('/','-')+'-mobile.png')))
     if target=='monitoring':
