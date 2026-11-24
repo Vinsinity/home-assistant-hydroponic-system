@@ -50,7 +50,10 @@ The standalone Core (0.34 development series) includes:
   of them never enables equipment control;
 - **Monitoring** records enrolled Atlas and network sensor/switch/camera channels,
   including units, observation time, invalid/unavailable/stale quality, real
-  history charts, and time-weighted daily summaries with coverage;
+  history charts, and time-weighted daily summaries with coverage. Monitoring
+  shows a shared chart with 1/6/24-hour and 7/30-day windows and same-channel
+  sensor comparison. Bounded chart responses include the full period, bucket
+  extrema and explicit gaps instead of silently truncating to 10,000 samples;
 - **My Plants** stores independent plant instances, dated placements and cycle
   memberships. Plants can move between bucket/slot positions in the tent; the finish form records
   each plant's outcome and leaves continuing plants in their physical location;

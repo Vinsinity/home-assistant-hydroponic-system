@@ -55,6 +55,17 @@ def test_notebook_http_auth_scope_and_retry(feature_http):
     assert len(service.media.list()) == 1
 
 
+def test_chart_assets_are_public_but_readings_require_auth(feature_http):
+    for asset in ('trends.js', 'trends.css'):
+        status, _, content = request(feature_http, 'GET', '/assets/' + asset, authorized=False)
+        assert status == 200 and content
+    path = '/api/v1/telemetry/chart?device_id=missing&channel_id=ec&hours=720'
+    assert request(feature_http, 'GET', path, authorized=False)[0] == 401
+    status, _, content = request(feature_http, 'GET', path)
+    assert status == 200 and json.loads(content)['summary']['count'] == 0
+    assert request(feature_http, 'GET', path.replace('hours=720', 'hours=nan'))[0] == 400
+
+
 @pytest.fixture
 def feature_http(tmp_path):
     store = GrowAsistStore(tmp_path / "growasist.db")
@@ -100,7 +111,7 @@ def start_grow(service):
 @pytest.mark.parametrize("path", [
     "/api/v1/bootstrap", "/api/v1/telemetry/latest", "/api/v1/telemetry/history",
     "/api/v1/telemetry/summary", "/api/v1/connections", "/api/v1/media",
-    "/api/v1/camera/snapshot", "/api/v1/tracking",
+    "/api/v1/camera/snapshot", "/api/v1/tracking", "/api/v1/telemetry/chart",
 ])
 def test_feature_reads_require_authentication(feature_http, path):
     status, headers, body = request(feature_http, "GET", path, authorized=False)

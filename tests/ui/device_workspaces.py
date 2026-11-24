@@ -1,5 +1,7 @@
 """Device setup and monitoring journeys on disposable data, no physical I/O."""
 import json
+import math
+from datetime import datetime,timedelta,timezone
 import os
 import sys
 import tempfile
@@ -30,7 +32,12 @@ with tempfile.TemporaryDirectory(prefix='ga-device-ui-') as temporary:
  data['hardware']['device_assignments'].append({'address':64,'name':'Motor kartı','driver':'waveshare_motor_hat','channels':[{'id':'A','name':'Besin A','fluid_id':'unassigned'}]})
  data['i2c_registry']['candidates']['i2c_1_40']={'id':'i2c_1_40','address':64,'online':True,'configured':True,'chip':'PCA9685'}
  data['device_registry']['candidates']={'candidate':{'id':'candidate','name':'Tapo P100','host':'192.0.2.20','vendor':'TP-Link / Tapo','model':'P100','online':True,'category':'grow_iot','identity_confidence':96,'supported':True}}
- app.store.save_state(data);app.telemetry.record(samples)
+ app.store.save_state(data)
+ graph_samples=[]
+ for i in range(72,0,-1):
+  for row in [s for s in samples if s['channel_id']=='tds']:
+   graph_samples.append({**row,'observed_at':(datetime.now(timezone.utc)-timedelta(minutes=i*20)).isoformat(),'value':row['value']+math.sin(i/8)*18,'stale_after_seconds':1800})
+ app.telemetry.record(graph_samples);app.telemetry.record(samples)
  # Legacy numeric history remains available alongside new readings, without rewriting it.
  app.telemetry.record([{**samples[0],'quality':'test'}]);old_history=app.telemetry.history()
  app.telemetry.record([samples[0]])
@@ -56,12 +63,28 @@ with tempfile.TemporaryDirectory(prefix='ga-device-ui-') as temporary:
    page.locator('[data-monitor-columns="5"]').click()
    page.screenshot(path=str(output/'monitoring.png'))
    page.locator('[data-monitor-open="i2c_1_65"]').click()
-   expect(page.locator('dialog [data-history]')).to_have_count(4)
-   expect(page.locator('dialog [data-bind-reading],dialog [data-atlas-calibrate],dialog [data-probe-setup]')).to_have_count(0)
-   page.locator('dialog [data-history][data-channel=tds]').click();expect(page.locator('svg.history-chart')).to_be_visible()
-   expect(page.locator('[data-history-quality]')).to_have_count(0);page.locator('[data-dialog-cancel]').click()
-   page.locator('[data-monitor-open="i2c_1_61"]').click();page.locator('dialog [data-history]').click()
-   expect(page.locator('[data-history-chart]')).to_contain_text('3 sayısal ölçümü');page.locator('[data-dialog-cancel]').click()
+   expect(page.locator('[data-trend-primary]')).to_have_value(json.dumps(['i2c_1_65','tds'],separators=(',',':')))
+   expect(page.locator('[data-trend-content] svg')).to_be_visible()
+   expect(page.locator('dialog[open]')).to_have_count(0)
+   page.locator('[data-trend-compare]').select_option(json.dumps(['i2c_1_6b','tds'],separators=(',',':')))
+   expect(page.locator('.trend-series')).to_have_count(2)
+   page.locator('[data-monitor-trend]').scroll_into_view_if_needed()
+   page.screenshot(path=str(output/'ec-comparison.png'))
+   page.locator('[data-trend-scrubber]').focus();page.locator('[data-trend-scrubber]').press('Home')
+   expect(page.locator('[data-trend-inspect] time')).to_be_visible()
+
+   page.locator('[data-trend-period="720"]').click()
+   expect(page.locator('[data-trend-period="720"]')).to_have_attribute('aria-pressed','true')
+   expect(page.locator('[data-trend-content]')).not_to_have_attribute('aria-busy','true')
+   page.locator('[data-monitor-open="i2c_1_61"]').click()
+   expect(page.locator('.trend-stats')).to_contain_text('3 ölçüm')
+   page.route('**/api/v1/telemetry/chart?**',lambda route:route.fulfill(status=503,json={'message':'Geçici bağlantı hatası'}))
+   page.locator('[data-trend-period="6"]').click()
+   expect(page.locator('[data-trend-retry]')).to_be_visible()
+   page.unroute('**/api/v1/telemetry/chart?**')
+   page.locator('[data-trend-retry]').click()
+   expect(page.locator('[data-trend-content] svg')).to_be_visible()
+
    page.locator('.sidebar [data-nb-view="setup/hardware"]').click()
    expect(page.locator('[data-hardware-calibrate]')).to_have_count(5)
    page.screenshot(path=str(output/'hardware.png'))
@@ -106,11 +129,25 @@ with tempfile.TemporaryDirectory(prefix='ga-device-ui-') as temporary:
    for target in ['journal','tracking','cycles','area','monitoring','dosing','setup/hardware','setup/iot','setup/plants','setup/nutrients','setup/profiles','photos']:
     link=page.locator(f'.sidebar [data-nb-view="{target}"]');label=link.inner_text().strip();link.click()
     expect(page.locator('[data-view-title]')).to_have_text(label)
+   page.locator('.sidebar [data-nb-view="setup/plants"]').click()
+   page.locator('[data-plant-id="cannabis"]').click()
+   page.locator('[data-cultivar-breeder]').select_option('anesia_seeds')
+   expect(page.locator('.cultivar-row')).to_have_count(122)
+   page.locator('[data-cultivar-search]').fill('Think Tank')
+   expect(page.locator('.cultivar-row')).to_have_count(2)
+   assert all('Anesia Seeds' in text for text in page.locator('.cultivar-row').all_text_contents())
+   page.screenshot(path=str(output/'anesia-library.png'))
    for target in ['monitoring','setup/hardware','setup/iot']:
     page.goto(base+'/#'+target);page.set_viewport_size({'width':390,'height':844})
     expect(page.locator('[data-view-title]')).to_be_visible()
     assert page.evaluate('document.documentElement.scrollWidth<=innerWidth'),target
     page.screenshot(path=str(output/(target.replace('/','-')+'-mobile.png')))
+    if target=='monitoring':
+     page.locator('[data-monitor-trend]').scroll_into_view_if_needed()
+     expect(page.locator('[data-trend-content] svg')).to_be_visible()
+     assert page.locator('.trend-plot').evaluate('e=>e.scrollWidth<=e.clientWidth')
+     assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
+     page.screenshot(path=str(output/'chart-mobile.png'))
    assert app.telemetry.history()[:len(old_history)]==old_history
    assert not any('/calibrate' in w or '/dosing/calibration/' in w or '/probe-setup' in w for w in writes),writes
    assert not errors,errors

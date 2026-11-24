@@ -1,6 +1,6 @@
 # Aktif yetiştirme günlüğü
 
-0.34.0.dev15 ile bütün yetiştirme tek alandadır. Sol menüden **Günlük,
+0.34.0.dev16 ile bütün yetiştirme tek alandadır. Sol menüden **Günlük,
 Bitkiler, Döngü ve Alan ayarları** doğrudan açılır. Alan seçimi veya alanlar
 arasında geçiş yoktur. Tek çadırın tek yetiştirme ortamı vardır. RDWC, coco veya toprak yöntemi,
 medya ve çalışma hacmi Alan ayarlarında bir kez düzenlenir. Ortam listesi,
@@ -91,6 +91,13 @@ temizle” döngü, bitki ve kayıt türü seçimini kaldırır; gün seçimi ko
 - **İzleme:** Canlı değerler ve ölçüm geçmişi. Satırda 4, 5 veya 6 küçük kart
   gösterilebilir. EC kartında TDS/ppm büyük, diğer kanallar yanında küçük görünür.
   Bağlantı hataları, geçersiz veya eskimiş ölçümler açıkça belirtilir.
+  Kartın **Grafik** düğmesi hemen altındaki grafiği açar. Ölçüm seçerek EC,
+  TDS, pH, sıcaklık ve diğer sensör kanallarının 1/6/24 saat veya 7/30 günlük
+  geçmişini görebilirsin. **Karşılaştır** aynı ölçüm ve birimdeki ikinci sensörü
+  ekler. Uzun aralıklar bütün dönemi kapsar; çizgi ölçüm ortalamalarını, soluk
+  aralık minimum–maksimum değerleri gösterir. Kesintiler birleştirilmez.
+  Grafik üzerinde gezinerek veya zaman çubuğuyla değerleri incele.
+  Açık İzleme ekranında grafik yaklaşık 30 saniyede bir yenilenir.
 - **Yerel donanım:** Kablolu kartı tara/tanımla; satırındaki **Kalibrasyon** ile
   Atlas işlemlerini aç. **Ayarlar** içinde cihaz adını ve kart seçeneklerini düzenle.
   Motor kartının **Ayarlar** bölümünde kanal bazında pompa kalibrasyonu vardır.
@@ -169,3 +176,12 @@ mobil görünümü kontrol eder. Canlı donanıma kalibrasyon/pompa komutu gönd
 Tek ortam davranışı `tests/test_single_environment.py` ile kontrol edilir.
 İkinci ortam API veya içe aktarma yoluyla da eklenemez. Bu kısıtlama cihaz
 sayısını sınırlamaz; her sensör, pompa ve IoT cihazı kendi kimliğiyle çalışır.
+
+### Bitki kütüphanesi
+
+Üretici / tohum bankası filtresi çeşitleri daraltır; arama bunun içinde çalışır.
+2026.11.25 katalog güncellemesi Anesia Seeds için 82 photoperiod ve 40 autoflower
+çeşit adı ekler. Anesia Seeds ve Amnesia Seeds ayrı üreticilerdir. İsimler ve
+kategori bilgisi üreticinin resmi kataloğundan gelir; karışık paketler çeşit
+olarak eklenmez. Kullanıcının değiştirdiği kayıtlar katalog güncellemesinde korunur.
+Bu katalog yalnızca kimlik bilgisidir; hedef değer veya otomasyon ayarı içermez.

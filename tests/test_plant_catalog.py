@@ -21,7 +21,7 @@ def test_default_catalog_contains_global_core_crops_and_cannabis():
     catalog = plant_catalog.default_plant_catalog()
 
     assert catalog["schema_version"] == 5
-    assert catalog["catalog_version"] == "2026.08.26"
+    assert catalog["catalog_version"] == "2026.11.25"
     assert set(catalog["records"]) >= {
         "tomato", "lettuce", "cannabis", "basil", "strawberry", "pepper", "cucumber"
     }
@@ -33,11 +33,11 @@ def test_default_catalog_contains_global_core_crops_and_cannabis():
     }
     cannabis = catalog["records"]["cannabis"]
     cultivars = cannabis["cultivars"]
-    assert len(cultivars) == 249
-    assert len({item["id"] for item in cultivars}) == 249
+    assert len(cultivars) == 371
+    assert len({item["id"] for item in cultivars}) == 371
     assert Counter(item["growth_type"] for item in cultivars) == {
-        "photoperiod": 143,
-        "autoflower": 106,
+        "photoperiod": 225,
+        "autoflower": 146,
     }
     assert Counter(item["breeder_id"] for item in cultivars) == {
         "barneys_farm": 83,
@@ -45,6 +45,7 @@ def test_default_catalog_contains_global_core_crops_and_cannabis():
         "royal_queen_seeds": 56,
         "fast_buds": 19,
         "sensi_seeds": 15,
+        "anesia_seeds": 122,
     }
     assert all(item["reference_url"].startswith("https://") for item in cultivars)
     assert {item["id"] for item in cannabis["growth_types"]} == {
@@ -79,9 +80,9 @@ def test_catalog_migration_preserves_edits_and_adds_missing_defaults():
     assert "lettuce" in catalog["records"]
     assert catalog["order"][:2] == ["my_plant", "tomato"]
     assert catalog["schema_version"] == 5
-    assert catalog["catalog_version"] == "2026.08.26"
+    assert catalog["catalog_version"] == "2026.11.25"
     assert catalog["breeders"]["royal_queen_seeds"]["name"] == "Royal Queen Seeds"
-    assert len(catalog["records"]["cannabis"]["cultivars"]) == 249
+    assert len(catalog["records"]["cannabis"]["cultivars"]) == 371
 
 
 def test_catalog_upgrade_preserves_builtin_edits_and_adds_new_offerings():
@@ -107,7 +108,7 @@ def test_catalog_upgrade_preserves_builtin_edits_and_adds_new_offerings():
     )
     assert preserved["name"] == "Benim Northern Light Auto kaydım"
     assert preserved["active"] is False
-    assert len(migrated) == 249
+    assert len(migrated) == 371
     assert any(item["id"] == "fast_buds_ztrawberriez_auto" for item in migrated)
 
 
@@ -174,14 +175,14 @@ def test_cultivation_plant_snapshot_keeps_identity_and_selected_genetics_only():
     )
 
     snapshot = plant_catalog.cultivation_plant_snapshot(
-        plant, cultivar, catalog_version="2026.08.26"
+        plant, cultivar, catalog_version="2026.11.25"
     )
 
     assert "profile" not in snapshot
     assert snapshot["cultivars"] == [cultivar]
-    assert snapshot["catalog_version"] == "2026.08.26"
+    assert snapshot["catalog_version"] == "2026.11.25"
     assert len(json.dumps(snapshot, ensure_ascii=False).encode()) < 16_384
-    assert len(plant["cultivars"]) == 249
+    assert len(plant["cultivars"]) == 371
 
 
 def test_standalone_identity_catalog_contains_no_grow_targets():

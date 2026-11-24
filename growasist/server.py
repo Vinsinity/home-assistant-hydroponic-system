@@ -54,6 +54,8 @@ def build_handler(
         "/assets/garden.css": (web_root / "garden.css", "text/css; charset=utf-8"),
         "/assets/notebook.js": (web_root / "notebook.js", "text/javascript; charset=utf-8"),
         "/assets/notebook.css": (web_root / "notebook.css", "text/css; charset=utf-8"),
+        "/assets/trends.js": (web_root / "trends.js", "text/javascript; charset=utf-8"),
+        "/assets/trends.css": (web_root / "trends.css", "text/css; charset=utf-8"),
         "/assets/tracking.css": (web_root / "tracking.css", "text/css; charset=utf-8"),
     }
 
@@ -157,6 +159,13 @@ def build_handler(
                         circuit_id=query.get("circuit_id", ""), cultivation_id=query.get("cultivation_id", ""),
                         hours=float(query.get("hours", 24)), limit=int(query.get("limit", 1600)),
                     )})
+                    return
+                if path == "/api/v1/telemetry/chart":
+                    self._send_json(HTTPStatus.OK, application.telemetry.chart(
+                        device_id=query.get("device_id", ""), channel_id=query.get("channel_id", ""),
+                        hours=float(query.get("hours", 24)), points=int(query.get("points", 480)),
+                        unit=query.get("unit"),
+                    ))
                     return
                 if path == "/api/v1/telemetry/days":
                     self._send_json(HTTPStatus.OK, application.telemetry.days(

@@ -45,6 +45,10 @@ DEFAULT_BREEDERS: dict[str, dict[str, Any]] = {
         "aliases": ["Barneys Farm", "Barney’s Farm"],
         "built_in": True,
     },
+    "anesia_seeds": {
+        "id": "anesia_seeds", "name": "Anesia Seeds", "kind": "breeder_seed_bank",
+        "website": "https://anesiaseeds.com/", "aliases": ["Anesia"], "built_in": True,
+    },
     "amnesia_seeds": {
         "id": "amnesia_seeds",
         "name": "Amnesia Seeds",

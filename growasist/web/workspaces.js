@@ -82,13 +82,15 @@ function monitoringCard(deviceId, rows) {
     ${secondary.length ? `<dl class="monitor-card-secondary">${secondary.map((r) => `<div data-monitor-channel="${html(r.channel_id)}" title="${html(monitoringChannelLabel(r) + ' · ' + (r.unit || '') + ' · ' + qualityLabel(r.quality) + ' · ' + readingAge(r))}"><dt>${html(({ec:"EC",salinity:"Tuz",specific_gravity:"SG"})[r.channel_id] || monitoringChannelLabel(r))}</dt><dd class="${["valid", "test"].includes(r.quality) ? "" : "reading-attention"}">${html(measurementValue(r))}${r.unit && r.unit !== "SG" ? ` <small>${html(r.unit)}</small>` : ""}</dd></div>`).join("")}</dl>` : ""}</div>
     ${error ? `<p class="monitor-card-error" title="${html(error)}">${html(error)}</p>` : ""}
     ${attention ? `<div class="monitor-card-status"><span class="reading-attention">${html(qualityLabel(quality))}</span></div>` : ""}
-    <footer><small>${html(readingAge(oldest))}</small><div>${primary.kind === "switch" && primary.controllable ? `<button type="button" class="secondary-button compact" data-switch="${html(deviceId)}" data-channel="${html(primary.channel_id)}" ${primary.quality === "valid" ? "" : "disabled"}>${primary.value ? "Kapat" : "Aç"}</button>` : ""}${primary.kind === "camera" ? `<button type="button" class="secondary-button compact" data-camera="${html(deviceId)}" data-channel="${html(primary.channel_id)}">Görüntü al</button>` : ""}<button type="button" class="text-button" data-monitor-open="${html(deviceId)}" aria-label="${html(name + ' ölçümleri ve geçmişi')}">Geçmiş <span aria-hidden="true">↗</span></button></div></footer>
+    <footer><small>${html(readingAge(oldest))}</small><div>${primary.kind === "switch" && primary.controllable ? `<button type="button" class="secondary-button compact" data-switch="${html(deviceId)}" data-channel="${html(primary.channel_id)}" ${primary.quality === "valid" ? "" : "disabled"}>${primary.value ? "Kapat" : "Aç"}</button>` : ""}${primary.kind === "camera" ? `<button type="button" class="secondary-button compact" data-camera="${html(deviceId)}" data-channel="${html(primary.channel_id)}">Görüntü al</button>` : ""}<button type="button" class="text-button" data-monitor-open="${html(deviceId)}" aria-label="${html(name + ' ölçümleri ve geçmişi')}">Grafik <span aria-hidden="true">↗</span></button></div></footer>
   </article>`;
 }
 
 function openMonitoringDevice(deviceId) {
   const rows = (state.telemetry || []).filter((r) => r.device_id === deviceId);
   if (!rows.length) { showToast("Bu cihaz için henüz ölçüm yok."); return; }
+  const primary=rows.find(r=>r.channel_id==="tds") || rows[0];
+  if(primary.kind==="sensor"&&currentView==="monitoring"&&focusMonitoringTrend(deviceId,primary.channel_id))return;
   openDialog({kicker:"İzleme",title:deviceLabel(deviceId),submitLabel:"Kapat",secondaryLabel:"İzlemeye dön",body:`<div class="monitor-device-inspector">${monitoringDevice(deviceId, rows)}</div>`,onSubmit:async () => dialog.close()});
   bindMonitoringActions(dialogBody);
 }
@@ -110,7 +112,7 @@ function hardwareDiagnostics(deviceId) {
 }
 
 function renderMonitoringWorkspace() {
-  viewContent.innerHTML = `<section class="ga-workspace monitoring-workspace" data-monitor-layout="${monitorColumns}"><div class="ga-toolbar"><label><span>Cihaz türü</span><select data-monitor-kind>${optionRows([["all","Tümü"],["sensor","Sensörler"],["switch","Anahtarlar"],["camera","Kameralar"]], monitorKind)}</select></label><fieldset class="monitor-layout"><legend>Satırda kart</legend><div>${[4,5,6].map((count) => `<button type="button" data-monitor-columns="${count}" aria-pressed="${count === monitorColumns}" aria-label="Satırda ${count} kart">${count}</button>`).join("")}</div></fieldset><div class="ga-actions"><button class="secondary-button" data-monitor-refresh>Şimdi oku</button></div></div><div class="monitor-grid-caption"><p data-monitor-count></p><small>Canlı ölçümler · Geçmiş için kartı aç</small></div><div class="monitor-grid" data-live-readings></div><div data-monitor-empty></div></section>`;
+  viewContent.innerHTML = `<section class="ga-workspace monitoring-workspace" data-monitor-layout="${monitorColumns}"><div class="ga-toolbar"><label><span>Cihaz türü</span><select data-monitor-kind>${optionRows([["all","Tümü"],["sensor","Sensörler"],["switch","Anahtarlar"],["camera","Kameralar"]], monitorKind)}</select></label><fieldset class="monitor-layout"><legend>Satırda kart</legend><div>${[4,5,6].map((count) => `<button type="button" data-monitor-columns="${count}" aria-pressed="${count === monitorColumns}" aria-label="Satırda ${count} kart">${count}</button>`).join("")}</div></fieldset><div class="ga-actions"><button class="secondary-button" data-monitor-refresh>Şimdi oku</button></div></div><div class="monitor-grid-caption"><p data-monitor-count></p><small>Canlı ölçümler · Grafik için karttan seç</small></div><div class="monitor-grid" data-live-readings></div><div data-monitor-empty></div><section class="trend-workspace" data-monitor-trend aria-label="Ölçüm grafikleri"></section></section>`;
   viewContent.querySelectorAll("[data-monitor-columns]").forEach((button) => button.onclick = () => {
     monitorColumns = Number(button.dataset.monitorColumns);
     try { localStorage.setItem(monitorColumnsKey, String(monitorColumns)); } catch (_) {}
@@ -125,6 +127,7 @@ function renderMonitoringWorkspace() {
     finally { button.disabled = false; button.textContent = "Şimdi oku"; }
   };
   updateLiveReadings();
+  monitoringTrend=new ReadingTrend(viewContent.querySelector("[data-monitor-trend]"));
 }
 
 function updateLiveReadings() {
@@ -155,7 +158,10 @@ async function refreshLiveReadings() {
   try {
     const result = await api("/api/v1/telemetry/latest");
     state.telemetry = result.readings; state.monitoring = result.monitoring;
-    if (!dialog.open && currentView === "monitoring") updateLiveReadings();
+    if (!dialog.open && currentView === "monitoring") {
+      updateLiveReadings();
+      if(monitoringTrend?.root.isConnected && monitoringTrend.content?.getAttribute("aria-busy")!=="true" && Date.now()-monitoringTrend.loadedAt>30000)monitoringTrend.load();
+    }
     if (!dialog.open && ["today", "journal"].includes(currentView)) {
       const readings = viewContent.querySelector('[data-nb-readings]');
       if (readings) readings.innerHTML = nbReadings();
@@ -166,32 +172,10 @@ async function refreshLiveReadings() {
 }
 setInterval(() => { if (["today", "journal", "monitoring"].includes(currentView) && !document.hidden) refreshLiveReadings().catch(() => {}); }, 10000);
 
-async function openReadingHistory(deviceId, channelId) {
-  openDialog({kicker:deviceLabel(deviceId),title:"Ölçüm geçmişi",submitLabel:"Kapat",body:`<label><span>Zaman aralığı</span><select data-history-period><option value="24">Son 24 saat</option><option value="168">Son 7 gün</option><option value="720">Son 30 gün</option></select></label><div data-history-chart><p class="ga-muted">Yükleniyor…</p></div>`,onSubmit:async () => dialog.close()});
-  const panel = dialogBody.querySelector("[data-history-chart]");
-  const load = async () => {
-    const hours = Number(dialogBody.querySelector("[data-history-period]")?.value || 24);
-    const result = await api(`/api/v1/telemetry/history?${new URLSearchParams({device_id:deviceId,channel_id:channelId,hours,limit:10000})}`);
-    if (!panel.isConnected) return;
-    const samples = result.samples;
-    const numeric = (s) => ["valid", "test"].includes(s.quality) && typeof s.value === "number";
-    const valid = samples.filter(numeric);
-    if (!valid.length) { panel.innerHTML = '<p class="ga-empty">Bu zaman aralığında sayısal ölçüm yok.</p>'; return; }
-    const values = valid.map((s) => s.value), low = Math.min(...values), high = Math.max(...values);
-    const end = Date.now(), start = end - hours * 3600000;
-    const x = (s) => 45 + (Date.parse(s.observed_at) - start) / (end - start) * 710;
-    const y = (s) => 210 - (s.value - low) / (high - low || 1) * 165;
-    const segments = []; let current = [], previous = null;
-    for (const sample of samples) {
-      if (!numeric(sample) || (previous && sample.quality !== previous.quality) || (previous && Date.parse(sample.observed_at) - Date.parse(previous.observed_at) > Number(previous.stale_after_seconds || 90) * 1000)) { if (current.length) segments.push(current); current = []; }
-      if (numeric(sample)) current.push(sample);
-      previous = sample;
-    }
-    if (current.length) segments.push(current);
-    panel.innerHTML = `<svg class="history-chart" viewBox="0 0 800 255" role="img" aria-label="${html(channelId)} geçmişi; veri boşlukları kesik bırakılır"><line x1="45" y1="220" x2="755" y2="220"/><text x="45" y="22">${html(high.toFixed(2))} ${html(valid[0].unit || "")}</text><text x="45" y="247">${html(new Date(start).toLocaleString("tr-TR"))}</text><text x="755" y="247" text-anchor="end">Şimdi</text>${segments.map((segment) => segment.length > 1 ? `<polyline points="${segment.map((s) => `${x(s).toFixed(1)},${y(s).toFixed(1)}`).join(" ")}"/>` : `<circle cx="${x(segment[0]).toFixed(1)}" cy="${y(segment[0]).toFixed(1)}" r="3"/>`).join("")}</svg><p class="ga-muted">${valid.length} sayısal ölçümü · En düşük ${html(low)} · En yüksek ${html(high)} ${html(valid[0].unit || "")}. ${samples.length >= 10000 ? "En yeni 10.000 kayıt gösteriliyor. " : ""}Günlük ortalamalar, kaydedildiği anda ortama bağlı geçerli ölçümlerden hesaplanır.</p>`;
-  };
-  dialogBody.querySelector("[data-history-period]").onchange = () => load().catch((error) => {panel.textContent = error.message;});
-  await load().catch((error) => {panel.textContent = error.message;});
+function openReadingHistory(deviceId, channelId) {
+  if(currentView==='monitoring'&&focusMonitoringTrend(deviceId,channelId)){dialog.close();return;}
+  openDialog({kicker:deviceLabel(deviceId),title:'Ölçüm geçmişi',submitLabel:'Kapat',body:'<section class="trend-workspace" data-dialog-trend></section>',onSubmit:async()=>dialog.close()});
+  new ReadingTrend(dialogBody.querySelector('[data-dialog-trend]'),{primary:JSON.stringify([deviceId,channelId]),compare:''});
 }
 
 function openSwitchConfirmation(deviceId, channelId) {

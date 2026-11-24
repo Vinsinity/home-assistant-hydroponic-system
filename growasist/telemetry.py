@@ -218,6 +218,70 @@ class TelemetryStore:
             args.extend([item["circuit_id"], start, end])
         return "(" + " OR ".join(clauses) + ")" if clauses else "0", args
 
+    def chart(self, *, device_id: str, channel_id: str, hours: float = 24,
+              points: int = 480, unit: str | None = None) -> dict[str, Any]:
+        """Read the whole interval with bounded output, retaining extrema and gaps."""
+        if not device_id or not channel_id:
+            raise ValueError('Grafik için cihaz ve ölçüm seçin')
+        hours = float(hours)
+        if not math.isfinite(hours) or not 0.1 <= hours <= 2160:
+            raise ValueError('Grafik aralığı 0,1–2160 saat olmalı')
+        points = max(60, min(1000, int(points)))
+        end = datetime.now(timezone.utc).timestamp()
+        start, width = end - hours * 3600, hours * 3600 / points
+        buckets: dict[int, dict[str, Any]] = {}
+        count = invalid = excluded = 0
+        total = 0.0
+        low = high = last = previous = None
+        interrupted = True
+        with self.connection() as db:
+            if unit is None:
+                latest = db.execute('SELECT payload FROM telemetry_samples WHERE device_id=? AND channel_id=? ORDER BY observed_epoch DESC,sequence DESC LIMIT 1', (device_id, channel_id)).fetchone()
+                unit = str(json.loads(latest['payload']).get('unit', '')) if latest else ''
+            rows = db.execute('SELECT observed_epoch,payload FROM telemetry_samples WHERE device_id=? AND channel_id=? AND observed_epoch>=? AND observed_epoch<=? ORDER BY observed_epoch,sequence', (device_id, channel_id, start, end))
+            for row in rows:
+                sample, stamp = json.loads(row['payload']), row['observed_epoch']
+                index = min(points - 1, int((stamp - start) / width))
+                value = sample.get('value')
+                valid = (sample.get('kind', 'sensor') == 'sensor' and
+                         sample.get('quality') in {'valid', 'test'} and
+                         isinstance(value, (float, int)) and not isinstance(value, bool) and math.isfinite(value))
+                if str(sample.get('unit', '')) != unit:
+                    excluded += 1
+                    valid = False
+                elif not valid:
+                    invalid += 1
+                if not valid:
+                    interrupted = True
+                    if index in buckets:
+                        buckets[index]['break_after'] = True
+                    continue
+                gap = interrupted or (previous is not None and stamp - previous[0] > previous[1])
+                bucket = buckets.get(index)
+                if bucket is None:
+                    bucket = buckets[index] = {'from': start + index * width, 'to': start + (index + 1) * width,
+                        'timestamp': stamp, 'first_timestamp': stamp, 'min': value, 'max': value,
+                        'sum': 0.0, 'count': 0, 'break_before': gap, 'break_after': False}
+                elif gap:
+                    # A gap inside a reduced bucket must not become a continuous line.
+                    bucket.update(break_before=True, break_after=True)
+                bucket.update(timestamp=stamp, min=min(bucket['min'], value), max=max(bucket['max'], value))
+                bucket['sum'] += value
+                bucket['count'] += 1
+                count += 1
+                total += value
+                low = value if low is None else min(low, value)
+                high = value if high is None else max(high, value)
+                last = {'value': value, 'timestamp': stamp}
+                previous = (stamp, sample.get('stale_after_seconds') or 90)
+                interrupted = False
+        for bucket in buckets.values():
+            bucket['value'] = bucket.pop('sum') / bucket['count']
+        return {'device_id': device_id, 'channel_id': channel_id, 'unit': unit,
+                'from': start, 'to': end, 'bucket_seconds': width, 'points': list(buckets.values()),
+                'summary': {'count': count, 'invalid_count': invalid, 'excluded_unit_count': excluded,
+                            'min': low, 'max': high, 'mean': total / count if count else None, 'last': last}}
+
     def days(self, *, timezone_name="Europe/Istanbul", cultivation_id="", before="", placements=None, area_id=""):
         tz = ZoneInfo(timezone_name)
         conditions, args = ["1"], []

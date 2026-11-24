@@ -317,7 +317,7 @@ function renderPlants(panel) {
         ${field("plant","name","Görünen ad",plant.name)}${field("plant","english_name","İngilizce ad",plant.english_name)}${field("plant","botanical_name","Botanik ad",plant.botanical_name)}
         ${field("plant","category","Kategori",plant.category)}<label class="wide"><span>Not</span><textarea name="plant.notes">${html(plant.notes)}</textarea></label>
       </div></section>
-      ${plant.cultivars?.length ? `<section class="cultivar-library"><header><div><h3>Çeşit / strain kütüphanesi</h3><p>${html(plant.cultivars.length)} kayıt · katalog ${html(state.plant_catalog.catalog_version || "yerel")}. Tamamı aranabilir.</p></div><input type="search" data-cultivar-search placeholder="Northern Light, Purple Haze…"></header><div class="cultivar-rows" data-cultivar-list>${cultivarRows(plant, breeders)}</div></section>` : ""}
+      ${plant.cultivars?.length ? `<section class="cultivar-library"><header><div><h3>Çeşit / strain kütüphanesi</h3><p>${html(plant.cultivars.length)} kayıt · katalog ${html(state.plant_catalog.catalog_version || "yerel")}. Tamamı aranabilir.</p></div><div class="cultivar-filters"><label><span>Üretici / tohum bankası</span><select data-cultivar-breeder>${optionRows([["","Tüm üreticiler"],...Object.values(breeders).filter(b=>plant.cultivars.some(c=>c.breeder_id===b.id)).map(b=>[b.id,b.name])],"")}</select></label><label><span>Çeşit ara</span><input type="search" data-cultivar-search placeholder="Çeşit veya üretici ara"></label></div></header><div class="cultivar-rows" data-cultivar-list>${cultivarRows(plant, breeders)}</div></section>` : ""}
     </form>
   </div>`;
   panel.querySelectorAll("[data-plant-id]").forEach((button) => button.addEventListener("click", () => { selectedPlantId = button.dataset.plantId; renderSetup(); }));
@@ -327,9 +327,9 @@ function renderPlants(panel) {
   });
   panel.querySelector("[data-add-plant]").addEventListener("click", openAddPlantDialog);
   panel.querySelector("[data-plant-form]").addEventListener("submit", savePlant);
-  panel.querySelector("[data-cultivar-search]")?.addEventListener("input", (event) => {
-    panel.querySelector("[data-cultivar-list]").innerHTML = cultivarRows(plant, breeders, event.target.value);
-  });
+  const filterCultivars=()=>{panel.querySelector("[data-cultivar-list]").innerHTML=cultivarRows(plant,breeders,panel.querySelector("[data-cultivar-search]").value,panel.querySelector("[data-cultivar-breeder]").value);};
+  panel.querySelector("[data-cultivar-search]")?.addEventListener("input",filterCultivars);
+  panel.querySelector("[data-cultivar-breeder]")?.addEventListener("change",filterCultivars);
 }
 
 function renderProfiles(panel) {
@@ -364,9 +364,9 @@ function renderProfiles(panel) {
   panel.querySelector("[data-profile-form]").addEventListener("submit", saveProfile);
 }
 
-function cultivarRows(plant, breeders, query = "") {
+function cultivarRows(plant, breeders, query = "", breederId = "") {
   const search = query.trim().toLowerCase();
-  const rows = (plant.cultivars || []).filter((item) => !search || `${item.name} ${item.growth_type} ${breeders[item.breeder_id]?.name || ""}`.toLowerCase().includes(search));
+  const rows = (plant.cultivars || []).filter(item=>!breederId||item.breeder_id===breederId).filter((item) => !search || `${item.name} ${item.growth_type} ${breeders[item.breeder_id]?.name || ""}`.toLowerCase().includes(search));
   return rows.length ? rows.map((item) => `<div class="cultivar-row"><b>${html(item.name)}</b><span>${html(item.growth_type === "autoflower" ? "Autoflower" : "Photoperiod")}</span><small>${html(breeders[item.breeder_id]?.name || "Kaynak belirtilmedi")}</small></div>`).join("") : '<p class="empty-list">Eşleşen çeşit yok.</p>';
 }
 
