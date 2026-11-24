@@ -567,16 +567,12 @@ function renderHardware(panel) {
   const health = i2cRegistry.health || {};
   const i2cScan = i2cRegistry.last_scan;
   const onlineCount = assignments.filter((item) => i2cCandidate(item.address)?.online).length;
-  panel.innerHTML = `<section class="hardware-section wired-hardware"><header class="section-head"><div><h3>Raspberry Pi bağlantı hattı</h3><small>Kartı bağla, tara ve bulunan cihazı onayla</small></div><button class="primary-button compact" type="button" data-i2c-scan>Donanımı tara</button></header>
-      <div class="hardware-busline ${health.available ? "bus-online" : "bus-offline"}">
-        <div class="bus-origin"><span class="pi-port">I²C</span><div><b>Raspberry Pi</b><small>${html(health.path || `/dev/i2c-${hardware.i2c_bus ?? 1}`)}</small></div></div>
-        <div class="bus-track" aria-hidden="true"><i></i><i></i><i></i></div>
-        <div class="bus-metrics"><span><b>${health.available ? "Hazır" : "Bağlantı yok"}</b><small>${html(health.error || "I²C hattı erişilebilir")}</small></span><span><b>${onlineCount}/${assignments.length}</b><small>tanımlı cihaz çevrimiçi</small></span><span><b>${newI2cCandidates.length}</b><small>yeni cihaz bulundu</small></span></div>
-      </div>
-      <div class="subsection-label"><b>Tanımlı kablolu cihazlar</b><small>${assignments.length}</small></div>
-      <div class="record-ledger">${assignments.length ? assignments.map((item) => hardwareAssignmentRow(item, i2cCandidate(item.address))).join("") : '<p class="empty-list">Henüz tanımlı cihaz yok. Kartları Raspberry Pi üzerine bağlayıp tarayın.</p>'}</div>
-      ${newI2cCandidates.length ? `<div class="detected-strip"><header><b>Yeni bulunanlar</b><small>Adres otomatik okundu; yalnızca kart tipini doğrulayın.</small></header><div class="record-ledger">${newI2cCandidates.map(hardwareCandidateRow).join("")}</div></div>` : ""}
-      <details class="advanced-settings"><summary>Bağlantı ayrıntıları</summary><form class="hardware-connection-form" data-hardware-base><label><span>I²C veri yolu</span><input name="i2c_bus" type="number" min="0" max="255" value="${html(hardware.i2c_bus ?? 1)}"></label><label><span>Okuma aralığı · saniye</span><input name="poll_interval" type="number" min="10" max="300" value="${html(hardware.poll_interval ?? 30)}"></label><button class="secondary-button" type="submit">Kaydet</button></form><p class="connection-footnote">Son tarama: ${html(i2cScan?.finished_at ? String(i2cScan.finished_at).replace("T", " ").slice(0, 19) : "—")}</p></details></section>`;
+  panel.innerHTML = `<section class="hardware-section wired-hardware compact-controls"><header class="control-toolbar"><div><h3>Bağlı kartlar</h3><small>${onlineCount}/${assignments.length} çevrimiçi${newI2cCandidates.length ? ` · ${newI2cCandidates.length} yeni kart` : ""}</small></div><div class="ga-actions"><button class="text-button" type="button" data-hardware-monitor>Ölçümleri aç →</button><button class="primary-button compact" type="button" data-i2c-scan>Donanımı tara</button></div></header>
+    <div class="control-status-line"><span class="${health.available ? "reading-valid" : "reading-attention"}">I²C · ${health.available ? "Hazır" : "Bağlantı yok"}</span><code>${html(health.path || `/dev/i2c-${hardware.i2c_bus ?? 1}`)}</code>${health.error ? `<strong class="reading-attention">${html(health.error)}</strong>` : ""}<small>Son tarama: ${html(i2cScan?.finished_at ? new Date(i2cScan.finished_at).toLocaleString("tr-TR") : "Henüz yapılmadı")}</small></div>
+    <div class="record-ledger">${assignments.length ? assignments.map((item) => hardwareAssignmentRow(item, i2cCandidate(item.address))).join("") : '<p class="empty-list">Henüz tanımlı kart yok. Kartı bağladıktan sonra donanımı tara.</p>'}</div>
+    ${newI2cCandidates.length ? `<section class="control-new-devices"><div class="subsection-label"><b>Yeni bulunan kartlar</b><small>${newI2cCandidates.length} · Kart tipini doğrula</small></div><div class="record-ledger">${newI2cCandidates.map(hardwareCandidateRow).join("")}</div></section>` : ""}
+    <details class="advanced-settings control-details"><summary>Bağlantı ayarları</summary><form class="hardware-connection-form" data-hardware-base><label><span>I²C veri yolu</span><input name="i2c_bus" type="number" min="0" max="255" value="${html(hardware.i2c_bus ?? 1)}"></label><label><span>Okuma aralığı · saniye</span><input name="poll_interval" type="number" min="10" max="300" value="${html(hardware.poll_interval ?? 30)}"></label><button class="secondary-button" type="submit">Kaydet</button></form></details></section>`;
+  panel.querySelector("[data-hardware-monitor]").onclick = () => navigateTo("monitoring");
   panel.querySelector("[data-hardware-base]").addEventListener("submit", saveHardwareBase);
   panel.querySelector("[data-i2c-scan]").addEventListener("click", scanI2C);
   panel.querySelectorAll("[data-hardware-address]").forEach((button) => button.addEventListener("click", () => { const item = assignments.find((entry) => entry.address === Number(button.dataset.hardwareAddress)); openI2CDeviceDialog(i2cCandidate(item.address), item); }));
@@ -592,44 +588,59 @@ function hardwareCandidateRow(item) {
   return `<button type="button" class="record-row hardware-row discovered" data-i2c-candidate="${html(item.id)}"><span class="record-code">${html(item.address_hex)}</span><span><b>${html(item.model || item.chip)}</b><small>${html(item.chip)}${item.firmware ? ` · ${html(item.firmware)}` : ""}</small></span><span class="support-state supported">Fiziksel olarak bulundu</span><em>Tanımla</em></button>`;
 }
 
+const iotListUI = { search: "", filter: "all" };
 function renderIoT(panel) {
   const registry = state.device_registry || {};
-  const devices = Object.values(registry.devices || {}).sort((left, right) => Number(right.online) - Number(left.online) || String(left.name).localeCompare(String(right.name)));
-  const candidates = Object.values(registry.candidates || {}).sort((left, right) => Number(right.online) - Number(left.online) || Number(right.identity_confidence || 0) - Number(left.identity_confidence || 0) || String(left.host).localeCompare(String(right.host), undefined, { numeric: true }));
-  const growCandidates = candidates.filter((item) => ["grow_iot", "possible_iot"].includes(item.category));
-  const inventory = candidates.filter((item) => !["grow_iot", "possible_iot"].includes(item.category));
+  const devices = Object.values(registry.devices || {}).sort((a,b) => Number(b.online)-Number(a.online) || String(a.name).localeCompare(String(b.name)));
+  const candidates = Object.values(registry.candidates || {}).sort((a,b) => Number(b.online)-Number(a.online) || Number(b.identity_confidence || 0)-Number(a.identity_confidence || 0) || String(a.host).localeCompare(String(b.host),undefined,{numeric:true}));
+  const growCandidates = candidates.filter((item) => ["grow_iot","possible_iot"].includes(item.category));
+  const inventory = candidates.filter((item) => !["grow_iot","possible_iot"].includes(item.category));
   const scan = registry.last_scan;
-  const protocolLabels = { shelly_http: "Shelly", shelly_mdns: "mDNS", tplink_udp: "Tapo", tuya_udp_broadcast: "Tuya", matter_mdns: "Matter", ssdp: "SSDP", upnp_description: "UPnP", arp_neighbor: "Ağ komşuları", tcp_probe: "Yerel portlar", http_mdns: "mDNS", homekit_mdns: "HomeKit" };
-  const methods = Object.entries(scan?.protocol_counts || {}).filter(([, count]) => count).map(([method, count]) => `<span>${html(protocolLabels[method] || method)} <b>${html(count)}</b></span>`).join("");
-  panel.innerHTML = `<section class="iot-workbench">
-    <header class="iot-scan-hero">
-      <div class="network-radar ${scan ? "has-scan" : ""}" aria-hidden="true"><i></i><i></i><span>RF</span></div>
-      <div class="iot-scan-copy"><span class="kicker">YEREL IoT KEŞFİ</span><h3>IoT cihazlarını bul</h3><p>Cihazların yerel keşif yanıtlarından marka, model ve bağlantı türünü bul. Kontrol yeteneği bağlantı kurulunca doğrulanır.</p><div class="protocol-strip">${methods || "<span>mDNS</span><span>SSDP</span><span>Tapo</span><span>Tuya</span><span>MAC üreticisi</span>"}</div></div>
-      <div class="scan-actions"><dl><div><dt>Son taramada görülen</dt><dd>${html(scan?.observed_host_count ?? "—")}</dd></div><div><dt>Kimliği bulunan</dt><dd>${html(scan?.recognized_count ?? "—")}</dd></div><div><dt>Son taramadaki IoT</dt><dd>${html(scan?.grow_candidate_count ?? "—")}</dd></div></dl><label><span>Tarama kapsamı</span><select data-network-mode><option value="iot">IoT keşfi · önerilen</option><option value="inventory">Geniş ağ envanteri · adreslerde port kontrolü</option></select></label><button class="primary-button" type="button" data-network-scan>${scan ? "Yeniden tara" : "Ağı tara"}</button></div>
-    </header>
-    <div class="iot-scan-note"><span>${scan ? `Son tarama ${html(String(scan.finished_at || "").replace("T", " ").slice(0, 16))} · ${html(scan.duration_ms || 0)} ms` : "IoT keşfi, ağın tüm adreslerinde port taraması yapmaz."}</span><small>${scan?.mode === "inventory" || (scan && !scan.mode) ? "Son tarama: geniş ağ envanteri. " : "Son tarama: protokol keşfi. "}Pilli sensörleri uyandırıp tarayın; uyuyan cihazların önceki kaydı korunur.</small></div>
-    <div class="ga-actions"><button type="button" class="secondary-button" data-open-connections>Bağlantı bilgileri ve sürücüler →</button></div><div class="iot-tools"><label><span>Cihaz ara</span><input type="search" placeholder="Ad, marka, model, IP veya MAC" data-iot-search></label><label><span>Göster</span><select data-iot-filter><option value="all">Tüm cihazlar</option><option value="grow">IoT adayları</option><option value="identified">Kimliği bulunanlar</option><option value="unknown">Kimliği belirsizler</option></select></label></div>
-    ${devices.length ? `<section class="iot-list-section approved-iot"><div class="subsection-label"><b>Tanımladığım cihazlar</b><small>${devices.length}</small></div><div class="record-ledger">${devices.map(networkDeviceRow).join("")}</div></section>` : ""}
-    <section class="iot-list-section"><div class="subsection-label"><b>Yetiştirmede kullanılabilecek adaylar</b><small>${growCandidates.length}</small></div><div class="record-ledger">${growCandidates.length ? growCandidates.map(networkCandidateRow).join("") : '<p class="empty-list">Henüz bir IoT adayı bulunamadı. Cihazı uyandırıp yeniden tarayın.</p>'}</div></section>
-    <details class="network-inventory"><summary><span>Ağdaki diğer cihazlar</span><small>${inventory.length} cihaz · yanlış marka tahmini yapılmadan listelenir</small></summary><div class="record-ledger">${inventory.length ? inventory.map(networkCandidateRow).join("") : '<p class="empty-list">Başka ağ cihazı görülmedi.</p>'}</div></details>
+  const protocolLabels = {shelly_http:"Shelly",shelly_mdns:"mDNS",tplink_udp:"Tapo",tuya_udp_broadcast:"Tuya",matter_mdns:"Matter",ssdp:"SSDP",upnp_description:"UPnP",arp_neighbor:"Ağ komşuları",tcp_probe:"Yerel portlar",http_mdns:"mDNS",homekit_mdns:"HomeKit"};
+  const methods = Object.entries(scan?.protocol_counts || {}).filter(([,count]) => count).map(([method,count]) => `<span>${html(protocolLabels[method] || method)} <b>${html(count)}</b></span>`).join("");
+  const group = (title,items,renderer) => `<section class="iot-list-section" data-iot-group><div class="subsection-label"><b>${title}</b><small data-iot-group-count>${items.length}</small></div><div class="record-ledger">${items.map(renderer).join("")}</div></section>`;
+  panel.innerHTML = `<section class="iot-workbench compact-controls">
+    <header class="control-toolbar"><div><h3>Yerel ağ cihazları</h3><small>${devices.length} tanımlı · ${growCandidates.length} IoT adayı</small></div><div class="ga-actions"><button class="secondary-button" type="button" data-open-connections>Bağlantılar ve sürücüler</button><button class="primary-button" type="button" data-network-scan>${scan ? "Yeniden tara" : "Cihazları bul"}</button></div></header>
+    <div class="iot-tools"><label><span>Cihaz ara</span><input type="search" placeholder="Ad, marka, model, IP veya MAC" value="${html(iotListUI.search)}" data-iot-search></label><label><span>Göster</span><select data-iot-filter>${optionRows([["all","Tüm cihazlar"],["grow","IoT adayları"],["identified","Kimliği bulunanlar"],["unknown","Kimliği belirsizler"]],iotListUI.filter)}</select></label><label><span>Tarama kapsamı</span><select data-network-mode><option value="iot">IoT keşfi</option><option value="inventory">Geniş ağ envanteri</option></select></label></div>
+    <details class="control-details iot-discovery-details"><summary>Keşif ayrıntıları <span>${scan?.finished_at ? html(new Date(scan.finished_at).toLocaleString("tr-TR")) : "Henüz taranmadı"}</span></summary><div class="control-detail-body"><p>IoT keşfi, protokol yanıtlarını kullanır. Geniş ağ envanteri ayrıca ağ adreslerinde port kontrolü yapar.</p><p>Son tarama: ${scan ? (scan.mode === "iot" ? "IoT keşfi" : "Geniş ağ envanteri") : "—"} · ${html(scan?.observed_host_count ?? "—")} cihaz görüldü · ${html(scan?.recognized_count ?? "—")} kimlik bulundu · ${html(scan?.grow_candidate_count ?? "—")} IoT adayı · ${html(scan?.duration_ms ?? "—")} ms</p><div class="protocol-strip">${methods}</div><p>Pilli sensörleri uyandırıp tara; önceki keşif kayıtları korunur. Marka/model bilgisi, cihazın kontrol edilebildiği anlamına gelmez.</p></div></details>
+    ${devices.length ? group("Tanımladığım cihazlar",devices,networkDeviceRow) : ""}
+    ${growCandidates.length ? group("IoT adayları",growCandidates,networkCandidateRow) : '<p class="empty-list" data-iot-initial-empty>Henüz bir IoT adayı bulunamadı. Cihazı uyandırıp yeniden tara.</p>'}
+    <details class="network-inventory" data-iot-inventory><summary><span>Ağdaki diğer cihazlar</span><small data-iot-inventory-count>${inventory.length}</small></summary><div class="record-ledger">${inventory.map(networkCandidateRow).join("") || '<p class="empty-list">Başka ağ cihazı görülmedi.</p>'}</div></details>
+    <p class="empty-list" data-iot-no-results hidden>Bu arama ve filtreye uyan cihaz yok.</p>
   </section>`;
   panel.querySelector("[data-open-connections]").onclick = () => navigateTo("connections");
-  panel.querySelector("[data-network-scan]").addEventListener("click", scanNetwork);
-  panel.querySelectorAll("[data-network-candidate]").forEach((button) => button.addEventListener("click", () => openNetworkDeviceDialog(candidates.find((item) => item.id === button.dataset.networkCandidate))));
-  panel.querySelectorAll("[data-network-device]").forEach((button) => button.addEventListener("click", () => openNetworkDeviceDialog(devices.find((item) => item.id === button.dataset.networkDevice))));
+  panel.querySelector("[data-network-scan]").addEventListener("click",scanNetwork);
+  panel.querySelectorAll("[data-network-candidate]").forEach((b) => b.onclick = () => openNetworkDeviceDialog(candidates.find((item) => item.id === b.dataset.networkCandidate)));
+  panel.querySelectorAll("[data-network-device]").forEach((b) => b.onclick = () => openNetworkDeviceDialog(devices.find((item) => item.id === b.dataset.networkDevice)));
   const applyFilter = () => {
-    const query = panel.querySelector("[data-iot-search]").value.trim().toLocaleLowerCase("tr");
-    const filter = panel.querySelector("[data-iot-filter]").value;
+    iotListUI.search = panel.querySelector("input[data-iot-search]").value;
+    iotListUI.filter = panel.querySelector("[data-iot-filter]").value;
+    const query = iotListUI.search.trim().toLocaleLowerCase("tr"), filter = iotListUI.filter;
+    const filtered = Boolean(query || filter !== "all");
+    let visible = 0;
     panel.querySelectorAll("[data-iot-row]").forEach((row) => {
-      const matchesQuery = !query || row.dataset.iotSearch.includes(query);
-      const confidence = Number(row.dataset.iotConfidence || 0);
-      const category = row.dataset.iotCategory;
-      const matchesFilter = filter === "all" || (filter === "grow" && ["grow_iot","possible_iot"].includes(category)) || (filter === "identified" && confidence >= 70) || (filter === "unknown" && confidence < 70);
-      row.hidden = !(matchesQuery && matchesFilter);
+      const confidence = Number(row.dataset.iotConfidence || 0), category = row.dataset.iotCategory;
+      const match = filter === "all" || (filter === "grow" && ["grow_iot","possible_iot"].includes(category)) || (filter === "identified" && confidence >= 70) || (filter === "unknown" && confidence < 70);
+      row.hidden = !((!query || row.dataset.iotSearch.includes(query)) && match);
+      if (!row.hidden) visible++;
     });
+    panel.querySelectorAll("[data-iot-group]").forEach((section) => {
+      const rows = section.querySelectorAll("[data-iot-row]"), count = [...rows].filter((r) => !r.hidden).length;
+      section.hidden = !count;
+      section.querySelector("[data-iot-group-count]").textContent = filtered ? `${count} / ${rows.length}` : count;
+    });
+    const other = panel.querySelector("[data-iot-inventory]"), rows = other.querySelectorAll("[data-iot-row]");
+    const count = [...rows].filter((r) => !r.hidden).length;
+    other.hidden = filtered && !count;
+    other.open = filtered && count > 0;
+    other.querySelector("[data-iot-inventory-count]").textContent = filtered ? `${count} / ${rows.length}` : rows.length;
+    panel.querySelector("[data-iot-no-results]").hidden = !filtered || visible > 0;
+    const initialEmpty = panel.querySelector("[data-iot-initial-empty]");
+    if (initialEmpty) initialEmpty.hidden = filtered;
   };
-  panel.querySelector("[data-iot-search]").addEventListener("input", applyFilter);
-  panel.querySelector("[data-iot-filter]").addEventListener("change", applyFilter);
+  panel.querySelector("input[data-iot-search]").addEventListener("input",applyFilter);
+  panel.querySelector("[data-iot-filter]").addEventListener("change",applyFilter);
+  applyFilter();
 }
 
 function networkCandidateRow(item) {
@@ -637,9 +648,8 @@ function networkCandidateRow(item) {
   const identitySource = item.identity_source || (["shelly_rpc", "tplink_discovery"].includes(item.protocol) ? "device_response" : "protocol_hint");
   const support = !item.online ? "Son taramada görülmedi · önceki kayıt" : identitySource === "user_confirmed" ? "Kullanıcının tanımı" : identitySource === "device_response" ? "Cihazın bildirdiği kimlik" : "Ürün kimliği doğrulanmadı";
   const mark = item.vendor === "Unknown" ? "?" : (item.vendor || "?").slice(0,2).toUpperCase();
-  const evidence = (item.evidence || [item.protocol]).slice(0,2).join(" · ");
   const search = `${item.name || ""} ${item.vendor || ""} ${item.manufacturer || ""} ${item.model || ""} ${item.host || ""} ${item.mac || ""}`.toLocaleLowerCase("tr");
-  return `<button type="button" class="network-row ${item.online ? "" : "offline"}" data-network-candidate="${html(item.id)}" data-iot-row data-iot-search="${html(search)}" data-iot-category="${html(item.category || "unknown")}" data-iot-confidence="${confidence}"><span class="vendor-mark">${html(mark)}</span><span><b>${html(item.name || item.model || item.host)}</b><small>${html(item.vendor === "Unknown" ? "Ürün markası bilinmiyor" : item.vendor)}${item.model ? ` · ${html(item.model)}` : ""}</small></span><span><b>${html(item.host)}</b><small>${html(item.mac || "MAC bilinmiyor")}</small></span><span><small>${html(evidence)}</small><span class="support-state ${confidence >= 70 ? "supported" : "limited"}">${html(support)}</span></span><em>${confidence >= 70 ? "İncele ve tanımla" : "Kimliği doğrula"}</em></button>`;
+  return `<button type="button" class="network-row ${item.online ? "" : "offline"}" data-network-candidate="${html(item.id)}" data-iot-row data-iot-search="${html(search)}" data-iot-category="${html(item.category || "unknown")}" data-iot-confidence="${confidence}"><span class="vendor-mark">${html(mark)}</span><span><b>${html(item.name || item.model || item.host)}</b><small>${html(item.vendor === "Unknown" ? "Ürün markası bilinmiyor" : item.vendor)}${item.model ? ` · ${html(item.model)}` : ""}</small></span><span><b>${html(item.host)}</b><small>${html(item.mac || "MAC bilinmiyor")}</small></span><span><span class="support-state ${confidence >= 70 ? "supported" : "limited"}">${html(support)}</span></span><em>${confidence >= 70 ? "İncele ve tanımla" : "Kimliği doğrula"}</em></button>`;
 }
 
 function networkDeviceRow(item) {
@@ -756,13 +766,13 @@ function renderDosing(panel) {
   const policy = hardware.dosing_policy || {};
   const fluids = ownedNutrients();
   const hats = (hardware.device_assignments || []).filter((item) => item.driver === "waveshare_motor_hat");
-  const fluidOptions = (selected) => `<option value="unassigned" ${selected === "unassigned" ? "selected" : ""}>Atanmamış</option>${fluids.map((fluid) => `<option value="${html(fluid.id)}" ${selected === fluid.id ? "selected" : ""}>${html(fluid.name)} · ${html(fluid.brand || "")}</option>`).join("")}`;
-  panel.innerHTML = `<form data-dosing-form><section class="hardware-section"><header class="section-head"><div><h3>Pompa kanalları</h3><small>Sıvıyı seç, kısa test yap ve ölçerek kalibre et</small></div></header>${hats.length ? hats.map((hat, hatIndex) => { const online = Boolean(i2cCandidate(hat.address)?.online); return `<div class="motor-hat ${online ? "" : "offline"}"><header><span><b>${html(hat.name)}</b><small>0x${Number(hat.address).toString(16).toUpperCase()} · ${online ? "kart bağlı" : "kart yanıt vermiyor"}</small></span></header>${(hat.channels || []).map((channel, channelIndex) => { const calibration = channel.calibration || {}; const ready = online && channel.fluid_id !== "unassigned" && calibration.flow_ml_s && channel.calibration_status === "measured"; const status = !online ? "Kart bağlantısı yok" : channel.fluid_id === "unassigned" ? "Sıvı seçilmedi" : !calibration.flow_ml_s || channel.calibration_status !== "measured" ? "Ölçümlü kalibrasyon gerekli" : `${calibration.flow_ml_s} ml/sn · hazır`; return `<div class="motor-channel"><div class="channel-name"><span>${html(channel.id)}</span><div><b>${html(channel.name)}</b><small class="${ready ? "ready-text" : ""}">${html(status)}</small></div></div><div class="channel-setup"><label><span>Bu pompaya bağlı sıvı</span><select name="channel.${hatIndex}.${channelIndex}.fluid_id">${fluidOptions(channel.fluid_id)}</select></label><div class="channel-actions"><button class="secondary-button compact" type="button" data-pump-test data-address="${hat.address}" data-channel="${html(channel.id)}" ${online ? "" : "disabled"}>Kısa test</button><button class="secondary-button compact" type="button" data-pump-calibrate data-address="${hat.address}" data-channel="${html(channel.id)}" ${online ? "" : "disabled"}>${calibration.flow_ml_s ? "Yeniden kalibre et" : "Kalibre et"}</button></div><details class="advanced-settings channel-settings"><summary>Pompa bilgileri</summary><div class="field-grid simple-grid"><label><span>Pompa markası</span><input name="channel.${hatIndex}.${channelIndex}.pump_brand" value="${html(channel.pump?.brand || "")}"></label><label><span>Pompa modeli</span><input name="channel.${hatIndex}.${channelIndex}.pump_model" value="${html(channel.pump?.model || "")}"></label></div></details></div></div>`; }).join("")}</div>`; }).join("") : '<div class="device-empty"><span><b>Dozaj motor kartı bulunamadı</b><small>Motor kartını Raspberry Pi üzerine bağlayın ve Donanım bölümünde tarayın.</small></span><button class="secondary-button" type="button" data-go-hardware>Donanıma git</button></div>'}</section>
+  const fluidOptions = (selected) => `<option value="unassigned" ${selected === "unassigned" ? "selected" : ""}>Atanmamış</option>${selected && selected !== "unassigned" && !fluids.some((fluid) => fluid.id === selected) ? `<option value="${html(selected)}" selected>Kayıtlı sıvı · ${html(selected)} (kütüphanede yok)</option>` : ""}${fluids.map((fluid) => `<option value="${html(fluid.id)}" ${selected === fluid.id ? "selected" : ""}>${html(fluid.name)} · ${html(fluid.brand || "")}</option>`).join("")}`;
+  panel.innerHTML = `<form class="dosing-workspace compact-controls" data-dosing-form><header class="control-toolbar dosing-toolbar"><div><h3>Pompa kanalları</h3><small>${hats.length} motor kartı · ${hats.reduce((n,h) => n + (h.channels || []).length,0)} kanal</small></div><button class="primary-button" type="submit">Kurulumu kaydet</button></header><section class="hardware-section">${hats.length ? hats.map((hat, hatIndex) => { const online = Boolean(i2cCandidate(hat.address)?.online); return `<div class="motor-hat ${online ? "" : "offline"}"><header><span><b>${html(hat.name)}</b><small>0x${Number(hat.address).toString(16).toUpperCase()} · ${online ? "kart bağlı" : "kart yanıt vermiyor"}</small></span></header>${(hat.channels || []).map((channel, channelIndex) => { const calibration = channel.calibration || {}; const ready = online && channel.fluid_id !== "unassigned" && calibration.flow_ml_s && channel.calibration_status === "measured"; const status = !online ? "Kart bağlantısı yok" : channel.fluid_id === "unassigned" ? "Sıvı seçilmedi" : !calibration.flow_ml_s || channel.calibration_status !== "measured" ? "Ölçümlü kalibrasyon gerekli" : `${calibration.flow_ml_s} ml/sn · hazır`; return `<div class="motor-channel"><div class="channel-name"><span>${html(channel.id)}</span><div><b>${html(channel.name)}</b><small class="${ready ? "ready-text" : ""}">${html(status)}</small></div></div><div class="channel-setup"><label><span>Bağlı sıvı</span><select name="channel.${hatIndex}.${channelIndex}.fluid_id">${fluidOptions(channel.fluid_id)}</select></label><div class="channel-actions"><button class="secondary-button compact" type="button" data-pump-test data-address="${hat.address}" data-channel="${html(channel.id)}" ${online ? "" : "disabled"}>Kısa test</button><button class="secondary-button compact" type="button" data-pump-calibrate data-address="${hat.address}" data-channel="${html(channel.id)}" ${online ? "" : "disabled"}>${calibration.flow_ml_s ? "Yeniden kalibre et" : "Kalibre et"}</button></div><details class="advanced-settings channel-settings"><summary>Pompa bilgileri</summary><div class="field-grid simple-grid"><label><span>Pompa markası</span><input name="channel.${hatIndex}.${channelIndex}.pump_brand" value="${html(channel.pump?.brand || "")}"></label><label><span>Pompa modeli</span><input name="channel.${hatIndex}.${channelIndex}.pump_model" value="${html(channel.pump?.model || "")}"></label></div></details></div></div>`; }).join("")}</div>`; }).join("") : '<div class="device-empty"><span><b>Dozaj motor kartı bulunamadı</b><small>Motor kartını Raspberry Pi üzerine bağlayın ve Donanım bölümünde tarayın.</small></span><button class="secondary-button" type="button" data-go-hardware>Donanıma git</button></div>'}</section>
     <details class="advanced-settings"><summary>Dozaj güvenlik sınırları</summary><div class="field-grid">
       ${field("policy","nutrient_interval_minutes","Besin aralığı · dk",policy.nutrient_interval_minutes,{type:"number",min:30})}${field("policy","mixing_wait_minutes","Karışım bekleme · dk",policy.mixing_wait_minutes,{type:"number",min:5})}${field("policy","remeasure_wait_minutes","Yeniden ölçüm · dk",policy.remeasure_wait_minutes,{type:"number",min:1})}
       ${field("policy","ph_interval_minutes","pH aralığı · dk",policy.ph_interval_minutes,{type:"number",min:10})}${field("policy","ph_deadband","pH toleransı",policy.ph_deadband,{type:"number",min:.02,step:".01"})}${field("policy","max_nutrient_dose_ml","En fazla besin · ml",policy.max_nutrient_dose_ml,{type:"number",min:.1,step:".1"})}${field("policy","max_ph_dose_ml","En fazla pH sıvısı · ml",policy.max_ph_dose_ml,{type:"number",min:.1,step:".1"})}
     </div></details>
-    <div class="setup-save"><button class="primary-button" type="submit">Dozaj kurulumunu kaydet</button></div></form>`;
+    </form>`;
   panel.querySelector("[data-go-hardware]")?.addEventListener("click", () => navigateTo("setup", "hardware"));
   panel.querySelector("[data-dosing-form]").addEventListener("submit", saveDosing);
   panel.querySelectorAll("[data-pump-test]").forEach((button) => button.addEventListener("click", () => openPumpTestDialog(Number(button.dataset.address), button.dataset.channel)));
@@ -771,18 +781,24 @@ function renderDosing(panel) {
 
 async function saveDosing(event) {
   event.preventDefault();
-  const data = new FormData(event.currentTarget);
-  const policy = {};
-  for (const key of ["nutrient_interval_minutes","mixing_wait_minutes","remeasure_wait_minutes","ph_interval_minutes","ph_deadband","max_nutrient_dose_ml","max_ph_dose_ml"]) policy[key] = Number(data.get(`policy.${key}`));
-  const assignments = JSON.parse(JSON.stringify(state.hardware?.device_assignments || []));
-  const hats = assignments.filter((item) => item.driver === "waveshare_motor_hat");
-  hats.forEach((hat, hatIndex) => (hat.channels || []).forEach((channel, channelIndex) => {
-    const prefix = `channel.${hatIndex}.${channelIndex}`;
-    channel.fluid_id = data.get(`${prefix}.fluid_id`);
-    channel.pump ||= {}; channel.pump.brand = data.get(`${prefix}.pump_brand`); channel.pump.model = data.get(`${prefix}.pump_model`);
-  }));
-  await api("/api/v1/hardware", { method: "POST", body: JSON.stringify({ dosing_policy: policy, device_assignments: assignments }) });
-  await loadState(); showToast("Dozaj eşlemeleri ve emniyet sınırları kaydedildi.");
+  const form = event.currentTarget;
+  const submit = form.querySelector('[type="submit"]');
+  submit.disabled = true;
+  try {
+    const data = new FormData(form);
+    const policy = {};
+    for (const key of ["nutrient_interval_minutes","mixing_wait_minutes","remeasure_wait_minutes","ph_interval_minutes","ph_deadband","max_nutrient_dose_ml","max_ph_dose_ml"]) policy[key] = Number(data.get(`policy.${key}`));
+    const assignments = JSON.parse(JSON.stringify(state.hardware?.device_assignments || []));
+    const hats = assignments.filter((item) => item.driver === "waveshare_motor_hat");
+    hats.forEach((hat, hatIndex) => (hat.channels || []).forEach((channel, channelIndex) => {
+      const prefix = `channel.${hatIndex}.${channelIndex}`;
+      channel.fluid_id = data.get(`${prefix}.fluid_id`);
+      channel.pump ||= {}; channel.pump.brand = data.get(`${prefix}.pump_brand`); channel.pump.model = data.get(`${prefix}.pump_model`);
+    }));
+    await api("/api/v1/hardware", { method: "POST", body: JSON.stringify({ dosing_policy: policy, device_assignments: assignments }) });
+    await loadState(); showToast("Dozaj eşlemeleri ve emniyet sınırları kaydedildi.");
+  } catch (error) { showToast(error.message, true); }
+  finally { submit.disabled = false; }
 }
 
 function openPumpTestDialog(address, channel) {

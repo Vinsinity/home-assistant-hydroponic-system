@@ -113,7 +113,7 @@ def test_setup_tools_remain_addressable_from_secondary_navigation() -> None:
     assert "/api/v1/i2c/enroll" in application
     assert "/api/v1/i2c/remove" in application
     assert "function renderIoT" in application
-    assert "YEREL IoT KEŞFİ" in application
+    assert "Yerel ağ cihazları" in application
     assert "/api/v1/dosing/calibration/start" in application
     assert "data-add-hardware" not in application
     assert "I²C adresi" not in application
