@@ -46,7 +46,7 @@ const viewMeta = {
   area: ["Yetiştirme", "Alan ayarları"],
   cycles: ["Yetiştirme", "Döngüler"], more: ["GrowAsist", "Diğer bölümler"],
   journal: ["Yetiştirme", "Günlük"],
-  monitoring: ["Cihazlar", "İzleme"], tracking: ["Yetiştirme", "Bitkiler"], environments: ["Yetiştirme", "Alan ayarları"], photos: ["Yetiştirme", "Fotoğraf arşivi"], connections: ["Cihazlar", "Cihaz bağlantıları"],
+  monitoring: ["Cihazlar", "İzleme"], tracking: ["Yetiştirme", "Bitkiler"], environments: ["Yetiştirme", "Alan ayarları"], photos: ["Yetiştirme", "Fotoğraf arşivi"],
   dosing: ["Yetiştirme", "Dozaj"],
   setup: ["Sistem", "Alan ve ışık"],
 };
@@ -160,8 +160,12 @@ document.querySelector("[data-lock]").addEventListener("click", () => {
 });
 
 function applyRoute() {
-  const [view, setupView] = window.location.hash.replace(/^#/, "").split("/");
-  currentView = ["journal", "dosing", "setup", "monitoring", "tracking", "environments", "photos", "connections", "cycles", "more", "area"].includes(view) ? view : "today";
+  let [view, setupView] = window.location.hash.replace(/^#/, "").split("/");
+  if (view === "connections") {
+    view = "setup"; setupView = "iot";
+    history.replaceState(null, "", "#setup/iot");
+  }
+  currentView = ["journal", "dosing", "setup", "monitoring", "tracking", "environments", "photos", "cycles", "more", "area"].includes(view) ? view : "today";
   if (currentView === "environments" || (currentView === "setup" && (!setupView || setupView === "overview"))) {
     currentView = "area";
     history.replaceState(null, "", "#area");
@@ -205,7 +209,6 @@ function render() {
   else if (currentView === "tracking") nbRenderPlants();
   else if (currentView === "photos") renderPhotosWorkspace();
   else if (currentView === "monitoring") renderMonitoringWorkspace();
-  else if (currentView === "connections") renderConnectionsWorkspace();
   else if (currentView === "dosing") renderDosing(viewContent);
   else if (currentView === "setup") renderSetup();
   else if (currentView === "cycles") nbRenderCycle();
@@ -250,8 +253,8 @@ function renderSetup() {
     plants: ["Kütüphane", "Bitki türlerini, çeşitleri ve kaynakları yönet."],
     profiles: ["Kütüphane", "Bağımsız profiller oluştur, kopyala, düzenle veya sil."],
     nutrients: ["Kütüphane", "Marka ürünlerini incele ve gerçekten kullandıklarını kendi listene ekle."],
-    hardware: ["Sistem", "Raspberry Pi üzerine kabloyla bağlanan kartları yönet."],
-    iot: ["Sistem", "Wi-Fi ve yerel ağ cihazlarını bul, doğrula ve rol ver."],
+    hardware: ["Sistem", "Kablolu kartları tanımla; kalibrasyon, ortam eşlemesi ve kart ayarlarını buradan yönet."],
+    iot: ["Sistem", "Ağdaki cihazları bul, bağla ve yönet."],
   };
   const [group, description] = descriptions[currentSetupView] || descriptions.overview;
   const title = modules.find(([module]) => module === currentSetupView)?.[1] || "Kurulum";
@@ -580,12 +583,14 @@ function renderHardware(panel) {
   panel.querySelector("[data-hardware-base]").addEventListener("submit", saveHardwareBase);
   panel.querySelector("[data-i2c-scan]").addEventListener("click", scanI2C);
   panel.querySelectorAll("[data-hardware-address]").forEach((button) => button.addEventListener("click", () => { const item = assignments.find((entry) => entry.address === Number(button.dataset.hardwareAddress)); openI2CDeviceDialog(i2cCandidate(item.address), item); }));
+  panel.querySelectorAll("[data-hardware-calibrate]").forEach((button) => button.onclick = () => openAtlasOperation(Number(button.dataset.hardwareCalibrate)));
   panel.querySelectorAll("[data-i2c-candidate]").forEach((button) => button.addEventListener("click", () => openI2CDeviceDialog(newI2cCandidates.find((item) => item.id === button.dataset.i2cCandidate))));
 }
 
 function hardwareAssignmentRow(item, candidate) {
   const [label, statusClass] = i2cStatus(item, candidate);
-  return `<button type="button" class="record-row hardware-row ${candidate?.online ? "" : "offline"}" data-hardware-address="${item.address}"><span class="record-code">0x${Number(item.address).toString(16).toUpperCase().padStart(2,"0")}</span><span><b>${html(item.name)}</b><small>${html(driverLabels[item.driver] || item.driver)}</small></span><span class="support-state ${statusClass}">${html(label)}</span><em>Yönet</em></button>`;
+  const calibration = item.driver?.startsWith("atlas_");
+  return `<div class="record-row hardware-row ${candidate?.online ? "" : "offline"}"><span class="record-code">0x${Number(item.address).toString(16).toUpperCase().padStart(2,"0")}</span><span><b>${html(item.name)}</b><small>${html(driverLabels[item.driver] || item.driver)}</small></span><span class="support-state ${statusClass}">${html(label)}</span><div class="hardware-row-actions">${calibration ? `<button type="button" class="text-button" data-hardware-calibrate="${item.address}" aria-label="${html(item.name)} kalibrasyonu">Kalibrasyon</button>` : ""}<button type="button" class="text-button" data-hardware-address="${item.address}" aria-label="${html(item.name)} ayarları">Ayarlar</button></div></div>`;
 }
 
 function hardwareCandidateRow(item) {
@@ -604,7 +609,8 @@ function renderIoT(panel) {
   const methods = Object.entries(scan?.protocol_counts || {}).filter(([,count]) => count).map(([method,count]) => `<span>${html(protocolLabels[method] || method)} <b>${html(count)}</b></span>`).join("");
   const group = (title,items,renderer) => `<section class="iot-list-section" data-iot-group><div class="subsection-label"><b>${title}</b><small data-iot-group-count>${items.length}</small></div><div class="record-ledger">${items.map(renderer).join("")}</div></section>`;
   panel.innerHTML = `<section class="iot-workbench compact-controls">
-    <header class="control-toolbar"><div><h3>Yerel ağ cihazları</h3><small>${devices.length} tanımlı · ${growCandidates.length} IoT adayı</small></div><div class="ga-actions"><button class="secondary-button" type="button" data-open-connections>Bağlantılar ve sürücüler</button><button class="primary-button" type="button" data-network-scan>${scan ? "Yeniden tara" : "Cihazları bul"}</button></div></header>
+    <header class="control-toolbar"><div><h3>Yerel ağ cihazları</h3><small>${devices.length} tanımlı · ${growCandidates.length} IoT adayı</small></div><div class="ga-actions"><button class="secondary-button" type="button" data-iot-add>Cihaz ekle</button><button class="primary-button" type="button" data-network-scan>${scan ? "Yeniden tara" : "Cihazları bul"}</button></div></header>
+    ${connectionSettingsMarkup()}
     <div class="iot-tools"><label><span>Cihaz ara</span><input type="search" placeholder="Ad, marka, model, IP veya MAC" value="${html(iotListUI.search)}" data-iot-search></label><label><span>Göster</span><select data-iot-filter>${optionRows([["all","Tüm cihazlar"],["grow","IoT adayları"],["identified","Kimliği bulunanlar"],["unknown","Kimliği belirsizler"]],iotListUI.filter)}</select></label><label><span>Tarama kapsamı</span><select data-network-mode><option value="iot">IoT keşfi</option><option value="inventory">Geniş ağ envanteri</option></select></label></div>
     <details class="control-details iot-discovery-details"><summary>Keşif ayrıntıları <span>${scan?.finished_at ? html(new Date(scan.finished_at).toLocaleString("tr-TR")) : "Henüz taranmadı"}</span></summary><div class="control-detail-body"><p>IoT keşfi, protokol yanıtlarını kullanır. Geniş ağ envanteri ayrıca ağ adreslerinde port kontrolü yapar.</p><p>Son tarama: ${scan ? (scan.mode === "iot" ? "IoT keşfi" : "Geniş ağ envanteri") : "—"} · ${html(scan?.observed_host_count ?? "—")} cihaz görüldü · ${html(scan?.recognized_count ?? "—")} kimlik bulundu · ${html(scan?.grow_candidate_count ?? "—")} IoT adayı · ${html(scan?.duration_ms ?? "—")} ms</p><div class="protocol-strip">${methods}</div><p>Pilli sensörleri uyandırıp tara; önceki keşif kayıtları korunur. Marka/model bilgisi, cihazın kontrol edilebildiği anlamına gelmez.</p></div></details>
     ${devices.length ? group("Tanımladığım cihazlar",devices,networkDeviceRow) : ""}
@@ -612,7 +618,8 @@ function renderIoT(panel) {
     <details class="network-inventory" data-iot-inventory><summary><span>Ağdaki diğer cihazlar</span><small data-iot-inventory-count>${inventory.length}</small></summary><div class="record-ledger">${inventory.map(networkCandidateRow).join("") || '<p class="empty-list">Başka ağ cihazı görülmedi.</p>'}</div></details>
     <p class="empty-list" data-iot-no-results hidden>Bu arama ve filtreye uyan cihaz yok.</p>
   </section>`;
-  panel.querySelector("[data-open-connections]").onclick = () => navigateTo("connections");
+  panel.querySelector("[data-iot-add]").onclick = openIoTAddDialog;
+  bindConnectionSettings(panel);
   panel.querySelector("[data-network-scan]").addEventListener("click",scanNetwork);
   panel.querySelectorAll("[data-network-candidate]").forEach((b) => b.onclick = () => openNetworkDeviceDialog(candidates.find((item) => item.id === b.dataset.networkCandidate)));
   panel.querySelectorAll("[data-network-device]").forEach((b) => b.onclick = () => openNetworkDeviceDialog(devices.find((item) => item.id === b.dataset.networkDevice)));
@@ -694,6 +701,7 @@ async function scanNetwork(event) {
 function openNetworkDeviceDialog(item) {
   if (!item) return;
   const edit = item.status === "enrolled";
+  const connection = (state.connections || []).find((c) => c.id === item.connection_id);
   const manualIdentity = !item.supported || Number(item.identity_confidence || 0) < 70;
   const roles = [["unassigned","Şimdilik rol verme"],["environment_sensor","Ortam sıcaklık / nem sensörü"],["co2_sensor","CO₂ sensörü"],["light_dimmer","Işık dimmeri"],["light_power","Işık aç / kapat"],["outlet_bank","Priz grubu"],["humidifier","Nemlendirici"],["camera","Kamera"],["sensor","Genel sensör"],["switch","Genel anahtar"]];
   const vendors = ["Shelly","Tuya","TP-Link / Tapo","Dreo","Matter","ONVIF","Camera","Diğer"];
@@ -701,7 +709,7 @@ function openNetworkDeviceDialog(item) {
   const evidence = (item.evidence || []).map((value) => `<li>${html(value)}</li>`).join("");
   openDialog({
     kicker: "Ağ cihazı", title: edit ? "Cihazı düzenle" : "Cihazı tanımla", submitLabel: edit ? "Kaydet" : "Cihaz listesine ekle",
-    body: `<div class="device-fingerprint"><span class="vendor-mark large-mark">${html((item.vendor || "?").slice(0,2).toUpperCase())}</span><div><b>${html(item.name || item.model || item.host)}</b><small>${html(item.host)} · ${html(item.mac || "MAC bilinmiyor")} · kimlik güveni ${html(item.identity_confidence || 0)}/100</small></div></div>${manualIdentity ? '<p class="identity-warning">Bu cihaz ağda bulundu fakat ürün kimliği kesin değil. Üzerindeki marka ve modeli bir kez doğruladığınızda sonraki taramalarda hatırlanır.</p>' : ""}<div class="dialog-grid"><label class="full"><span>Cihaz adı</span><input name="name" value="${html(item.name || item.model || item.host)}" required></label><label><span>Ürün markası</span><select name="vendor">${vendors.map((vendor) => `<option value="${html(vendor)}" ${selectedVendor === vendor ? "selected" : ""}>${html(vendor)}</option>`).join("")}</select></label><label><span>Model</span><input name="model" value="${html(item.model || "")}" placeholder="Cihaz üzerindeki model"></label><label class="full"><span>Ne için kullanılacak?</span><select name="role">${roles.map(([role,label]) => `<option value="${role}" ${(item.role || item.suggested_role || "unassigned") === role ? "selected" : ""}>${label}</option>`).join("")}</select></label>${manualIdentity ? '<label class="identity-confirm full"><input name="confirm_identity" type="checkbox" required><span>Üretici ve cihazı kontrol ederek doğruladım</span></label>' : ""}</div><details class="advanced-settings dialog-advanced"><summary>Nasıl bulundu?</summary>${evidence ? `<ul class="evidence-list">${evidence}</ul>` : ""}<dl class="fingerprint-grid"><div><dt>Protokol</dt><dd>${html(item.protocol)}</dd></div><div><dt>Ağ modülü / MAC kayıt sahibi</dt><dd>${html(item.oui_manufacturer || item.manufacturer || "Bilinmiyor")}<small>Bu bilgi ürünün markasını veya modelini kanıtlamaz.</small></dd></div><div><dt>Keşif yöntemleri</dt><dd>${html((item.discovery_methods || []).join(", ") || "Ağ komşusu")}</dd></div><div><dt>Bağlantı</dt><dd>Bağlantılar bölümünde erişim bilgilerini tamamla</dd></div></dl></details>${["Shelly","TP-Link / Tapo","ONVIF","Camera"].includes(item.vendor) && item.category !== "infrastructure" ? '<button class="secondary-button" type="button" data-connect-network>Yerel bağlantı kur ve özelliklerini doğrula</button>' : '<p class="ga-field-note">Modelin yerel bağlantı desteğini Bağlantılar bölümünden incele.</p>'}${edit ? '<button class="danger-button dialog-remove" type="button" data-remove-network>Bu tanımı kaldır</button>' : ""}`,
+    body: `<div class="device-fingerprint"><span class="vendor-mark large-mark">${html((item.vendor || "?").slice(0,2).toUpperCase())}</span><div><b>${html(item.name || item.model || item.host)}</b><small>${html(item.host)} · ${html(item.mac || "MAC bilinmiyor")} · kimlik güveni ${html(item.identity_confidence || 0)}/100</small></div></div>${manualIdentity ? '<p class="identity-warning">Bu cihaz ağda bulundu fakat ürün kimliği kesin değil. Üzerindeki marka ve modeli bir kez doğruladığınızda sonraki taramalarda hatırlanır.</p>' : ""}<div class="dialog-grid"><label class="full"><span>Cihaz adı</span><input name="name" value="${html(item.name || item.model || item.host)}" required></label><label><span>Ürün markası</span><select name="vendor">${vendors.map((vendor) => `<option value="${html(vendor)}" ${selectedVendor === vendor ? "selected" : ""}>${html(vendor)}</option>`).join("")}</select></label><label><span>Model</span><input name="model" value="${html(item.model || "")}" placeholder="Cihaz üzerindeki model"></label><label class="full"><span>Ne için kullanılacak?</span><select name="role">${roles.map(([role,label]) => `<option value="${role}" ${(item.role || item.suggested_role || "unassigned") === role ? "selected" : ""}>${label}</option>`).join("")}</select></label>${manualIdentity ? '<label class="identity-confirm full"><input name="confirm_identity" type="checkbox" required><span>Üretici ve cihazı kontrol ederek doğruladım</span></label>' : ""}</div><details class="advanced-settings dialog-advanced"><summary>Nasıl bulundu?</summary>${evidence ? `<ul class="evidence-list">${evidence}</ul>` : ""}<dl class="fingerprint-grid"><div><dt>Protokol</dt><dd>${html(item.protocol)}</dd></div><div><dt>Ağ modülü / MAC kayıt sahibi</dt><dd>${html(item.oui_manufacturer || item.manufacturer || "Bilinmiyor")}<small>Bu bilgi ürünün markasını veya modelini kanıtlamaz.</small></dd></div><div><dt>Keşif yöntemleri</dt><dd>${html((item.discovery_methods || []).join(", ") || "Ağ komşusu")}</dd></div><div><dt>Bağlantı</dt><dd>Cihazın erişim bilgilerini bu pencereden düzenle</dd></div></dl></details>${connection ? `<button class="secondary-button" type="button" data-edit-device-connection>Erişim bilgilerini düzenle</button>${deviceChannelSettings(item.id)}` : ["Shelly","TP-Link / Tapo","ONVIF","Camera"].includes(item.vendor) && item.category !== "infrastructure" ? '<button class="secondary-button" type="button" data-connect-network>Yerel bağlantı kur ve özelliklerini doğrula</button>' : '<p class="ga-field-note">Bağlantı yöntemini IoT cihazları → Cihaz ekle bölümünden seçebilirsin.</p>'}${edit ? '<button class="danger-button dialog-remove" type="button" data-remove-network>Bu tanımı kaldır</button>' : ""}`,
     onSubmit: async (data) => {
       const vendor = data.get("vendor");
       const model = data.get("model");
@@ -710,6 +718,8 @@ function openNetworkDeviceDialog(item) {
       dialog.close(); await loadState(); currentSetupView = "iot"; showToast(edit ? "IoT cihazı güncellendi." : "Cihaz kimliği kaydedildi.");
     },
   });
+  bindMonitoringActions(dialogBody);
+  dialogBody.querySelector("[data-edit-device-connection]")?.addEventListener("click", () => openConnectionDialog(connection.type, connection));
   dialogBody.querySelector("[data-connect-network]")?.addEventListener("click", () => {
     dialog.close();
     const type = item.vendor === "Shelly" ? "shelly" : item.vendor === "TP-Link / Tapo" ? "kasa" : ["ONVIF", "Camera"].includes(item.vendor) ? "camera" : "home_assistant";
@@ -737,13 +747,14 @@ function openI2CDeviceDialog(candidate, item = null) {
   const detected = Boolean(candidate?.online);
   const address = Number(candidate?.address ?? item.address);
   const currentDriver = item?.driver || candidate?.suggested_driver || "pca9685_generic";
+  const deviceId = `i2c_${state.hardware.i2c_bus ?? 1}_${address.toString(16).padStart(2,"0")}`;
   const isPca = candidate?.chip === "PCA9685" || ["waveshare_motor_hat","pca9685_generic"].includes(currentDriver);
   const driverControl = isPca && !edit
     ? `<label class="full"><span>Takılı kart</span><select name="driver"><option value="waveshare_motor_hat" ${currentDriver === "waveshare_motor_hat" ? "selected" : ""}>Waveshare Motor Driver HAT</option><option value="pca9685_generic" ${currentDriver === "pca9685_generic" ? "selected" : ""}>Genel PCA9685 kartı</option></select></label>`
     : `<input name="driver" type="hidden" value="${html(currentDriver)}"><div class="locked-driver full"><span>Sürücü</span><b>${html(driverLabels[currentDriver] || currentDriver)}</b><small>${edit ? "Bağlı kanalları korumak için kilitli" : "Cihaz kimliğinden otomatik seçildi"}</small></div>`;
   openDialog({
     kicker: "Kablolu cihaz", title: edit ? "Cihazı yönet" : "Bulunan cihazı tanımla", submitLabel: "Kaydet",
-    body: `<div class="device-fingerprint"><span class="record-code large-code">0x${address.toString(16).toUpperCase().padStart(2,"0")}</span><div><b>${html(candidate?.model || item?.name)}</b><small>${html(candidate?.chip || driverLabels[currentDriver])} · ${detected ? "şu anda bağlı" : "şu anda yanıt vermiyor"}</small></div></div><p class="dialog-note">Adres Raspberry Pi tarafından otomatik okundu. Motor kartında yalnızca elinizdeki kart tipini doğrulayın.</p><div class="dialog-grid"><label class="full"><span>Cihaz adı</span><input name="name" value="${html(item?.name || candidate?.model || "")}" required></label>${driverControl}</div>${edit ? '<button class="danger-button dialog-remove" type="button" data-remove-i2c>Bu cihaz tanımını kaldır</button>' : ""}`,
+    body: `<div class="device-fingerprint"><span class="record-code large-code">0x${address.toString(16).toUpperCase().padStart(2,"0")}</span><div><b>${html(candidate?.model || item?.name)}</b><small>${html(candidate?.chip || driverLabels[currentDriver])} · ${detected ? "şu anda bağlı" : "şu anda yanıt vermiyor"}</small></div></div><p class="dialog-note">Adres Raspberry Pi tarafından otomatik okundu. Motor kartında yalnızca elinizdeki kart tipini doğrulayın.</p><div class="dialog-grid"><label class="full"><span>Cihaz adı</span><input name="name" value="${html(item?.name || candidate?.model || "")}" required></label>${driverControl}</div>${edit ? `${currentDriver.startsWith("atlas_") ? `<button class="secondary-button" type="button" data-device-calibration>Kalibrasyon ve kart ayarları</button>${deviceChannelSettings(deviceId)}${hardwareDiagnostics(deviceId)}` : ""}${currentDriver === "waveshare_motor_hat" ? `<section class="device-channel-settings"><h3>Pompa kalibrasyonu</h3>${(item.channels || []).map((channel) => `<div class="device-channel-row"><span>${html(channel.name || channel.id)}<small>${channel.calibration?.flow_ml_s ? html(channel.calibration.flow_ml_s) + " ml/sn" : "Kalibrasyon gerekli"}</small></span><button class="text-button" type="button" data-hardware-pump-calibrate="${html(channel.id)}" ${detected ? "" : "disabled"}>Kalibre et</button></div>`).join("")}</section>` : ""}` : ""}${edit ? '<button class="danger-button dialog-remove" type="button" data-remove-i2c>Bu cihaz tanımını kaldır</button>' : ""}`,
     onSubmit: async (data) => {
       if (edit && !detected) {
         const assignments = JSON.parse(JSON.stringify(state.hardware?.device_assignments || []));
@@ -756,6 +767,9 @@ function openI2CDeviceDialog(candidate, item = null) {
       dialog.close(); await loadState(); currentSetupView = "hardware"; showToast("Kablolu cihaz tanımı kaydedildi.");
     },
   });
+  bindMonitoringActions(dialogBody);
+  dialogBody.querySelector("[data-device-calibration]")?.addEventListener("click", () => openAtlasOperation(address));
+  dialogBody.querySelectorAll("[data-hardware-pump-calibrate]").forEach((b) => b.onclick = () => openPumpCalibrationDialog(address, b.dataset.hardwarePumpCalibrate));
   dialogBody.querySelector("[data-remove-i2c]")?.addEventListener("click", async () => {
     if (!confirm(`${item.name} cihaz tanımı kaldırılsın mı? Sıvı kütüphaneniz silinmez.`)) return;
     try {
@@ -771,7 +785,7 @@ function renderDosing(panel) {
   const fluids = ownedNutrients();
   const hats = (hardware.device_assignments || []).filter((item) => item.driver === "waveshare_motor_hat");
   const fluidOptions = (selected) => `<option value="unassigned" ${selected === "unassigned" ? "selected" : ""}>Atanmamış</option>${selected && selected !== "unassigned" && !fluids.some((fluid) => fluid.id === selected) ? `<option value="${html(selected)}" selected>Kayıtlı sıvı · ${html(selected)} (kütüphanede yok)</option>` : ""}${fluids.map((fluid) => `<option value="${html(fluid.id)}" ${selected === fluid.id ? "selected" : ""}>${html(fluid.name)} · ${html(fluid.brand || "")}</option>`).join("")}`;
-  panel.innerHTML = `<form class="dosing-workspace compact-controls" data-dosing-form><header class="control-toolbar dosing-toolbar"><div><h3>Pompa kanalları</h3><small>${hats.length} motor kartı · ${hats.reduce((n,h) => n + (h.channels || []).length,0)} kanal</small></div><button class="primary-button" type="submit">Kurulumu kaydet</button></header><section class="hardware-section">${hats.length ? hats.map((hat, hatIndex) => { const online = Boolean(i2cCandidate(hat.address)?.online); return `<div class="motor-hat ${online ? "" : "offline"}"><header><span><b>${html(hat.name)}</b><small>0x${Number(hat.address).toString(16).toUpperCase()} · ${online ? "kart bağlı" : "kart yanıt vermiyor"}</small></span></header>${(hat.channels || []).map((channel, channelIndex) => { const calibration = channel.calibration || {}; const ready = online && channel.fluid_id !== "unassigned" && calibration.flow_ml_s && channel.calibration_status === "measured"; const status = !online ? "Kart bağlantısı yok" : channel.fluid_id === "unassigned" ? "Sıvı seçilmedi" : !calibration.flow_ml_s || channel.calibration_status !== "measured" ? "Ölçümlü kalibrasyon gerekli" : `${calibration.flow_ml_s} ml/sn · hazır`; return `<div class="motor-channel"><div class="channel-name"><span>${html(channel.id)}</span><div><b>${html(channel.name)}</b><small class="${ready ? "ready-text" : ""}">${html(status)}</small></div></div><div class="channel-setup"><label><span>Bağlı sıvı</span><select name="channel.${hatIndex}.${channelIndex}.fluid_id">${fluidOptions(channel.fluid_id)}</select></label><div class="channel-actions"><button class="secondary-button compact" type="button" data-pump-test data-address="${hat.address}" data-channel="${html(channel.id)}" ${online ? "" : "disabled"}>Kısa test</button><button class="secondary-button compact" type="button" data-pump-calibrate data-address="${hat.address}" data-channel="${html(channel.id)}" ${online ? "" : "disabled"}>${calibration.flow_ml_s ? "Yeniden kalibre et" : "Kalibre et"}</button></div><details class="advanced-settings channel-settings"><summary>Pompa bilgileri</summary><div class="field-grid simple-grid"><label><span>Pompa markası</span><input name="channel.${hatIndex}.${channelIndex}.pump_brand" value="${html(channel.pump?.brand || "")}"></label><label><span>Pompa modeli</span><input name="channel.${hatIndex}.${channelIndex}.pump_model" value="${html(channel.pump?.model || "")}"></label></div></details></div></div>`; }).join("")}</div>`; }).join("") : '<div class="device-empty"><span><b>Dozaj motor kartı bulunamadı</b><small>Motor kartını Raspberry Pi üzerine bağlayın ve Donanım bölümünde tarayın.</small></span><button class="secondary-button" type="button" data-go-hardware>Donanıma git</button></div>'}</section>
+  panel.innerHTML = `<form class="dosing-workspace compact-controls" data-dosing-form><header class="control-toolbar dosing-toolbar"><div><h3>Pompa kanalları</h3><small>${hats.length} motor kartı · ${hats.reduce((n,h) => n + (h.channels || []).length,0)} kanal</small></div><button class="primary-button" type="submit">Kurulumu kaydet</button></header><section class="hardware-section">${hats.length ? hats.map((hat, hatIndex) => { const online = Boolean(i2cCandidate(hat.address)?.online); return `<div class="motor-hat ${online ? "" : "offline"}"><header><span><b>${html(hat.name)}</b><small>0x${Number(hat.address).toString(16).toUpperCase()} · ${online ? "kart bağlı" : "kart yanıt vermiyor"}</small></span></header>${(hat.channels || []).map((channel, channelIndex) => { const calibration = channel.calibration || {}; const ready = online && channel.fluid_id !== "unassigned" && calibration.flow_ml_s && channel.calibration_status === "measured"; const status = !online ? "Kart bağlantısı yok" : channel.fluid_id === "unassigned" ? "Sıvı seçilmedi" : !calibration.flow_ml_s || channel.calibration_status !== "measured" ? "Ölçümlü kalibrasyon gerekli" : `${calibration.flow_ml_s} ml/sn · hazır`; return `<div class="motor-channel"><div class="channel-name"><span>${html(channel.id)}</span><div><b>${html(channel.name)}</b><small class="${ready ? "ready-text" : ""}">${html(status)}</small></div></div><div class="channel-setup"><label><span>Bağlı sıvı</span><select name="channel.${hatIndex}.${channelIndex}.fluid_id">${fluidOptions(channel.fluid_id)}</select></label><div class="channel-actions"><button class="secondary-button compact" type="button" data-pump-test data-address="${hat.address}" data-channel="${html(channel.id)}" ${online ? "" : "disabled"}>Kısa test</button><button class="secondary-button compact" type="button" data-pump-calibrate data-address="${hat.address}" data-channel="${html(channel.id)}" ${online ? "" : "disabled"}>Donanım ayarları</button></div><details class="advanced-settings channel-settings"><summary>Pompa bilgileri</summary><div class="field-grid simple-grid"><label><span>Pompa markası</span><input name="channel.${hatIndex}.${channelIndex}.pump_brand" value="${html(channel.pump?.brand || "")}"></label><label><span>Pompa modeli</span><input name="channel.${hatIndex}.${channelIndex}.pump_model" value="${html(channel.pump?.model || "")}"></label></div></details></div></div>`; }).join("")}</div>`; }).join("") : '<div class="device-empty"><span><b>Dozaj motor kartı bulunamadı</b><small>Motor kartını Raspberry Pi üzerine bağlayın ve Donanım bölümünde tarayın.</small></span><button class="secondary-button" type="button" data-go-hardware>Donanıma git</button></div>'}</section>
     <details class="advanced-settings"><summary>Dozaj güvenlik sınırları</summary><div class="field-grid">
       ${field("policy","nutrient_interval_minutes","Besin aralığı · dk",policy.nutrient_interval_minutes,{type:"number",min:30})}${field("policy","mixing_wait_minutes","Karışım bekleme · dk",policy.mixing_wait_minutes,{type:"number",min:5})}${field("policy","remeasure_wait_minutes","Yeniden ölçüm · dk",policy.remeasure_wait_minutes,{type:"number",min:1})}
       ${field("policy","ph_interval_minutes","pH aralığı · dk",policy.ph_interval_minutes,{type:"number",min:10})}${field("policy","ph_deadband","pH toleransı",policy.ph_deadband,{type:"number",min:.02,step:".01"})}${field("policy","max_nutrient_dose_ml","En fazla besin · ml",policy.max_nutrient_dose_ml,{type:"number",min:.1,step:".1"})}${field("policy","max_ph_dose_ml","En fazla pH sıvısı · ml",policy.max_ph_dose_ml,{type:"number",min:.1,step:".1"})}
@@ -780,7 +794,7 @@ function renderDosing(panel) {
   panel.querySelector("[data-go-hardware]")?.addEventListener("click", () => navigateTo("setup", "hardware"));
   panel.querySelector("[data-dosing-form]").addEventListener("submit", saveDosing);
   panel.querySelectorAll("[data-pump-test]").forEach((button) => button.addEventListener("click", () => openPumpTestDialog(Number(button.dataset.address), button.dataset.channel)));
-  panel.querySelectorAll("[data-pump-calibrate]").forEach((button) => button.addEventListener("click", () => openPumpCalibrationDialog(Number(button.dataset.address), button.dataset.channel)));
+  panel.querySelectorAll("[data-pump-calibrate]").forEach((button) => button.addEventListener("click", () => { const address = Number(button.dataset.address); navigateTo("setup", "hardware"); openI2CDeviceDialog(i2cCandidate(address), (state.hardware.device_assignments || []).find((a) => a.address === address)); }));
 }
 
 async function saveDosing(event) {

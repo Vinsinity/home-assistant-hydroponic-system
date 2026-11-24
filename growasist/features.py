@@ -17,7 +17,7 @@ from .monitoring import MonitoringWorker
 from .telemetry import ConnectionStore, TelemetryStore
 from .tracking import TrackingService, _tracking, plant_in_cultivation
 from .journal_workflows import JournalWorkflows, task_projection, METRICS
-from .probe_setup import apply_setup, current_setup, probe_devices, SETUP_LABELS
+from .probe_setup import current_setup, probe_devices
 
 
 class GrowFeatures:
@@ -55,34 +55,11 @@ class GrowFeatures:
 
     def latest_readings(self, state=None):
         state = self.store.load_state() if state is None else state
-        return [apply_setup(row, state) for row in self.telemetry.latest(device_ids=self._device_ids(state))]
+        return self.telemetry.latest(device_ids=self._device_ids(state))
 
     def save_probe_setup(self, payload):
-        device_id = str(payload.get("device_id") or "")
-        status = str(payload.get("status") or "")
-        if status not in SETUP_LABELS:
-            raise ValueError("Geçerli bir prob kurulumu seçin")
-        with self._mutation_lock:
-            state = self.store.load_state()
-            assignment = probe_devices(state).get(device_id)
-            if not assignment:
-                raise ValueError("Kayıtlı bir Atlas prob kartı seçin")
-            previous = current_setup(state, device_id)
-            if previous.get("status") == status:
-                return previous
-            setup = {"device_id": device_id, "driver": assignment["driver"], "status": status,
-                     "source": "user", "updated_at": utc_now()}
-            state.setdefault("probe_setups", {})[device_id] = setup
-            # A hardware setup report is general history, never assigned to the
-            # area currently selected by the person editing the screen.
-            append_event(state, make_event(
-                event_type="probe_setup_changed", cultivation_id=None,
-                local_date=datetime.now(ZoneInfo("Europe/Istanbul")).date().isoformat(),
-                note=f"{assignment['name']}: {SETUP_LABELS[status]}",
-                data={"device_id": device_id, "previous_status": previous.get("status", "unknown"),
-                      "setup": setup}, source="user", created_by="standalone_ui"))
-            self.store.save_state(state)
-            return deepcopy(setup)
+        # Old browser tabs must not revive a retired override of instrument data.
+        raise ValueError("Prob kullanım yeri seçimi kaldırıldı. Sayfayı yenileyin; cihaz ayarları Yerel donanımda.")
 
     @staticmethod
     def _device_ids(state: dict) -> set[str]:

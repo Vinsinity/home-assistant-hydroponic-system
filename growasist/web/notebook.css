@@ -262,3 +262,22 @@ main:has(.monitoring-workspace)>.area-header{min-height:105px}
 .nb-area-archive summary { cursor: pointer; font-weight: 600; }
 .nb-area-archive article { padding: 12px 0; border-bottom: 1px solid var(--line); }
 .nb-area-archive h3, .nb-area-archive p { margin: 4px 0; }
+
+/* Device setup is kept in its inventory; monitoring stays compact. */
+.hardware-row-actions{display:flex;gap:16px;justify-content:flex-end;flex-wrap:wrap}
+.device-channel-settings{margin-top:20px}
+.device-channel-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--line);font-size:13px}
+.device-channel-row small{display:block;color:var(--muted);font-size:11px}
+.hardware-diagnostics{padding:12px 0;font-size:12px;color:var(--muted)}
+.hardware-diagnostics>small{display:block;margin-bottom:4px}
+.hardware-diagnostics dl{display:grid;grid-template-columns:auto 1fr;gap:4px 16px}
+.hardware-diagnostics dd{margin:0}
+.connection-choices{display:grid;gap:0}
+.connection-choice{display:grid;grid-template-columns:1fr auto;gap:4px 16px;text-align:left;border:0;border-bottom:1px solid var(--line);padding:16px 4px;background:none;color:var(--ink);cursor:pointer}
+.connection-choice b{font-size:14px}
+.connection-choice small{grid-column:1;line-height:1.6;color:var(--muted);font-size:12px}
+.connection-choice>span{grid-column:2;grid-row:1/3;align-self:center;color:var(--green)}
+.connection-choice:hover{background:var(--wash)}
+.iot-workbench .connection-row{padding:10px 4px;gap:12px}
+.iot-workbench .connection-row .ga-actions{flex-wrap:wrap}
+@media(max-width:760px){.compact-controls .hardware-row-actions{grid-column:3;grid-row:1/3;gap:4px;flex-direction:column}.device-channel-row{flex-wrap:wrap}}

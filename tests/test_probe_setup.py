@@ -1,9 +1,8 @@
-"""Probe placement must not turn board responses or bench tests into grow data."""
+"""Retired operator reports cannot override new readings or rewrite history."""
 from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from growasist.probe_setup import apply_setup
 from growasist.service import GrowAsistService
 from growasist.storage import GrowAsistStore
 from growasist.telemetry import utc_now
@@ -26,106 +25,75 @@ def sample(**changes):
                          "raw_response": "6.700", "transport_state": "responding"}, **changes}
 
 
-def report(app, status):
-    return app.save_probe_setup({"device_id": "i2c_1_63", "status": status})
+def legacy_report(app, status):
+    state = app.store.load_state()
+    state['probe_setups'] = {'i2c_1_63': {'device_id': 'i2c_1_63', 'driver': 'atlas_ph',
+        'status': status, 'source': 'user', 'updated_at': utc_now()}}
+    app.store.save_state(state)
+    return state['probe_setups']
 
 
-@pytest.mark.parametrize("status", ["disconnected", "idle"])
-def test_operator_report_suppresses_plausible_numbers_without_claiming_detection(app, status):
-    report(app, status)
-    reading = apply_setup(sample(), app.store.load_state())
-    assert reading["quality"] == "not_ready" and reading["value"] is None
-    assert reading["metadata"]["raw_value"] == 6.7
-    assert reading["metadata"]["probe_state"] == "unknown"
-    assert reading["metadata"]["operator_setup"]["source"] == "user"
-    app.telemetry.record([reading])
-    assert app.telemetry.latest()[0]["value"] is None
-
-
-@pytest.mark.parametrize("status", ["test", "measuring", "unknown"])
-@pytest.mark.parametrize("quality", ["invalid", "suspect", "unavailable", "stale"])
-def test_reports_never_upgrade_instrument_faults_or_stale_values(app, status, quality):
-    report(app, status)
-    reading = apply_setup(sample(quality=quality, value=None, error="instrument fault"), app.store.load_state())
-    assert reading["quality"] == quality and reading["value"] is None
-    assert reading["error"] == "instrument fault"
-    assert reading["metadata"]["calibration_state"] == "uncalibrated"
-
-
-def test_bench_samples_keep_numbers_but_never_join_area_cycle_or_daily_average(app, monkeypatch):
-    environment = app.tracking.upsert_circuit({"name": "RDWC", "working_volume_l": 125})
-    app.save_channel_binding({"device_id": "i2c_1_63", "circuit_id": environment["id"]})
-    report(app, "test")
-    monkeypatch.setattr("growasist.monitoring.I2CHardwareGateway.read_devices", lambda *args: [sample()])
+@pytest.mark.parametrize('status', ['test', 'disconnected', 'idle', 'measuring', 'unknown'])
+def test_legacy_modes_cannot_mask_new_values_or_detach_their_environment(app, monkeypatch, status):
+    area = app.tracking.upsert_area({'area_id': 'main', 'name': 'GrowRoom',
+        'environment': {'name': 'RDWC'}, 'select_after_save': True})
+    environment_id = area['selected_environment_id']
+    app.save_channel_binding({'device_id': 'i2c_1_63', 'circuit_id': environment_id})
+    reports = legacy_report(app, status)
+    before = app.store.load_state()
+    monkeypatch.setattr('growasist.monitoring.I2CHardwareGateway.read_devices', lambda *args: [sample()])
     app.monitoring.poll_once()
     row = app.latest_readings()[0]
-    assert row["quality"] == "test" and row["value"] == 6.7
-    assert all(not row[key] for key in ("circuit_id", "environment_id", "area_id", "cultivation_id"))
-    day = datetime.now(timezone.utc).date().isoformat()
-    general = app.telemetry.daily_summary(day, timezone_name="UTC")
-    assert all(metric["mean"] is None and metric["valid_samples"] == 0 for metric in general["metrics"])
-    assert app.telemetry.daily_summary(day, timezone_name="UTC", circuit_id=environment["id"])["metrics"] == []
-    assert app.telemetry.history()[0]["quality"] == "test"
-    assert app.store.load_state()["channel_bindings"]["i2c_1_63"]["circuit_id"] == environment["id"]
+    assert row['quality'] == 'valid' and row['value'] == 6.7
+    assert row['circuit_id'] == row['environment_id'] == environment_id
+    assert row['area_id'] == 'main'
+    assert row['metadata']['calibration_state'] == 'uncalibrated'
+    assert 'operator_setup' not in row['metadata']
+    assert app.bootstrap()['telemetry'][0]['quality'] == 'valid'
+    after = app.store.load_state()
+    for key in ['hardware', 'events', 'probe_setups', 'channel_bindings']:
+        assert after[key] == before[key]
+    assert after['probe_setups'] == reports
+    summary = app.telemetry.daily_summary(datetime.now(timezone.utc).date().isoformat(),
+        circuit_id=environment_id, timezone_name='UTC')
+    assert summary['metrics'][0]['valid_samples'] == 1
+    assert summary['metrics'][0]['mean'] == 6.7
 
 
-def test_changed_setup_waits_for_new_measurement_and_preserves_history(app):
-    app.telemetry.record([sample()])
-    old = app.telemetry.history()
-    report(app, "disconnected")
-    assert app.bootstrap()["telemetry"][0]["value"] is None
-    report(app, "measuring")
-    assert app.latest_readings()[0]["quality"] == "not_ready"
-    assert app.telemetry.history() == old
-    app.telemetry.record([apply_setup(sample(), app.store.load_state())])
-    assert app.latest_readings()[0]["quality"] == "valid"
-
-
-def test_setup_edited_during_poll_is_used_before_storage(app, monkeypatch):
-    def read(*args):
-        reading = sample()
-        report(app, "disconnected")
-        return [reading]
-    monkeypatch.setattr("growasist.monitoring.I2CHardwareGateway.read_devices", read)
+@pytest.mark.parametrize('status', ['test', 'disconnected', 'measuring'])
+@pytest.mark.parametrize('quality', ['invalid', 'suspect', 'unavailable', 'stale'])
+def test_driver_faults_and_missing_values_are_preserved(app, monkeypatch, status, quality):
+    legacy_report(app, status)
+    monkeypatch.setattr('growasist.monitoring.I2CHardwareGateway.read_devices',
+        lambda *args: [sample(quality=quality, value=None, error='instrument fault')])
     app.monitoring.poll_once()
-    assert app.telemetry.history()[0]["quality"] == "not_ready"
+    row = app.latest_readings()[0]
+    assert row['quality'] == quality and row['value'] is None
+    assert row['error'] == 'instrument fault'
 
 
-def test_bench_reading_expires_and_cannot_be_relabelled_as_production(app):
-    report(app, "test")
-    row = apply_setup(sample(), app.store.load_state())
-    row["observed_at"] = (datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat()
-    app.telemetry.record([row])
-    assert app.latest_readings()[0]["quality"] == "stale"
-    report(app, "measuring")
-    assert app.latest_readings()[0]["quality"] == "stale"
+def test_archived_readings_are_never_reclassified_and_expire_normally(app, monkeypatch, tmp_path):
+    reports = legacy_report(app, 'test')
+    old = (datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat()
+    app.telemetry.record([sample(quality='test', observed_at=old,
+        error='Deneme kabı; yetiştirme ortalamalarına katılmaz',
+        metadata={'operator_setup': reports['i2c_1_63']})])
+    archived = app.telemetry.history()
+    assert app.latest_readings()[0]['quality'] == 'stale'
+    day = datetime.now(timezone.utc).date().isoformat()
+    summary = app.telemetry.daily_summary(day, timezone_name='UTC')
+    assert all(m['valid_samples'] == 0 and m['mean'] is None for m in summary['metrics'])
+    monkeypatch.setattr('growasist.monitoring.I2CHardwareGateway.read_devices', lambda *args: [sample()])
+    app.monitoring.poll_once()
+    assert app.latest_readings()[0]['quality'] == 'valid'
+    assert app.telemetry.history()[0] == archived[0]
+    restored = GrowAsistService(GrowAsistStore(app.store.backup(tmp_path / 'backup.db')))
+    assert restored.telemetry.history()[0] == archived[0]
+    assert restored.store.load_state()['probe_setups'] == reports
 
 
-def test_persistence_backup_and_append_only_report_history(app, tmp_path):
-    first = report(app, "test")
-    count = len(app.store.load_state()["events"])
-    assert report(app, "test") == first
-    assert len(app.store.load_state()["events"]) == count
-    report(app, "measuring")
-    restored = GrowAsistService(GrowAsistStore(app.store.backup(tmp_path / "backup.db")))
-    assert restored.bootstrap()["probe_setups"]["i2c_1_63"]["status"] == "measuring"
-    events = restored.store.export_journal()["events"]
-    assert [e["data"]["setup"]["status"] for e in events if e["type"] == "probe_setup_changed"] == ["test", "measuring"]
-    assert all(not e["cultivation_id"] for e in events if e["type"] == "probe_setup_changed")
-
-
-def test_removed_or_replaced_board_does_not_inherit_old_setup(app):
-    report(app, "measuring")
-    app.remove_i2c_device({"address": 99})
-    assert "i2c_1_63" not in app.store.load_state()["probe_setups"]
-    app.update_hardware({"device_assignments": [{"address": 99, "driver": "atlas_ec", "name": "EC"}]})
-    assert app.bootstrap()["probe_setups"]["i2c_1_63"] == {}
-
-
-@pytest.mark.parametrize("payload", [{"device_id": "other", "status": "test"},
-                                    {"device_id": "i2c_1_63", "status": "calibrated"}])
-def test_unknown_devices_and_fabricated_calibration_rejected(app, payload):
-    before = app.store.health()["revision_count"]
-    with pytest.raises(ValueError):
-        app.save_probe_setup(payload)
-    assert app.store.health()["revision_count"] == before
+def test_old_browser_cannot_reenable_manual_measurement_modes(app):
+    before = app.store.health()['revision_count']
+    with pytest.raises(ValueError, match='kaldırıldı'):
+        app.save_probe_setup({'device_id': 'i2c_1_63', 'status': 'test'})
+    assert app.store.health()['revision_count'] == before

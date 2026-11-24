@@ -99,19 +99,19 @@ def test_mutation_authorization_precedes_body_and_operation(feature_http, monkey
     assert status == 401 and calls == []
 
 
-def test_probe_setup_auth_persistence_and_immediate_live_projection(feature_http):
+def test_retired_probe_setup_rejects_stale_clients_without_masking_readings(feature_http):
     _, service = feature_http
     service.update_hardware({"device_assignments": [{"address": 99, "driver": "atlas_ph", "name": "pH"}]})
     service.telemetry.record([{"device_id": "i2c_1_63", "channel_id": "ph", "value": 6.7}])
     path = "/api/v1/telemetry/probe-setup"
     payload = {"device_id": "i2c_1_63", "status": "disconnected"}
     assert request(feature_http, "POST", path, payload, authorized=False)[0] == 401
-    assert request(feature_http, "POST", path, payload)[0] == 200
+    assert request(feature_http, "POST", path, payload)[0] == 400
     status, _, body = request(feature_http, "GET", "/api/v1/telemetry/latest")
     assert status == 200
     reading = json.loads(body)["readings"][0]
-    assert reading["quality"] == "not_ready" and reading["value"] is None
-    assert reading["metadata"]["operator_setup"]["source"] == "user"
+    assert reading["quality"] == "valid" and reading["value"] == 6.7
+    assert "operator_setup" not in reading.get("metadata", {})
 
 
 @pytest.mark.parametrize("method,path", [("GET", "/api/v1/connections"), ("POST", "/api/v1/connections/save")])

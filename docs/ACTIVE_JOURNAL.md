@@ -21,7 +21,7 @@ ortamı tutulabilir; varsayılan ortam sonraki döngü için hatırlanır.
 Bitki listesi günlük filtresinden bağımsızdır. Bütün bitkiler aynı alanda
 listelenir; henüz bir ortama yerleştirilmemiş bitkiler de görünür.
 
-**İzleme, Cihaz bağlantıları, Dozaj, Yerel donanım, IoT cihazları,
+**İzleme, Dozaj, Yerel donanım, IoT cihazları,
 Bitki kütüphanesi, Besinler, Profiller ve Fotoğraf arşivi** sol menüde ayrı ayrı
 bulunur. Telefonda aynı liste menü düğmesiyle açılır.
 
@@ -83,30 +83,38 @@ temizle” döngü, bitki ve kayıt türü seçimini kaldırır; gün seçimi ko
 
 ## Saklama ve sınırlar
 
-### Prob kurulumu ve deneme kabı
+### Cihazlar ve ölçümler
 
-**İzleme → Ayrıntılar → Prob kurulumu** üzerinden her pH, EC, DO, ORP veya
-RTD kartı için probun kullanım yeri kaydedilir. Bu bir kullanıcı bildirimidir;
-kartın bağlantı hatası, sayısal okuma ve kalibrasyon kaydı ayrıca gösterilir.
+0.34.0.dev13 ile cihazların iş akışı üç bölümde toplanır:
 
-- **Prob takılı değil / Takılı, ölçümde değil:** Yeni sayılar yetiştirme
-  ölçümü sayılmaz. Ham kart yanıtı inceleme için korunur.
-- **Deneme kabında:** Sayılar görünür, ortam ve döngüyle ilişkilendirilmez;
-  günlük ortalamalara katılmaz. Geçmişte “Deneme kabı ölçümleri” ile incelenir.
-- **Yetiştirme ortamında:** Yeni okumalar mevcut ortam eşlemesini kullanır.
-  Eşleme yoksa “Ortam seç” ile bağla. Bu seçim kalibrasyon yapmaz ve kart
-  hatasını geçerli okumaya dönüştürmez.
-- **Kurulum belirtilmedi:** Ek bir kullanıcı varsayımı uygulanmaz; kart
-  tanısı ve mevcut ortam eşlemesi geçerlidir.
+- **İzleme:** Canlı değerler ve ölçüm geçmişi. Satırda 4, 5 veya 6 küçük kart
+  gösterilebilir. EC kartında TDS/ppm büyük, diğer kanallar yanında küçük görünür.
+  Bağlantı hataları, geçersiz veya eskimiş ölçümler açıkça belirtilir.
+- **Yerel donanım:** Kablolu kartı tara/tanımla; satırındaki **Kalibrasyon** ile
+  Atlas işlemlerini aç. **Ayarlar** içinde adını ve izlediği ortamı düzenle.
+  Motor kartının **Ayarlar** bölümünde kanal bazında pompa kalibrasyonu vardır.
+  Kalibrasyon düğmesiyle pencereyi açmak karta komut göndermez; uygulama ayrı
+  onay gerektirir. Kartın kalibrasyon kaydı doğruluk garantisi değildir.
+- **IoT cihazları:** Cihazı ağda bul veya **Cihaz ekle** ile Shelly, Tapo/Kasa
+  ya da kamera bağlantısını tanımla. Erişim bilgilerini kaydettikten sonra
+  **Cihazları doğrula** ile kullanılacak cihazları seç. Bağlı cihazın ayarlarında
+  erişim bilgilerini ve ortam eşlemesini düzenle. Eski `#connections` adresi
+  buraya yönlenir; ayrı bir Cihaz bağlantıları menüsü yoktur.
 
-Değişiklik yeni okumalar içindir; eski değerler yeniden etiketlenmez.
-Kurulum değiştiğinde yeni ölçüm beklenir. Deneme ölçümleri de zamanında
-yenilenmezse eskimiş olarak gösterilir. Kalibrasyon kaydının varlığı tek başına
-ölçüm doğruluğu garantisi değildir.
+**Cihaz ekle → Gelişmiş bağlantılar** isteğe bağlıdır. Home Assistant köprüsü,
+başka bir Home Assistant sunucusundaki cihazları aktarır; MQTT, bu protokolle
+veri gönderen cihazları bir mesaj sunucusu üzerinden bağlar. Shelly/Tapo ve
+kameraların doğrudan yerel bağlantıları için bunları kurmak gerekmez.
 
-Bildirimlerin geçmişi günlüğe eklenir. Tam cihaz yedeği güncel prob kurulumunu
-ve ham ölçümleri korur. Günlük JSON aktarımı bildirim olaylarını taşır;
-başka bir cihaza aktarıldığında fiziksel prob kurulumu yeniden belirtilmelidir.
+Probun kullanım yeri için ayrıca “deneme / ölçümde / takılı değil” seçimi yoktur.
+Yeni okumaların kalitesi cihaz sürücüsünün yanıtından gelir. Eski kullanıcı
+bildirimleri yeni sayıları gizlemez veya kayıtlı ortam bağlantısını kaldırmaz.
+Ortam eşlemesi, sonraki ölçümlerin hangi günlükte saklanacağını belirler.
+
+Eski ölçümler, bildirim olayları ve kalibrasyonlar korunur. Önceden `test`
+olarak kaydedilen sayılar ortak ölçüm geçmişinde görülebilir; eski kayıtların
+kalitesi ve ortam/döngü bağlantıları geriye dönük değiştirilmez. Önceden günlük
+ortalamalarına dahil olmayan bu kayıtlar sonradan ortalamalara eklenmez.
 
 ### Yedekleme
 
@@ -148,3 +156,7 @@ tam yedek alınır; canlı kayıtlarla deneme yapılmaz.
 
 Canlı sisteme yayın öncesi veritabanı ve fotoğraflar yedeklenir. Örnek bitkiler
 ve tasarım fotoğrafları yalnızca ayrı test veritabanında kullanılır.
+
+Cihaz akışları için `tests/ui/device_workspaces.py`, geçici veritabanı ve sahte
+IoT yanıtlarıyla menü birleşimini, kalibrasyon erişimini, ortam eşlemesini ve
+mobil görünümü kontrol eder. Canlı donanıma kalibrasyon/pompa komutu göndermez.

@@ -127,7 +127,7 @@ def test_setup_tools_remain_addressable_from_secondary_navigation() -> None:
     assert "KÜTÜPHANE" in shell
     assert "CİHAZLAR VE KONTROL" in shell
     assert "Bugün" in _text("growasist/web/notebook.js")
-    for view in ("monitoring", "connections", "photos"):
+    for view in ("monitoring", "setup/iot", "photos"):
         assert f'data-nb-view="{view}"' in shell
     for technical_copy in ("Home Assistant kullanılmıyor", "Raspberry Pi üzerinde", "SQLITE"):
         assert technical_copy not in shell + application

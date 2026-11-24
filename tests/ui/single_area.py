@@ -101,7 +101,7 @@ with tempfile.TemporaryDirectory(prefix='ga-single-area-') as temporary:
    page.reload();expect(page.locator('.cycle-banner')).to_be_visible()
    assert app.bootstrap()['active_cultivation']['area_id']=='main'
    # Every former tool/library stays reachable; titles match the sidebar.
-   routes=['journal','tracking','cycles','area','monitoring','connections','dosing','setup/hardware','setup/iot','setup/plants','setup/nutrients','setup/profiles','photos']
+   routes=['journal','tracking','cycles','area','monitoring','dosing','setup/hardware','setup/iot','setup/plants','setup/nutrients','setup/profiles','photos']
    for target in routes:
     link=page.locator(f'.sidebar [data-nb-view="{target}"]');label=link.inner_text().strip();link.click()
     expect(page.locator('[data-view-title]')).to_have_text(label)
