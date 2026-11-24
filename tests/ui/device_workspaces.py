@@ -129,6 +129,14 @@ with tempfile.TemporaryDirectory(prefix='ga-device-ui-') as temporary:
    for target in ['journal','tracking','cycles','area','monitoring','dosing','setup/hardware','setup/iot','setup/plants','setup/nutrients','setup/profiles','photos']:
     link=page.locator(f'.sidebar [data-nb-view="{target}"]');label=link.inner_text().strip();link.click()
     expect(page.locator('[data-view-title]')).to_have_text(label)
+    expect(page.locator('[data-setup-view],.setup-modules')).to_have_count(0)
+   page.locator('.sidebar [data-nb-view="setup/nutrients"]').click()
+   expect(page.locator('[data-nutrient-view]')).to_have_count(2)
+   page.locator('[data-nutrient-view="mine"]').click()
+   expect(page.locator('.my-nutrients')).to_be_visible()
+   page.locator('[data-nutrient-view="products"]').click()
+   expect(page.locator('.nutrient-catalog')).to_be_visible()
+   page.screenshot(path=str(output/'nutrients.png'))
    page.locator('.sidebar [data-nb-view="setup/plants"]').click()
    page.locator('[data-plant-id="cannabis"]').click()
    page.locator('[data-cultivar-breeder]').select_option('anesia_seeds')
@@ -137,9 +145,10 @@ with tempfile.TemporaryDirectory(prefix='ga-device-ui-') as temporary:
    expect(page.locator('.cultivar-row')).to_have_count(2)
    assert all('Anesia Seeds' in text for text in page.locator('.cultivar-row').all_text_contents())
    page.screenshot(path=str(output/'anesia-library.png'))
-   for target in ['monitoring','setup/hardware','setup/iot']:
+   for target in ['monitoring','setup/hardware','setup/iot','setup/plants','setup/profiles','setup/nutrients']:
     page.goto(base+'/#'+target);page.set_viewport_size({'width':390,'height':844})
     expect(page.locator('[data-view-title]')).to_be_visible()
+    expect(page.locator('[data-setup-view],.setup-modules')).to_have_count(0)
     assert page.evaluate('document.documentElement.scrollWidth<=innerWidth'),target
     page.screenshot(path=str(output/(target.replace('/','-')+'-mobile.png')))
     if target=='monitoring':

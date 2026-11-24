@@ -239,14 +239,10 @@ function optionRows(choices, selected) {
 }
 
 function renderSetup() {
-  const modules = [
-    ["overview", "Alan ayarları", "Yetiştirme ve ışık ayarları"],
-    ["plants", "Bitki kütüphanesi", `${plantOptions().length} tür`],
-    ["profiles", "Profiller", `${growProfileOptions().length} yetiştirme profili`],
-    ["nutrients", "Besinler", `${ownedNutrients().length} ürün`],
-    ["hardware", "Yerel donanım", `${state.hardware?.device_assignments?.length || 0} kablolu cihaz`],
-    ["iot", "IoT cihazları", `${Object.values(state.device_registry?.devices || {}).length} tanımlı`],
-  ];
+  const titles = {
+    overview: "Alan ayarları", plants: "Bitki kütüphanesi", profiles: "Profiller",
+    nutrients: "Besinler", hardware: "Yerel donanım", iot: "IoT cihazları",
+  };
   const descriptions = {
     overview: ["Sistem", "Çadırının ölçülerini, ışıklarını ve yetiştirme ayarlarını düzenle."],
     plants: ["Kütüphane", "Bitki türlerini, çeşitleri ve kaynakları yönet."],
@@ -256,16 +252,12 @@ function renderSetup() {
     iot: ["Sistem", "Ağdaki cihazları bul, bağla ve yönet."],
   };
   const [group, description] = descriptions[currentSetupView] || descriptions.overview;
-  const title = modules.find(([module]) => module === currentSetupView)?.[1] || "Kurulum";
+  const title = titles[currentSetupView] || "Kurulum";
   viewKicker.textContent = group;
   viewTitle.textContent = title;
   document.title = `${title} · GrowAsist`;
   viewContent.innerHTML = `<section class="setup-context"><p>${html(description)}</p></section>
-    <nav class="setup-modules" aria-label="Kurulum bölümleri">${modules.map(([module, label, detail]) => `<button type="button" class="setup-module ${module === currentSetupView ? "active" : ""}" data-setup-view="${module}"><b>${html(label)}</b><small>${html(detail)}</small></button>`).join("")}</nav>
     <div data-setup-panel></div>`;
-  viewContent.querySelectorAll("[data-setup-view]").forEach((button) => button.addEventListener("click", () => {
-    navigateTo("setup", button.dataset.setupView);
-  }));
   const panel = viewContent.querySelector("[data-setup-panel]");
   if (currentSetupView === "plants") renderPlants(panel);
   else if (currentSetupView === "profiles") renderProfiles(panel);
