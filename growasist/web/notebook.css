@@ -28,74 +28,118 @@ html,body{background:var(--paper);color:var(--ink);font-family:var(--body)}body:
 
 .nb-task-cancel{font-size:10px;margin-left:auto;padding:3px 0;color:var(--muted)}
 
-/* Monitoring: one quiet strip per device, with shared diagnostics on demand. */
+/* Monitoring is a configurable wall of device cards; setup lives in the inspector. */
 .view:has(>.monitoring-workspace){width:100%;margin-top:0}
-.monitoring-workspace .ga-toolbar{gap:12px;padding-bottom:10px}
-.monitoring-workspace .ga-toolbar label{flex:0 1 240px;min-width:150px;gap:4px}
+main:has(.monitoring-workspace)>.area-header{min-height:105px}
+.monitoring-workspace .ga-toolbar{gap:12px;padding-bottom:16px;align-items:flex-end}
+.monitoring-workspace .ga-toolbar label{flex:0 1 210px;min-width:140px;gap:4px}
 .monitoring-workspace .ga-toolbar .ga-actions{margin-left:auto}
-.monitoring-workspace .ga-toolbar select{min-height:38px;padding:7px 10px;font-size:13px}
-.monitor-intro{font-size:12px;color:var(--muted);margin-bottom:16px}
-.monitoring-workspace .measurement-device{margin:0;border-top:1px solid var(--line);padding:12px 0}
-.monitoring-workspace .monitor-device-header{display:flex;align-items:center;gap:8px 20px;margin:0 0 10px}
+.monitoring-workspace .ga-toolbar select{min-height:36px;padding:7px 10px;font-size:12px}
+.monitoring-workspace .ga-toolbar label>span{font-size:11px}
+.monitor-layout{border:0;margin:0;padding:0;min-width:0}
+.monitor-layout legend{font-size:11px;color:var(--muted);padding:0;margin-bottom:4px}
+.monitor-layout>div{display:flex;padding:3px;border:1px solid var(--line-bright);border-radius:6px;gap:2px;background:#fff}
+.monitor-layout button{border:0;border-radius:3px;background:transparent;min-height:28px;min-width:32px;padding:3px 9px;font-size:12px;color:var(--muted)}
+.monitor-layout button:hover{background:var(--soft);color:var(--green)}
+.monitor-layout button[aria-pressed=true]{background:var(--green);color:#fff}
+.monitor-grid-caption{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:10px;color:var(--muted);font-size:11px}
+.monitor-grid-caption small{font-size:11px}
+.monitoring-workspace[data-monitor-layout="4"]{--monitor-columns:4}
+.monitoring-workspace[data-monitor-layout="5"]{--monitor-columns:5}
+.monitoring-workspace[data-monitor-layout="6"]{--monitor-columns:6}
+.monitor-grid{display:grid;grid-template-columns:repeat(var(--monitor-columns,5),minmax(0,1fr));gap:12px;align-items:start}
+.monitor-grid>.ga-empty{grid-column:1/-1}
+.monitor-card{container-type:inline-size;display:flex;flex-direction:column;min-width:0;padding:14px 14px 0;background:var(--white);border:1px solid var(--line-bright);border-radius:8px;transition:border-color .15s ease}
+.monitor-card:hover,.monitor-card:focus-within{border-color:#9fb7a5}
+.monitor-card.needs-attention{border-color:#cfa76d}
+.monitor-card-heading{display:flex;align-items:baseline;gap:6px;min-width:0}
+.monitoring-workspace .monitor-card-heading h2{font-size:13px;font-weight:650;letter-spacing:-.15px;line-height:1.4;overflow-wrap:anywhere}
+.monitor-address{color:var(--muted);font:10px var(--data);font-variant-numeric:tabular-nums;white-space:nowrap}
+.monitor-card-heading .monitor-address{margin-left:auto}
+.monitor-card-context{font-size:10px;color:var(--muted);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.monitor-card-readings{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;min-height:96px;padding:8px 0}
+.monitor-card-primary{padding:0;min-width:0}
+.monitor-card:has(.monitor-card-secondary) .monitor-card-primary>strong{font-size:clamp(18px,10cqw,29px)}
+.monitor-card-primary>span{display:block;font-size:11px;color:var(--muted)}
+.monitor-card-primary>strong{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 6px;font:500 29px/1.2 var(--data);font-variant-numeric:tabular-nums;letter-spacing:-.7px;margin-top:3px;overflow-wrap:anywhere}
+.monitor-card-primary>strong small{font:10px var(--body);color:var(--muted);letter-spacing:0}
+.monitor-card-secondary{margin:0;padding:0 0 0 9px;border-left:1px solid var(--line);font-size:10px;min-width:0;max-width:90px}
+.monitor-card-secondary>div{padding:1px 0}
+.monitor-card-secondary dt{color:var(--muted);font-size:9px;line-height:1.1;overflow-wrap:anywhere}
+.monitor-card-secondary dt small{font-size:8px}
+.monitor-card-secondary dd{margin:0;font:500 12px/1.1 var(--data);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.monitor-card-status{display:flex;flex-wrap:wrap;gap:2px 8px;align-items:baseline;margin-top:auto;padding:6px 0 8px;font-size:10px}
+.monitor-card-status small{font-size:10px}
+.monitor-card-error{font-size:11px;color:var(--danger,#8d442d);line-height:1.5;margin:0 0 6px;overflow-wrap:anywhere}
+.monitor-card>footer{display:flex;justify-content:space-between;align-items:center;gap:6px;border-top:1px solid var(--line);min-height:36px;padding:3px 0}
+.monitor-card>footer>small{font-size:10px;color:var(--muted)}
+.monitor-card>footer>div{display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.monitoring-workspace .monitor-card>footer .text-button{font-size:10px;padding:3px 0;min-height:28px}
+.monitoring-workspace .monitor-card>footer .secondary-button{min-height:28px;font-size:10px;padding:3px 6px}
+.monitor-atlas-tools{border-top:1px solid var(--line);margin-top:18px;font-size:12px}
+.monitor-atlas-tools>summary{padding:12px 0;cursor:pointer;color:var(--green);font-weight:550}
+.monitor-atlas-tools .ga-section-head{margin:0 0 12px}
+.monitor-atlas-tools .ga-section-head p{font-size:12px;color:var(--muted)}
+.monitor-atlas-tools .atlas-operations{gap:8px}
+.monitoring-workspace button:focus-visible,.monitor-atlas-tools>summary:focus-visible{outline:2px solid var(--green);outline-offset:3px}
+.monitor-device-inspector .measurement-device{padding:0;margin:0;border:0}
+.monitor-device-inspector .monitor-device-header{display:block;margin-bottom:16px}
 .monitor-device-heading{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;min-width:0}
-.monitoring-workspace .monitor-device-heading h2{font-size:15px;letter-spacing:-.2px}
-.monitor-device-heading>small{font-size:11px}
-.monitor-address{color:var(--muted);font:11px var(--data);font-variant-numeric:tabular-nums}
-.monitor-device-tools{display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px;margin-left:auto}
-.monitor-calibration{font-size:11px;color:var(--muted)}
+.monitor-device-inspector .monitor-device-heading h2{display:none}
+.monitor-device-heading>small{font-size:12px;color:var(--muted)}
+.monitor-device-tools{display:flex;flex-wrap:wrap;align-items:center;gap:4px 16px;margin-top:10px}
+.monitor-device-tools .text-button{min-height:32px;font-size:12px;padding:3px 0}
+.monitor-device-tools .reading-quality,.monitor-calibration{font-size:11px}
+.monitor-calibration{color:var(--muted)}
 .monitor-calibration.reading-attention{color:var(--bloom)}
-.monitoring-workspace .monitor-device-tools .text-button{min-height:28px;padding:3px 0;font-size:11px}
-.monitor-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px 24px}
-.monitor-metric{min-width:0;padding:0 16px 0 0;border-right:1px solid var(--line)}
-.monitor-metric:nth-child(4n),.monitor-metric:last-child{border-right:0;padding-right:0}
+.monitor-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.monitor-metric{min-width:0;padding:12px 0;border-top:1px solid var(--line)}
 .monitor-metric-label{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px}
 .monitor-metric-label b{font-size:12px;font-weight:550}
 .monitor-metric-label small{font-size:10px;color:var(--muted)}
-.monitor-value{display:block;font:500 23px/1.35 var(--data);font-variant-numeric:tabular-nums;margin:4px 0 0;overflow-wrap:anywhere}
+.monitor-value{display:block;font:500 24px/1.35 var(--data);font-variant-numeric:tabular-nums;margin:4px 0;overflow-wrap:anywhere}
 .monitor-value small{font:11px var(--body);color:var(--muted)}
 .monitor-metric-actions{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
-.monitoring-workspace .monitor-metric-actions .text-button{min-height:28px;font-size:11px;padding:3px 0}
-.monitoring-workspace .monitor-metric-actions .secondary-button{min-height:30px;font-size:11px;padding:4px 9px}
+.monitor-metric-actions .text-button{min-height:32px;font-size:12px;padding:3px 0}
+.monitor-metric-actions .secondary-button{min-height:32px;font-size:12px;padding:4px 9px}
 .monitor-reading-error{font-size:11px;color:var(--danger,#8d442d);margin:4px 0;overflow-wrap:anywhere}
 .monitor-metric-environment{display:block;font-size:11px;color:var(--muted)}
-.monitor-diagnostics:not([hidden]){display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:16px;background:var(--soft);padding:14px 16px;margin-top:10px;border-radius:5px}
+.monitor-diagnostics:not([hidden]){display:grid;grid-template-columns:1fr 1fr;gap:14px;background:var(--soft);padding:14px;margin-top:10px;border-radius:5px}
 .monitor-diagnostics small{display:block;font-size:11px;line-height:1.7;color:var(--muted)}
 .monitor-diagnostics b{display:block;font-size:11px;margin-bottom:4px}
 .monitor-diagnostics dl{display:grid;grid-template-columns:auto 1fr;align-content:start;gap:5px 12px;margin:0;font-size:11px}
 .monitor-diagnostics dt{color:var(--muted)}
 .monitor-diagnostics dd{margin:0;overflow-wrap:anywhere}
+.monitor-raw{grid-column:1/-1}
 .monitor-raw code{display:block;font-size:11px;overflow-wrap:anywhere}
 .monitor-details-toggle span{display:inline-block;transition:transform .15s ease}
 .monitor-details-toggle[aria-expanded=true] span{transform:rotate(180deg)}
-.monitor-atlas-tools{border-top:1px solid var(--line);margin-top:4px;font-size:12px}
-.monitor-atlas-tools>summary{padding:13px 0;cursor:pointer;color:var(--green);font-weight:550}
-.monitor-atlas-tools .ga-section-head{margin:0 0 12px}
-.monitor-atlas-tools .ga-section-head p{font-size:12px;color:var(--muted)}
-.monitor-atlas-tools .atlas-operations{gap:8px}
-.monitoring-workspace button:focus-visible,.monitor-atlas-tools>summary:focus-visible{outline:2px solid var(--green);outline-offset:3px}
-@media(max-width:1100px){
-  .monitoring-workspace .monitor-device-header{align-items:flex-start;gap:4px}
-  .monitor-device-heading{flex-basis:100%}
-  .monitor-device-tools{margin-left:0}
-  .monitor-metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
-  .monitor-metric{padding-right:10px}
-  .monitor-metric:nth-child(2n){border-right:0;padding-right:0}
+@media(max-width:1199px){
+  .monitor-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .monitoring-workspace .ga-toolbar label{flex:1 1 150px}
+}
+@media(max-width:900px){
+  .monitor-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 @media(max-width:700px){
+  main:has(.monitoring-workspace)>.area-header{min-height:0}
   .monitoring-workspace .ga-toolbar label{flex:1 1 130px;min-width:0}
   .monitoring-workspace .ga-toolbar label:first-child{flex-basis:130px}
-  .monitoring-workspace .ga-toolbar .ga-actions{margin:0;width:100%;justify-content:flex-end}
   .monitoring-workspace .ga-toolbar select{font-size:16px;min-height:44px}
-  .monitor-device-heading>small{flex-basis:100%}
-  .monitor-device-tools{gap:4px 14px}
-  .monitor-device-tools .reading-quality,.monitor-device-tools .monitor-calibration{font-size:10px}
-  .monitor-metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
-  .monitor-metric:nth-child(2n){border-right:0;padding-right:0}
-  .monitoring-workspace .monitor-metric-actions{gap:14px}
-  .monitoring-workspace .monitor-metric-actions .text-button,.monitoring-workspace .monitor-device-tools .text-button{min-height:40px}
-  .monitoring-workspace .monitor-metric-actions .secondary-button{min-height:40px}
+  .monitoring-workspace .ga-toolbar .ga-actions{margin-left:auto;gap:8px;flex-wrap:wrap}
+  .monitor-layout button{min-height:36px;min-width:30px}
+  .monitor-grid-caption small{display:none}
+  .monitor-grid{gap:10px}
+  .monitor-card{padding:12px 10px 0}
+  .monitor-card-primary>strong{font-size:25px}
+  .monitor-card>footer{flex-wrap:wrap;gap:0}
+  .monitoring-workspace .monitor-card>footer .text-button,.monitoring-workspace .monitor-card>footer .secondary-button{min-height:40px}
+  .monitor-card-readings{gap:6px}
+  .monitor-card-secondary{padding-left:7px;max-width:76px}
+  .monitor-device-tools .text-button,.monitor-metric-actions .text-button,.monitor-metric-actions .secondary-button{min-height:44px}
   .monitor-diagnostics:not([hidden]){grid-template-columns:1fr}
 }
+@media(max-width:359px){.monitor-grid{grid-template-columns:1fr}}
 
 /* Compact hardware, network inventory and dosing workspaces. */
 .view:has(.compact-controls){width:100%;margin-top:0}
