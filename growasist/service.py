@@ -45,7 +45,7 @@ from custom_components.hydroponic_system.plant_catalog import (
     normalize_plant_identity_record,
 )
 
-from . import __version__
+from . import __version__, build_info
 from .discovery import NetworkDiscovery
 from .hardware_gateway import I2CHardwareGateway
 from .nutrient_inventory import (
@@ -171,11 +171,13 @@ class GrowAsistService(GrowFeatures):
             for device in state.get("device_registry", {}).get(group, {}).values():
                 _normalize_network_record(device)
         active = active_cultivation(state)
+        info = build_info()
         return {
             "service": "growasist-core",
             "version": __version__,
+            "build": info,
             "mode": "standalone",
-            "engine_enabled": False,
+            "engine_enabled": bool(state.get("engine_enabled", False)),
             "active_stage": state.get("active_stage"),
             "active_cultivation": deepcopy(active),
             "cultivations": cultivation_summaries(state),
@@ -189,6 +191,8 @@ class GrowAsistService(GrowFeatures):
             "assistant_settings": deepcopy(state.get("assistant_settings", {})),
             "device_registry": deepcopy(state.get("device_registry", {})),
             "i2c_registry": deepcopy(state.get("i2c_registry", {})),
+            "automation": deepcopy(state.get("automation", {})),
+            "alarms": deepcopy(state.get("alarms", {})),
             "stage_labels": STAGE_LABELS,
             "storage": self.store.health(),
             **self.feature_bootstrap(state),
@@ -885,6 +889,12 @@ class GrowAsistService(GrowFeatures):
                 for channel in assignment.get("channels", [])
                 if isinstance(channel, dict)
                 and channel.get("fluid_id") not in {None, "", "unassigned"}
+            } | {
+                str(assignment.get("fluid_id"))
+                for assignment in state.get("hardware", {}).get("device_assignments", [])
+                if isinstance(assignment, dict)
+                and assignment.get("driver") in {"atlas_pmp", "atlas_pmpl"}
+                and assignment.get("fluid_id") not in {None, "", "unassigned"}
             }
             missing = sorted(assigned_ids - fluid_ids)
             if missing:
@@ -943,6 +953,11 @@ class GrowAsistService(GrowFeatures):
                     item["temperature_source_id"] = _text(raw["temperature_source_id"], 96)
                 if raw.get("flow_volume_unit") in {"L", "mL", "gal"}:
                     item["flow_volume_unit"] = raw["flow_volume_unit"]
+                if driver in {"atlas_pmp", "atlas_pmpl"}:
+                    fluid_id = str(raw.get("fluid_id") or "unassigned")
+                    if fluid_id != "unassigned" and fluid_id not in fluid_ids:
+                        raise ValueError(f"Bilinmeyen dozaj sıvısı: {fluid_id}")
+                    item["fluid_id"] = fluid_id
             if driver == "waveshare_motor_hat":
                 incoming = {
                     str(channel.get("id") or "").upper(): channel

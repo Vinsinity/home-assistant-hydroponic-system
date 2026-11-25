@@ -15,7 +15,7 @@ from zoneinfo import ZoneInfoNotFoundError
 
 from custom_components.hydroponic_system.journal import active_cultivation
 
-from . import __version__
+from . import __version__, build_info
 from .service import GrowAsistService
 from .storage import GrowAsistStore
 
@@ -23,10 +23,13 @@ from .storage import GrowAsistStore
 def _system_summary(state: dict[str, Any]) -> dict[str, Any]:
     active = active_cultivation(state)
     cultivations = state.get("cultivations", {})
+    info = build_info()
     return {
         "mode": "standalone",
         "version": __version__,
-        "engine_enabled": False,
+        "commit": info["commit"],
+        "release": info["release"],
+        "engine_enabled": bool(state.get("engine_enabled", False)),
         "active_stage": state.get("active_stage"),
         "active_cultivation": deepcopy(active),
         "cultivation_count": len(cultivations.get("records", {})),
@@ -57,6 +60,8 @@ def build_handler(
         "/assets/trends.js": (web_root / "trends.js", "text/javascript; charset=utf-8"),
         "/assets/trends.css": (web_root / "trends.css", "text/css; charset=utf-8"),
         "/assets/tracking.css": (web_root / "tracking.css", "text/css; charset=utf-8"),
+        "/assets/cockpit.js": (web_root / "cockpit.js", "text/javascript; charset=utf-8"),
+        "/assets/cockpit.css": (web_root / "cockpit.css", "text/css; charset=utf-8"),
     }
 
     class GrowAsistHandler(BaseHTTPRequestHandler):
@@ -126,10 +131,13 @@ def build_handler(
                     return
                 if path == "/api/v1/health":
                     health = store.health()
+                    info = build_info()
                     public = {
                         "ok": health["ok"],
                         "service": "growasist-core",
                         "version": __version__,
+                        "commit": info["commit"],
+                        "release": info["release"],
                     }
                     self._send_json(
                         HTTPStatus.OK if health["ok"] else HTTPStatus.SERVICE_UNAVAILABLE,
@@ -193,6 +201,12 @@ def build_handler(
                     return
                 if path == "/api/v1/connections":
                     self._send_json(HTTPStatus.OK, {"connections": application.connections.list()})
+                    return
+                if path == "/api/v1/notifications":
+                    self._send_json(HTTPStatus.OK, {"notifications": application.notifications.list()})
+                    return
+                if path == "/api/v1/cockpit":
+                    self._send_json(HTTPStatus.OK, application.cockpit_snapshot())
                     return
                 if path == "/api/v1/media":
                     self._send_json(HTTPStatus.OK, {"media": application.media.list(
@@ -266,6 +280,14 @@ def build_handler(
                     "/api/v1/dosing/atlas": application.run_atlas_pump,
                     "/api/v1/dosing/atlas/calibration/run": application.run_atlas_pump_calibration,
                     "/api/v1/dosing/atlas/calibration/complete": application.complete_atlas_pump_calibration,
+                    "/api/v1/automation/config": application.update_automation,
+                    "/api/v1/automation/estop": application.trigger_estop,
+                    "/api/v1/automation/evaluate": application.evaluate_automation_now,
+                    "/api/v1/alarms/acknowledge": application.acknowledge_alarm,
+                    "/api/v1/alarms/silence": application.silence_alarm,
+                    "/api/v1/notifications/save": application.save_notification,
+                    "/api/v1/notifications/remove": application.remove_notification,
+                    "/api/v1/notifications/test": application.test_notification,
                 }
                 operation = routes.get(path)
                 if operation is None:

@@ -8,6 +8,8 @@ Assistant integration retained as a compatible adapter during migration.
 The standalone Core (0.34 development series) includes:
 
 - `growasist serve` starts the authenticated local web panel and API;
+- **Kokpit** (`#cockpit`) provides a live autonomous grow overview with computed VPD, stage-target range bands, active alarms, emergency stop (`E-STOP`), IoT switch controls, and daily dosing budget status;
+- **Otomasyon** (`#automation`) configures light schedules, hysteresis-based climate rules for Shelly/Tapo/MQTT/HA switches, safety-locked autonomous dosing (Waveshare Motor HAT and Atlas EZO-PMP/PMPL), and optional webhook/ntfy/Telegram alarm notifications. Automation starts disabled (`engine_enabled: false`) until explicitly armed;
 - one persistent cultivation area owns the growing method, medium, volume, lights,
   plants and cycles. One settings form edits the tent; no area or environment
   creation/selection API remains. All I²C and IoT channels use this area automatically.

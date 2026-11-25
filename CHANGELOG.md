@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add **Autonomous Grow Cockpit** (`#cockpit`) and **Otomasyon** (`#automation`) workspaces with live VPD calculation, stage-target comparison bands, alarm state machine (hold duration, acknowledge, silence, webhook/ntfy/Telegram notifications), photoperiod light scheduler, hysteresis-based climate rules for Shelly/Tapo/MQTT/HA switches, safety-locked dosing engine (Waveshare Motor HAT & Atlas EZO-PMP/PMPL), and one-click Emergency Stop (`E-STOP`).
+- Consolidate active development onto `main`, fix `scripts/deploy-dev.sh` pytest resolution, expose build/commit metadata in `/api/v1/health` and UI footer, and add 90-day raw telemetry pruning while retaining daily summaries.
+
 - Move the user's owned nutrient products out of hardware into an independent,
   versioned `nutrient_inventory`. Preserve every legacy product during SQLite
   migration; I²C pump channels retain only a product ID reference.

@@ -1,0 +1,491 @@
+/* Autonomous Grow Cockpit & Automation workspace styles */
+
+.cockpit-workspace,
+.automation-workspace {
+  display: grid;
+  gap: 22px;
+  max-width: 1320px;
+}
+
+.cockpit-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 18px 22px;
+  background: var(--canopy);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.cockpit-bar-info {
+  display: grid;
+  gap: 8px;
+}
+
+.cockpit-bar-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.cockpit-bar-title h2 {
+  font-size: 19px;
+  font-weight: 650;
+  margin: 0;
+}
+
+.cockpit-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cockpit-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--reservoir);
+  color: var(--ink);
+  border: 1px solid var(--line);
+}
+
+.cockpit-pill.ok {
+  background: #e7f3eb;
+  color: #1f5a3a;
+  border-color: #bfd9c7;
+}
+
+.cockpit-pill.warn {
+  background: #fdf4e3;
+  color: #8b5a14;
+  border-color: #ebd4a8;
+}
+
+.cockpit-pill.danger {
+  background: #fbeae8;
+  color: #962f25;
+  border-color: #e9b9b4;
+}
+
+.cockpit-bar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+
+.estop-button {
+  min-height: 40px;
+  padding: 0 18px;
+  border-radius: 8px;
+  border: 1px solid #9f2d23;
+  background: #b9382c;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+}
+
+.estop-button:hover {
+  background: #9f2d23;
+}
+
+.cockpit-alert-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px;
+  border-radius: 10px;
+  border: 1px solid #e9b9b4;
+  background: #fdf2f1;
+  color: #7d241c;
+  font-size: 13px;
+}
+
+.cockpit-alarms {
+  display: grid;
+  gap: 10px;
+}
+
+.alarm-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px;
+  border-radius: 10px;
+  background: var(--canopy);
+  border: 1px solid #e5d2a7;
+  border-left: 4px solid #b57c1c;
+}
+
+.alarm-card.critical {
+  border-color: #e9b9b4;
+  border-left-color: #b9382c;
+}
+
+.alarm-card-body {
+  display: grid;
+  gap: 3px;
+  min-width: 220px;
+  flex: 1;
+}
+
+.alarm-card-body b {
+  font-size: 13px;
+}
+
+.alarm-card-body small {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.alarm-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cockpit-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.cockpit-section-head h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.cockpit-section-head small {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.target-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 14px;
+}
+
+.target-card {
+  display: grid;
+  gap: 10px;
+  padding: 16px;
+  background: var(--canopy);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  text-align: left;
+}
+
+.target-card.low,
+.target-card.high,
+.target-card.attention {
+  border-color: #dfb46c;
+}
+
+.target-card-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.target-card-top span {
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.target-value-row {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.target-value-row strong {
+  font-family: var(--data);
+  font-size: 26px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.target-value-row small {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.target-band {
+  display: grid;
+  gap: 5px;
+}
+
+.target-band-bar {
+  position: relative;
+  height: 6px;
+  border-radius: 999px;
+  background: #e9efe5;
+  overflow: hidden;
+}
+
+.target-band-bar i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 20%;
+  right: 20%;
+  background: #b5d4be;
+  border-radius: 999px;
+}
+
+.target-band-marker {
+  position: absolute;
+  top: -2px;
+  width: 6px;
+  height: 10px;
+  border-radius: 3px;
+  background: var(--green);
+  transform: translateX(-50%);
+}
+
+.target-band-marker.out {
+  background: #b9382c;
+}
+
+.target-band-labels {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--muted);
+  font-family: var(--data);
+}
+
+.target-card-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.cockpit-subsystems {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.cockpit-panel {
+  display: grid;
+  align-content: start;
+  gap: 14px;
+  padding: 18px 20px;
+  background: var(--canopy);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.cockpit-panel-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+.cockpit-panel-head h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.switch-list,
+.rule-list {
+  display: grid;
+  gap: 10px;
+}
+
+.switch-row,
+.rule-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fafcf9;
+}
+
+.switch-row > div,
+.rule-row > div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.switch-row b,
+.rule-row b {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.switch-row small,
+.rule-row small {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.budget-meter {
+  display: grid;
+  gap: 5px;
+}
+
+.budget-meter-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+}
+
+.budget-meter-track {
+  height: 7px;
+  border-radius: 999px;
+  background: #e9efe5;
+  overflow: hidden;
+}
+
+.budget-meter-track i {
+  display: block;
+  height: 100%;
+  background: var(--green);
+}
+
+.automation-section {
+  display: grid;
+  gap: 16px;
+  padding: 20px 22px;
+  background: var(--canopy);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.automation-section header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.automation-section header h3 {
+  margin: 0 0 3px;
+  font-size: 15px;
+}
+
+.automation-section header p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.automation-toggles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 12px;
+}
+
+.toggle-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--line-bright);
+  border-radius: 8px;
+  background: #ffffff;
+  cursor: pointer;
+}
+
+.toggle-card input {
+  width: 18px;
+  height: 18px;
+  min-height: 18px;
+  margin-top: 2px;
+  flex: none;
+  accent-color: var(--green);
+}
+
+.toggle-card b,
+.toggle-card small {
+  display: block;
+}
+
+.toggle-card b {
+  font-size: 13px;
+}
+
+.toggle-card small {
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.automation-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 14px;
+}
+
+.automation-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  justify-content: flex-end;
+  align-items: center;
+}
+
+@media (max-width: 960px) {
+  .cockpit-subsystems {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 700px) {
+  .cockpit-bar {
+    padding: 15px;
+  }
+  .target-grid {
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+  .target-value-row strong {
+    font-size: 21px;
+  }
+  .automation-section {
+    padding: 16px;
+  }
+}
+
+@media (max-width: 440px) {
+  .target-grid {
+    grid-template-columns: 1fr;
+  }
+}

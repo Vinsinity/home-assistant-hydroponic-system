@@ -1,0 +1,308 @@
+"""Live environmental evaluation, VPD calculation, and stage target comparison."""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+import math
+from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from custom_components.hydroponic_system.journal import active_cultivation
+
+
+def compute_vpd(air_temp_c: float, humidity_percent: float) -> float:
+    """Calculate vapor pressure deficit (kPa) from air temperature (°C) and RH (%)."""
+    svp = 0.61078 * math.exp((17.27 * float(air_temp_c)) / (float(air_temp_c) + 237.3))
+    rh = max(0.0, min(100.0, float(humidity_percent)))
+    return round(max(0.0, svp * (1.0 - rh / 100.0)), 2)
+
+
+def _area_timezone(state: dict[str, Any]) -> ZoneInfo:
+    tracking = state.get("tracking", {})
+    area_id = tracking.get("single_area_id") or tracking.get("selected_area_id") or ""
+    area = tracking.get("areas", {}).get(area_id, {})
+    name = str(area.get("timezone") or "Europe/Istanbul")
+    try:
+        return ZoneInfo(name)
+    except ZoneInfoNotFoundError:
+        return ZoneInfo("Europe/Istanbul")
+
+
+def active_stage_targets(state: dict[str, Any]) -> dict[str, Any]:
+    """Return target bounds for the active cultivation stage, if a profile exists."""
+    active = active_cultivation(state)
+    if not isinstance(active, dict):
+        return {}
+    stage = str(active.get("active_stage") or state.get("active_stage") or "")
+    snapshot = active.get("grow_profile_snapshot") or {}
+    stages = snapshot.get("stages") if isinstance(snapshot, dict) else {}
+    target = stages.get(stage) if isinstance(stages, dict) else None
+    if isinstance(target, dict) and target:
+        return dict(target)
+    return {}
+
+
+def photoperiod_window(state: dict[str, Any], now_utc: datetime | None = None) -> dict[str, Any]:
+    """Resolve current day/night state from area timezone, schedule, and stage targets."""
+    tz = _area_timezone(state)
+    current = (now_utc or datetime.now(timezone.utc)).astimezone(tz)
+    schedule = state.get("automation", {}).get("light_schedule", {})
+    on_text = str(schedule.get("on_time") or "06:00").strip()
+    try:
+        hour_s, min_s = on_text.split(":", 1)
+        on_hour = max(0, min(23, int(hour_s)))
+        on_minute = max(0, min(59, int(min_s)))
+    except (ValueError, TypeError):
+        on_hour, on_minute = 6, 0
+    on_text = f"{on_hour:02d}:{on_minute:02d}"
+
+    stage_targets = active_stage_targets(state)
+    use_profile = bool(schedule.get("use_profile_photoperiod", True))
+    if use_profile and isinstance(stage_targets.get("photoperiod"), (int, float)):
+        hours = float(stage_targets["photoperiod"])
+        source = "profile"
+    else:
+        try:
+            hours = float(schedule.get("photoperiod_hours", 18.0))
+        except (TypeError, ValueError):
+            hours = 18.0
+        source = "schedule"
+    hours = max(0.0, min(24.0, hours))
+
+    now_minutes = current.hour * 60 + current.minute + current.second / 60.0
+    start_minutes = on_hour * 60 + on_minute
+    duration_minutes = hours * 60.0
+
+    if hours <= 0.0:
+        is_day = False
+        off_text = on_text
+    elif hours >= 24.0:
+        is_day = True
+        off_text = on_text
+    else:
+        elapsed = (now_minutes - start_minutes) % 1440.0
+        is_day = elapsed < duration_minutes
+        off_dt = current.replace(hour=on_hour, minute=on_minute, second=0, microsecond=0) + timedelta(minutes=duration_minutes)
+        off_text = off_dt.strftime("%H:%M")
+
+    return {
+        "is_day": is_day,
+        "mode": "day" if is_day else "night",
+        "on_time": on_text,
+        "off_time": off_text,
+        "photoperiod_hours": round(hours, 2),
+        "timezone": str(tz),
+        "local_time": current.strftime("%H:%M"),
+        "source": source,
+    }
+
+
+def _is_usable_number(reading: dict[str, Any]) -> bool:
+    if reading.get("kind", "sensor") != "sensor":
+        return False
+    if reading.get("quality") != "valid":
+        return False
+    value = reading.get("value")
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(float(value))
+
+
+def _pick_metric(readings: list[dict[str, Any]], predicate) -> dict[str, Any] | None:
+    matching = [row for row in readings if predicate(row)]
+    if not matching:
+        return None
+    valid = [row for row in matching if _is_usable_number(row)]
+    if valid:
+        # Prefer freshest valid reading
+        return min(valid, key=lambda row: float(row.get("age_seconds") or 0.0))
+    return matching[0]
+
+
+def _ec_to_ms(value: float, unit: str) -> float:
+    text = str(unit or "").lower()
+    if "µs" in text or "us" in text:
+        return float(value) / 1000.0
+    return float(value)
+
+
+def extract_live_metrics(readings: list[dict[str, Any]], state: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """Build canonical sensor metrics from latest telemetry, including computed VPD."""
+    devices = state.get("device_registry", {}).get("devices", {})
+
+    def role_of(row: dict[str, Any]) -> str:
+        return str(devices.get(row.get("device_id", ""), {}).get("role") or "")
+
+    ph_row = _pick_metric(readings, lambda r: r.get("channel_id") == "ph" or str(r.get("unit") or "").lower() == "ph")
+    ec_row = _pick_metric(readings, lambda r: r.get("channel_id") == "ec")
+    tds_row = _pick_metric(readings, lambda r: r.get("channel_id") == "tds")
+    water_temp_row = _pick_metric(readings, lambda r: r.get("channel_id") == "water_temperature")
+    do_row = _pick_metric(readings, lambda r: r.get("channel_id") == "dissolved_oxygen")
+    co2_row = _pick_metric(readings, lambda r: r.get("channel_id") == "co2" or "co2" in str(r.get("channel_id") or "").lower())
+    air_temp_row = _pick_metric(
+        readings,
+        lambda r: (
+            r.get("channel_id") in {"air_temperature", "temperature"}
+            or str(r.get("channel_id") or "").endswith(".tC")
+            or (r.get("unit") == "°C" and r.get("channel_id") not in {"water_temperature", "internal_temperature"} and role_of(r) in {"", "environment_sensor", "sensor", "humidifier"})
+        ),
+    )
+    hum_row = _pick_metric(
+        readings,
+        lambda r: (
+            r.get("channel_id") in {"humidity", "rh"}
+            or str(r.get("channel_id") or "").endswith(".rh")
+            or str(r.get("channel_id") or "") == "hum"
+            or (r.get("unit") == "%" and "humidity" in str(r.get("name") or "").lower() or "nem" in str(r.get("name") or "").lower())
+        ),
+    )
+    vpd_row = _pick_metric(readings, lambda r: r.get("channel_id") == "vpd")
+
+    metrics: dict[str, dict[str, Any]] = {}
+
+    def pack(key: str, row: dict[str, Any] | None, *, transform=None, unit_override: str | None = None) -> None:
+        if row is None:
+            return
+        usable = _is_usable_number(row)
+        raw_val = float(row["value"]) if usable else None
+        val = round(transform(raw_val, row), 3) if (usable and transform and raw_val is not None) else raw_val
+        metrics[key] = {
+            "device_id": row.get("device_id", ""),
+            "channel_id": row.get("channel_id", ""),
+            "name": row.get("name", key),
+            "value": val,
+            "raw_value": raw_val,
+            "unit": unit_override if unit_override is not None else str(row.get("unit") or ""),
+            "quality": row.get("quality", "unavailable"),
+            "error": row.get("error", ""),
+            "observed_at": row.get("observed_at", ""),
+            "age_seconds": row.get("age_seconds"),
+            "computed": False,
+        }
+
+    pack("ph", ph_row, unit_override="pH")
+    pack("ec", ec_row, transform=lambda v, r: _ec_to_ms(v, r.get("unit", "")), unit_override="mS/cm")
+    pack("tds", tds_row, unit_override="ppm")
+    pack("water_temperature", water_temp_row, unit_override="°C")
+    pack("dissolved_oxygen", do_row, unit_override="mg/L")
+    pack("co2", co2_row, unit_override="ppm")
+    pack("air_temperature", air_temp_row, unit_override="°C")
+    pack("humidity", hum_row, unit_override="%")
+
+    if vpd_row is not None and _is_usable_number(vpd_row):
+        pack("vpd", vpd_row, unit_override="kPa")
+    elif (
+        "air_temperature" in metrics and "humidity" in metrics
+        and metrics["air_temperature"]["quality"] == "valid"
+        and metrics["humidity"]["quality"] == "valid"
+        and metrics["air_temperature"]["value"] is not None
+        and metrics["humidity"]["value"] is not None
+    ):
+        vpd_val = compute_vpd(metrics["air_temperature"]["value"], metrics["humidity"]["value"])
+        metrics["vpd"] = {
+            "device_id": metrics["air_temperature"]["device_id"],
+            "channel_id": "vpd_computed",
+            "name": "Hesaplanan VPD",
+            "value": vpd_val,
+            "raw_value": vpd_val,
+            "unit": "kPa",
+            "quality": "valid",
+            "error": "",
+            "observed_at": metrics["air_temperature"]["observed_at"],
+            "age_seconds": max(
+                float(metrics["air_temperature"].get("age_seconds") or 0),
+                float(metrics["humidity"].get("age_seconds") or 0),
+            ),
+            "computed": True,
+        }
+    return metrics
+
+
+def _band(value: float | None, quality: str, low: float | None, high: float | None) -> str:
+    if value is None or quality != "valid":
+        return "missing" if quality == "unavailable" and value is None else "attention"
+    if low is not None and value < low:
+        return "low"
+    if high is not None and value > high:
+        return "high"
+    return "ok"
+
+
+def evaluate_targets(
+    state: dict[str, Any],
+    readings: list[dict[str, Any]],
+    now_utc: datetime | None = None,
+) -> dict[str, Any]:
+    """Compare live sensor readings & VPD against active stage or dosing targets."""
+    window = photoperiod_window(state, now_utc)
+    live = extract_live_metrics(readings, state)
+    stage = active_stage_targets(state)
+    dosing_cfg = state.get("automation", {}).get("dosing_config", {})
+    use_dosing_fallback = not stage and dosing_cfg.get("target_source") == "custom"
+
+    temp_ideal = stage.get("day_temperature") if window["is_day"] else stage.get("night_temperature")
+    specs = [
+        ("ph", "pH", "pH",
+         stage.get("ph_min") if stage else (dosing_cfg.get("ph_min") if use_dosing_fallback else None),
+         stage.get("ph_max") if stage else (dosing_cfg.get("ph_max") if use_dosing_fallback else None),
+         None),
+        ("ec", "EC", "mS/cm",
+         stage.get("ec_min") if stage else (dosing_cfg.get("ec_min") if use_dosing_fallback else None),
+         stage.get("ec_max") if stage else (dosing_cfg.get("ec_max") if use_dosing_fallback else None),
+         None),
+        ("tds", "TDS", "ppm", None, None, None),
+        ("water_temperature", "Su sıcaklığı", "°C",
+         round(float(stage["water_temperature"]) - 2.0, 1) if isinstance(stage.get("water_temperature"), (int, float)) else None,
+         round(float(stage["water_temperature"]) + 2.0, 1) if isinstance(stage.get("water_temperature"), (int, float)) else None,
+         stage.get("water_temperature")),
+        ("air_temperature", "Hava sıcaklığı" + (" (Gündüz)" if window["is_day"] else " (Gece)"), "°C",
+         round(float(temp_ideal) - 2.5, 1) if isinstance(temp_ideal, (int, float)) else None,
+         round(float(temp_ideal) + 2.5, 1) if isinstance(temp_ideal, (int, float)) else None,
+         temp_ideal),
+        ("humidity", "Bağıl nem", "%",
+         max(0.0, round(float(stage["humidity"]) - 8.0, 1)) if isinstance(stage.get("humidity"), (int, float)) else None,
+         min(100.0, round(float(stage["humidity"]) + 8.0, 1)) if isinstance(stage.get("humidity"), (int, float)) else None,
+         stage.get("humidity")),
+        ("vpd", "VPD", "kPa",
+         max(0.1, round(float(stage["vpd"]) - 0.25, 2)) if isinstance(stage.get("vpd"), (int, float)) else None,
+         round(float(stage["vpd"]) + 0.25, 2) if isinstance(stage.get("vpd"), (int, float)) else None,
+         stage.get("vpd")),
+        ("co2", "CO₂", "ppm",
+         max(250.0, round(float(stage["co2"]) - 150.0, 0)) if isinstance(stage.get("co2"), (int, float)) and window["is_day"] else None,
+         round(float(stage["co2"]) + 200.0, 0) if isinstance(stage.get("co2"), (int, float)) and window["is_day"] else None,
+         stage.get("co2") if window["is_day"] else None),
+        ("dissolved_oxygen", "Çözünmüş oksijen", "mg/L",
+         stage.get("do_minimum") if isinstance(stage.get("do_minimum"), (int, float)) else None,
+         None,
+         stage.get("do_minimum")),
+    ]
+
+    items = []
+    for key, label, unit, t_min, t_max, t_ideal in specs:
+        metric = live.get(key)
+        if metric is None and t_min is None and t_max is None:
+            continue
+        value = metric.get("value") if metric else None
+        quality = metric.get("quality", "unavailable") if metric else "unavailable"
+        status = _band(value, quality, t_min, t_max) if metric else "missing"
+        items.append({
+            "key": key,
+            "label": label,
+            "unit": metric.get("unit", unit) if metric else unit,
+            "value": value,
+            "quality": quality,
+            "status": status,
+            "target_min": t_min,
+            "target_max": t_max,
+            "target_ideal": t_ideal,
+            "device_id": metric.get("device_id", "") if metric else "",
+            "channel_id": metric.get("channel_id", "") if metric else "",
+            "observed_at": metric.get("observed_at", "") if metric else "",
+            "age_seconds": metric.get("age_seconds") if metric else None,
+            "computed": bool(metric.get("computed")) if metric else False,
+            "error": metric.get("error", "") if metric else "",
+        })
+    return {
+        "photoperiod": window,
+        "has_stage_targets": bool(stage),
+        "metrics": items,
+        "live_map": live,
+    }

@@ -32,7 +32,7 @@ Object.assign(nbIcons, {
   lock:'<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/>'
 });
 const nbUI = {week:'', area:'', drafts:new Map(), draftReady:false, draftError:'', busy:false};
-const nbCoreViews = ['today','journal','tracking','cycles','area'];
+const nbCoreViews = ['cockpit','today','journal','tracking','cycles','area'];
 const nbDate = day => new Date(`${day}T12:00:00`);
 function nbDateLabel(day, opts={day:'numeric',month:'long'}) { return day ? nbDate(day).toLocaleDateString('tr-TR',opts) : ''; }
 function nbShift(day,n) { const d=nbDate(day); d.setDate(d.getDate()+n); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; }
@@ -46,7 +46,7 @@ function nbRenderShell() {
   document.querySelectorAll('[data-nb-view]').forEach(b=>b.classList.toggle('current',b.dataset.nbView===(selectedRoute==='today'?'journal':selectedRoute)));
   document.querySelector('[data-nb-areas]').innerHTML=a?`<div class="area-item nb-single-area"><span class="area-icon">${nbIcon('area')}</span><span><b>${html(a.name)}</b><small>${gaAreaPlants().length} bitki</small></span></div>`:'';
   const titles={plants:'Bitki kütüphanesi',profiles:'Profiller',nutrients:'Besinler',hardware:'Yerel donanım',iot:'IoT cihazları',overview:'Alan ayarları'};
-  const workspaceTitles={today:'Günlük',journal:'Günlük',tracking:'Bitkiler',cycles:'Döngü',area:'Alan ayarları'};
+  const workspaceTitles={cockpit:'Kokpit',today:'Günlük',journal:'Günlük',tracking:'Bitkiler',cycles:'Döngü',area:'Alan ayarları'};
   viewTitle.textContent=core?workspaceTitles[currentView]:currentView==='setup'?titles[currentSetupView]:viewMeta[currentView]?.[1] || 'GrowAsist';
   viewKicker.textContent=a?.name || 'Yetiştirme alanı';
   document.querySelector('[data-nb-area-status]').innerHTML=core&&grow?'<span class="pill"><span class="status-dot"></span>Yetiştirme sürüyor</span>':'';
@@ -54,7 +54,8 @@ function nbRenderShell() {
   document.querySelector('[data-nb-mobile-area]').textContent=a?.name || '';
   document.querySelector('[data-area-context]').innerHTML='';
   const tabs=document.querySelector('[data-nb-tabs]'); tabs.hidden=true; tabs.innerHTML='';
-  document.querySelector('[data-nb-system]').textContent=`Yerel sistem · ${state.version || 'GrowAsist'}`;
+  const buildSuffix=state.build?.commit?` (${state.build.commit})`:'';
+  document.querySelector('[data-nb-system]').textContent=`Yerel sistem · ${state.version || 'GrowAsist'}${buildSuffix}`;
   viewContent.classList.toggle('nb-secondary-view',!core || currentView==='area');
   nbIconsRender();
 }

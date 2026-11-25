@@ -443,6 +443,14 @@ class TelemetryStore:
             item.pop("last_value", None)
         return current
 
+    def prune_old_samples(self, retention_days: int = 90) -> int:
+        """Delete raw telemetry older than retention_days; daily summaries stay forever."""
+        days = max(7, min(3650, int(retention_days)))
+        cutoff = datetime.now(timezone.utc).timestamp() - days * 86400
+        with self.connection() as db:
+            cursor = db.execute("DELETE FROM telemetry_samples WHERE observed_epoch < ?", (cutoff,))
+            return int(cursor.rowcount or 0)
+
 
 class ConnectionStore:
     """Keep credentials out of application state, bootstrap payloads and logs."""
@@ -509,3 +517,76 @@ class ConnectionStore:
     def delete(self, connection_id: str) -> None:
         with self.db.connection() as db:
             db.execute("DELETE FROM integration_connections WHERE id=?", (connection_id,))
+
+
+class NotificationStore:
+    """Store optional alert delivery endpoints outside journal exports and state."""
+
+    TYPES = {"webhook", "ntfy", "telegram"}
+    SECRET_FIELDS = {"bot_token", "auth_header", "url"}
+
+    def __init__(self, telemetry: TelemetryStore) -> None:
+        self.db = telemetry
+        with self.db.connection() as db:
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS notification_channels (id TEXT PRIMARY KEY, payload TEXT NOT NULL)"
+            )
+
+    @classmethod
+    def public(cls, item: dict) -> dict:
+        safe = {k: v for k, v in item.items() if k not in cls.SECRET_FIELDS}
+        for key in cls.SECRET_FIELDS:
+            safe[key + "_configured"] = bool(item.get(key))
+        return safe
+
+    def list(self, *, include_secrets: bool = False) -> list[dict]:
+        with self.db.connection() as db:
+            rows = db.execute("SELECT payload FROM notification_channels ORDER BY id").fetchall()
+        items = [json.loads(row["payload"]) for row in rows]
+        return items if include_secrets else [self.public(item) for item in items]
+
+    def get(self, channel_id: str) -> dict[str, Any]:
+        with self.db.connection() as db:
+            row = db.execute("SELECT payload FROM notification_channels WHERE id=?", (channel_id,)).fetchone()
+        if row is None:
+            raise ValueError("Bildirim kanalı bulunamadı")
+        return json.loads(row["payload"])
+
+    def save(self, value: dict) -> dict:
+        from urllib.parse import urlsplit
+        from uuid import uuid4
+        channel_id = str(value.get("id") or uuid4().hex)
+        previous = self.get(channel_id) if value.get("id") else {}
+        allowed = {"type", "name", "enabled", "url", "topic", "bot_token", "chat_id", "auth_header", "min_severity"}
+        item = {**previous, **{k: v for k, v in value.items() if k in allowed}}
+        for key in self.SECRET_FIELDS:
+            if value.get(key) == "" and previous.get(key):
+                item[key] = previous[key]
+        if item.get("type") not in self.TYPES:
+            raise ValueError("Bildirim kanalı türü webhook, ntfy veya telegram olmalı")
+        item["id"] = channel_id
+        item["name"] = str(item.get("name") or item["type"])[:80]
+        item["enabled"] = bool(item.get("enabled", True))
+        item["min_severity"] = item.get("min_severity") if item.get("min_severity") in {"warning", "critical"} else "warning"
+        if item["type"] in {"webhook", "ntfy"}:
+            target = str(item.get("url") or "").strip()
+            if item["type"] == "ntfy" and not target and item.get("topic"):
+                target = f"https://ntfy.sh/{str(item['topic']).strip().lstrip('/')}"
+                item["url"] = target
+            parsed = urlsplit(target)
+            if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+                raise ValueError("Geçerli bir http(s) bildirim adresi girin")
+        if item["type"] == "telegram":
+            if not str(item.get("bot_token") or "").strip() or not str(item.get("chat_id") or "").strip():
+                raise ValueError("Telegram için bot token ve chat_id gerekli")
+        item["updated_at"] = utc_now()
+        encoded = json.dumps(item, ensure_ascii=False, allow_nan=False)
+        if len(encoded) > 32768:
+            raise ValueError("Bildirim yapılandırması çok büyük")
+        with self.db.connection() as db:
+            db.execute("INSERT OR REPLACE INTO notification_channels VALUES(?,?)", (channel_id, encoded))
+        return self.public(item)
+
+    def delete(self, channel_id: str) -> None:
+        with self.db.connection() as db:
+            db.execute("DELETE FROM notification_channels WHERE id=?", (channel_id,))

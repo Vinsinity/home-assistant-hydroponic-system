@@ -14,7 +14,7 @@ from custom_components.hydroponic_system.journal import active_cultivation, appe
 from .hardware_gateway import I2CHardwareGateway
 from .media import MediaStore
 from .monitoring import MonitoringWorker
-from .telemetry import ConnectionStore, TelemetryStore
+from .telemetry import ConnectionStore, NotificationStore, TelemetryStore
 from .tracking import TrackingService, _tracking, plant_in_cultivation
 from .areas import workspace
 from .journal_workflows import JournalWorkflows, task_projection, METRICS
@@ -25,6 +25,7 @@ class GrowFeatures:
     def _init_features(self) -> None:
         self.telemetry = TelemetryStore(self.store.database_path)
         self.connections = ConnectionStore(self.telemetry)
+        self.notifications = NotificationStore(self.telemetry)
         self.media = MediaStore(self.telemetry)
         self.tracking = TrackingService(self.store)
         self.journal = JournalWorkflows(self.store, self.tracking)
@@ -33,6 +34,7 @@ class GrowFeatures:
     def feature_bootstrap(self, state: dict) -> dict:
         from .atlas_catalog import atlas_catalog
         from .iot import connector_catalog
+        from .targets import evaluate_targets
         readings = self.latest_readings(state)
         registry = deepcopy(state.get("device_registry", {}))
         for device_id, device in registry.get("devices", {}).items():
@@ -45,9 +47,11 @@ class GrowFeatures:
                 device["verified_capabilities"] = sorted({row.get("kind", "sensor") for row in valid})
         return {
             "tracking": self.tracking.overview(_state=state), "growing_area": workspace(state["tracking"]), "connections": self.connections.list(),
+            "notifications": self.notifications.list(),
             "care_tasks": task_projection(state),
             "manual_metrics": {k: {"label": v[0], "unit": v[1], "min": v[2], "max": v[3]} for k, v in METRICS.items()},
             "device_registry": registry, "telemetry": readings,
+            "targets": evaluate_targets(state, readings),
             "monitoring": dict(self.monitoring.status),
             "media": self.media.list(), "channel_bindings": deepcopy(state.get("channel_bindings", {})),
             "probe_setups": {key: current_setup(state, key) for key in probe_devices(state)},
@@ -279,7 +283,75 @@ class GrowFeatures:
                            {"device_id": device_id, "channel_id": channel_id, "on": payload["on"]}, context=context)
         self.telemetry.record([self.monitoring._context(row, state, int(state.get("hardware", {}).get("poll_interval") or 30))
                                for row in self.monitoring._poll_network(device)])
+        from .automation import record_manual_override
+        record_manual_override(self, device_id, channel_id)
         return result
+
+    def cockpit_snapshot(self) -> dict:
+        from .targets import evaluate_targets
+        state = self.store.load_state()
+        readings = self.latest_readings(state)
+        return {
+            "readings": readings,
+            "monitoring": dict(self.monitoring.status),
+            "targets": evaluate_targets(state, readings),
+            "alarms": deepcopy(state.get("alarms", {})),
+            "automation": deepcopy(state.get("automation", {})),
+            "engine_enabled": bool(state.get("engine_enabled", False)),
+        }
+
+    def update_automation(self, payload: dict) -> dict:
+        from .automation import update_automation_config
+        return update_automation_config(self, payload)
+
+    def trigger_estop(self, payload: dict) -> dict:
+        from .automation import emergency_stop
+        return emergency_stop(self, turn_off_switches=bool(payload.get("turn_off_switches")))
+
+    def evaluate_automation_now(self, _payload: dict) -> dict:
+        from .automation import evaluate_automation
+        return evaluate_automation(self, self.latest_readings())
+
+    def acknowledge_alarm(self, payload: dict) -> dict:
+        alarm_id = str(payload.get("alarm_id") or "")
+        with self._mutation_lock:
+            state = self.store.load_state()
+            active = state.setdefault("alarms", {}).setdefault("active", {})
+            record = active.get(alarm_id)
+            if not record:
+                raise ValueError("Onaylanacak aktif alarm bulunamadı")
+            record["acknowledged_at"] = utc_now()
+            saved = self.store.save_state(state)
+            return deepcopy(saved["alarms"])
+
+    def silence_alarm(self, payload: dict) -> dict:
+        from datetime import timedelta
+        alarm_id = str(payload.get("alarm_id") or "")
+        minutes = max(1, min(1440, int(payload.get("minutes") or 60)))
+        with self._mutation_lock:
+            state = self.store.load_state()
+            alarms = state.setdefault("alarms", {})
+            until = (datetime.now(timezone.utc) + timedelta(minutes=minutes)).isoformat().replace("+00:00", "Z")
+            alarms.setdefault("silenced_until", {})[alarm_id] = until
+            if alarm_id in alarms.get("active", {}):
+                alarms["active"][alarm_id]["acknowledged_at"] = utc_now()
+            saved = self.store.save_state(state)
+            return deepcopy(saved["alarms"])
+
+    def save_notification(self, payload: dict) -> dict:
+        with self._mutation_lock:
+            return self.notifications.save(payload)
+
+    def remove_notification(self, payload: dict) -> dict:
+        channel_id = str(payload.get("id") or "")
+        with self._mutation_lock:
+            self.notifications.delete(channel_id)
+            return {"removed": channel_id}
+
+    def test_notification(self, payload: dict) -> dict:
+        from .alarms import send_test_notification
+        channel_id = str(payload.get("id") or "")
+        return send_test_notification(self.notifications.get(channel_id))
 
     def camera_snapshot(self, device_id: str, channel_id: str = "") -> tuple[bytes, str]:
         from .iot import snapshot

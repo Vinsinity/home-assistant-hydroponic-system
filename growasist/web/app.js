@@ -42,6 +42,8 @@ const stageOrder = ["germination", "early_veg", "veg", "bloom", "darkness", "har
 const cultivationMethods = [["RDWC","RDWC"],["DWC","DWC"],["NFT","NFT"],["Ebb and Flow","Ebb & Flow"],["Drip","Damla sulama"],["Aeroponics","Aeroponik"],["Kratky","Kratky"],["Coco","Coco"],["Soil","Toprak"]];
 const growingMedia = [["","Seçin"],["Expanded clay","Kil bilyesi"],["Rockwool","Taş yünü"],["Coco coir","Coco coir"],["Perlite","Perlit"],["Soil","Toprak"],["Water only","Yalnız su"],["Mixed","Karışım"]];
 const viewMeta = {
+  cockpit: ["Yetiştirme", "Kokpit"],
+  automation: ["Cihazlar", "Otomasyon"],
   today: ["Yetiştirme", "Bugün"],
   area: ["Yetiştirme", "Alan ayarları"],
   cycles: ["Yetiştirme", "Döngüler"], more: ["GrowAsist", "Diğer bölümler"],
@@ -54,7 +56,7 @@ const setupViewIds = new Set(["overview", "plants", "profiles", "nutrients", "ha
 
 let token = sessionStorage.getItem(TOKEN_KEY) || "";
 let state = null;
-let currentView = "today";
+let currentView = "cockpit";
 let currentSetupView = "overview";
 let selectedPlantId = "";
 let selectedProfileId = "";
@@ -165,7 +167,7 @@ function applyRoute() {
     view = "setup"; setupView = "iot";
     history.replaceState(null, "", "#setup/iot");
   }
-  currentView = ["journal", "dosing", "setup", "monitoring", "tracking", "environments", "photos", "cycles", "more", "area"].includes(view) ? view : "today";
+  currentView = ["cockpit", "automation", "journal", "today", "dosing", "setup", "monitoring", "tracking", "environments", "photos", "cycles", "more", "area"].includes(view) ? view : "cockpit";
   if (currentView === "environments" || (currentView === "setup" && (!setupView || setupView === "overview"))) {
     currentView = "area";
     history.replaceState(null, "", "#area");
@@ -203,7 +205,9 @@ function render() {
   syncNavigation();
   document.title = `${viewTitle.textContent} · GrowAsist`;
   if (typeof cleanupWorkspaceMedia === "function") cleanupWorkspaceMedia();
-  if (currentView === "journal" || currentView === "today") nbRenderJournal();
+  if (currentView === "cockpit") renderCockpit();
+  else if (currentView === "automation") renderAutomation();
+  else if (currentView === "journal" || currentView === "today") nbRenderJournal();
   else if (currentView === "area") nbRenderAreaSettings();
   else if (currentView === "tracking") nbRenderPlants();
   else if (currentView === "photos") renderPhotosWorkspace();
@@ -788,8 +792,9 @@ function renderDosing(panel) {
   const policy = hardware.dosing_policy || {};
   const fluids = ownedNutrients();
   const hats = (hardware.device_assignments || []).filter((item) => item.driver === "waveshare_motor_hat");
+  const atlasPumps = (hardware.device_assignments || []).filter((item) => ["atlas_pmp", "atlas_pmpl"].includes(item.driver));
   const fluidOptions = (selected) => `<option value="unassigned" ${selected === "unassigned" ? "selected" : ""}>Atanmamış</option>${selected && selected !== "unassigned" && !fluids.some((fluid) => fluid.id === selected) ? `<option value="${html(selected)}" selected>Kayıtlı sıvı · ${html(selected)} (kütüphanede yok)</option>` : ""}${fluids.map((fluid) => `<option value="${html(fluid.id)}" ${selected === fluid.id ? "selected" : ""}>${html(fluid.name)} · ${html(fluid.brand || "")}</option>`).join("")}`;
-  panel.innerHTML = `<form class="dosing-workspace compact-controls" data-dosing-form><header class="control-toolbar dosing-toolbar"><div><h3>Pompa kanalları</h3><small>${hats.length} motor kartı · ${hats.reduce((n,h) => n + (h.channels || []).length,0)} kanal</small></div><button class="primary-button" type="submit">Kurulumu kaydet</button></header><section class="hardware-section">${hats.length ? hats.map((hat, hatIndex) => { const online = Boolean(i2cCandidate(hat.address)?.online); return `<div class="motor-hat ${online ? "" : "offline"}"><header><span><b>${html(hat.name)}</b><small>0x${Number(hat.address).toString(16).toUpperCase()} · ${online ? "kart bağlı" : "kart yanıt vermiyor"}</small></span></header>${(hat.channels || []).map((channel, channelIndex) => { const calibration = channel.calibration || {}; const ready = online && channel.fluid_id !== "unassigned" && calibration.flow_ml_s && channel.calibration_status === "measured"; const status = !online ? "Kart bağlantısı yok" : channel.fluid_id === "unassigned" ? "Sıvı seçilmedi" : !calibration.flow_ml_s || channel.calibration_status !== "measured" ? "Ölçümlü kalibrasyon gerekli" : `${calibration.flow_ml_s} ml/sn · hazır`; return `<div class="motor-channel"><div class="channel-name"><span>${html(channel.id)}</span><div><b>${html(channel.name)}</b><small class="${ready ? "ready-text" : ""}">${html(status)}</small></div></div><div class="channel-setup"><label><span>Bağlı sıvı</span><select name="channel.${hatIndex}.${channelIndex}.fluid_id">${fluidOptions(channel.fluid_id)}</select></label><div class="channel-actions"><button class="secondary-button compact" type="button" data-pump-test data-address="${hat.address}" data-channel="${html(channel.id)}" ${online ? "" : "disabled"}>Kısa test</button><button class="secondary-button compact" type="button" data-pump-calibrate data-address="${hat.address}" data-channel="${html(channel.id)}" ${online ? "" : "disabled"}>Donanım ayarları</button></div><details class="advanced-settings channel-settings"><summary>Pompa bilgileri</summary><div class="field-grid simple-grid"><label><span>Pompa markası</span><input name="channel.${hatIndex}.${channelIndex}.pump_brand" value="${html(channel.pump?.brand || "")}"></label><label><span>Pompa modeli</span><input name="channel.${hatIndex}.${channelIndex}.pump_model" value="${html(channel.pump?.model || "")}"></label></div></details></div></div>`; }).join("")}</div>`; }).join("") : '<div class="device-empty"><span><b>Dozaj motor kartı bulunamadı</b><small>Motor kartını Raspberry Pi üzerine bağlayın ve Donanım bölümünde tarayın.</small></span><button class="secondary-button" type="button" data-go-hardware>Donanıma git</button></div>'}</section>
+  panel.innerHTML = `<form class="dosing-workspace compact-controls" data-dosing-form><header class="control-toolbar dosing-toolbar"><div><h3>Pompa kanalları</h3><small>${hats.length} motor kartı · ${hats.reduce((n,h) => n + (h.channels || []).length,0)} kanal · ${atlasPumps.length} Atlas pompa</small></div><div class="ga-actions"><button class="secondary-button" type="button" data-nb-view="automation">Otomasyon sınırları</button><button class="primary-button" type="submit">Kurulumu kaydet</button></div></header><section class="hardware-section">${hats.length ? hats.map((hat, hatIndex) => { const online = Boolean(i2cCandidate(hat.address)?.online); return `<div class="motor-hat ${online ? "" : "offline"}"><header><span><b>${html(hat.name)}</b><small>0x${Number(hat.address).toString(16).toUpperCase()} · ${online ? "kart bağlı" : "kart yanıt vermiyor"}</small></span></header>${(hat.channels || []).map((channel, channelIndex) => { const calibration = channel.calibration || {}; const ready = online && channel.fluid_id !== "unassigned" && calibration.flow_ml_s && channel.calibration_status === "measured"; const status = !online ? "Kart bağlantısı yok" : channel.fluid_id === "unassigned" ? "Sıvı seçilmedi" : !calibration.flow_ml_s || channel.calibration_status !== "measured" ? "Ölçümlü kalibrasyon gerekli" : `${calibration.flow_ml_s} ml/sn · hazır`; return `<div class="motor-channel"><div class="channel-name"><span>${html(channel.id)}</span><div><b>${html(channel.name)}</b><small class="${ready ? "ready-text" : ""}">${html(status)}</small></div></div><div class="channel-setup"><label><span>Bağlı sıvı</span><select name="channel.${hatIndex}.${channelIndex}.fluid_id">${fluidOptions(channel.fluid_id)}</select></label><div class="channel-actions"><button class="secondary-button compact" type="button" data-pump-test data-address="${hat.address}" data-channel="${html(channel.id)}" ${online ? "" : "disabled"}>Kısa test</button><button class="secondary-button compact" type="button" data-pump-calibrate data-address="${hat.address}" data-channel="${html(channel.id)}" ${online ? "" : "disabled"}>Donanım ayarları</button></div><details class="advanced-settings channel-settings"><summary>Pompa bilgileri</summary><div class="field-grid simple-grid"><label><span>Pompa markası</span><input name="channel.${hatIndex}.${channelIndex}.pump_brand" value="${html(channel.pump?.brand || "")}"></label><label><span>Pompa modeli</span><input name="channel.${hatIndex}.${channelIndex}.pump_model" value="${html(channel.pump?.model || "")}"></label></div></details></div></div>`; }).join("")}</div>`; }).join("") : ""}${atlasPumps.map((pump, pIndex) => { const online = Boolean(i2cCandidate(pump.address)?.online); return `<div class="motor-hat ${online ? "" : "offline"}"><header><span><b>${html(pump.name)}</b><small>0x${Number(pump.address).toString(16).toUpperCase()} · ${html(driverLabels[pump.driver] || pump.driver)} · ${online ? "kart bağlı" : "kart yanıt vermiyor"}</small></span></header><div class="motor-channel"><div class="channel-name"><span>EZO</span><div><b>${html(pump.name)}</b><small>${pump.fluid_id && pump.fluid_id !== "unassigned" ? "Sıvı eşlendi" : "Sıvı seçilmedi"}</small></div></div><div class="channel-setup"><label><span>Bağlı sıvı</span><select name="atlas.${pIndex}.fluid_id">${fluidOptions(pump.fluid_id || "unassigned")}</select></label><div class="channel-actions"><button class="secondary-button compact" type="button" data-atlas-pump-op="${pump.address}" ${online ? "" : "disabled"}>Kalibrasyon ve test</button></div></div></div></div>`; }).join("")}${!hats.length && !atlasPumps.length ? '<div class="device-empty"><span><b>Dozaj pompası bulunamadı</b><small>Motor kartını veya Atlas pompayı Raspberry Pi üzerine bağlayın ve Donanım bölümünde tarayın.</small></span><button class="secondary-button" type="button" data-go-hardware>Donanıma git</button></div>' : ""}</section>
     <details class="advanced-settings"><summary>Dozaj güvenlik sınırları</summary><div class="field-grid">
       ${field("policy","nutrient_interval_minutes","Besin aralığı · dk",policy.nutrient_interval_minutes,{type:"number",min:30})}${field("policy","mixing_wait_minutes","Karışım bekleme · dk",policy.mixing_wait_minutes,{type:"number",min:5})}${field("policy","remeasure_wait_minutes","Yeniden ölçüm · dk",policy.remeasure_wait_minutes,{type:"number",min:1})}
       ${field("policy","ph_interval_minutes","pH aralığı · dk",policy.ph_interval_minutes,{type:"number",min:10})}${field("policy","ph_deadband","pH toleransı",policy.ph_deadband,{type:"number",min:.02,step:".01"})}${field("policy","max_nutrient_dose_ml","En fazla besin · ml",policy.max_nutrient_dose_ml,{type:"number",min:.1,step:".1"})}${field("policy","max_ph_dose_ml","En fazla pH sıvısı · ml",policy.max_ph_dose_ml,{type:"number",min:.1,step:".1"})}
@@ -799,6 +804,7 @@ function renderDosing(panel) {
   panel.querySelector("[data-dosing-form]").addEventListener("submit", saveDosing);
   panel.querySelectorAll("[data-pump-test]").forEach((button) => button.addEventListener("click", () => openPumpTestDialog(Number(button.dataset.address), button.dataset.channel)));
   panel.querySelectorAll("[data-pump-calibrate]").forEach((button) => button.addEventListener("click", () => { const address = Number(button.dataset.address); navigateTo("setup", "hardware"); openI2CDeviceDialog(i2cCandidate(address), (state.hardware.device_assignments || []).find((a) => a.address === address)); }));
+  panel.querySelectorAll("[data-atlas-pump-op]").forEach((button) => button.addEventListener("click", () => openAtlasOperation(Number(button.dataset.atlasPumpOp))));
 }
 
 async function saveDosing(event) {
@@ -817,6 +823,11 @@ async function saveDosing(event) {
       channel.fluid_id = data.get(`${prefix}.fluid_id`);
       channel.pump ||= {}; channel.pump.brand = data.get(`${prefix}.pump_brand`); channel.pump.model = data.get(`${prefix}.pump_model`);
     }));
+    const atlasPumps = assignments.filter((item) => ["atlas_pmp", "atlas_pmpl"].includes(item.driver));
+    atlasPumps.forEach((pump, pIndex) => {
+      const fid = data.get(`atlas.${pIndex}.fluid_id`);
+      if (fid != null) pump.fluid_id = fid;
+    });
     await api("/api/v1/hardware", { method: "POST", body: JSON.stringify({ dosing_policy: policy, device_assignments: assignments }) });
     await loadState(); showToast("Dozaj eşlemeleri ve emniyet sınırları kaydedildi.");
   } catch (error) { showToast(error.message, true); }

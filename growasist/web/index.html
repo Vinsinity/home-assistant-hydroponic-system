@@ -12,6 +12,7 @@
     <link rel="stylesheet" href="/assets/garden.css">
     <link rel="stylesheet" href="/assets/notebook.css">
     <link rel="stylesheet" href="/assets/trends.css">
+    <link rel="stylesheet" href="/assets/cockpit.css">
     <script src="/assets/app.js" defer></script>
     <script src="/assets/tracking.js" defer></script>
     <script src="/assets/areas.js" defer></script>
@@ -20,20 +21,23 @@
     <script src="/assets/daily.js" defer></script>
     <script src="/assets/garden.js" defer></script>
     <script src="/assets/notebook.js" defer></script>
+    <script src="/assets/cockpit.js" defer></script>
   </head>
   <body>
     <a class="skip" href="#workspace">İçeriğe geç</a>
     <div class="app-shell nb-app" data-app hidden>
       <aside class="sidebar" id="navigation">
-        <a href="#journal" class="brand" aria-label="GrowAsist günlüğü"><span class="brand-symbol" data-nb-icon="leaf"></span>GrowAsist<span class="brand-period">.</span></a>
+        <a href="#cockpit" class="brand" aria-label="GrowAsist kokpit"><span class="brand-symbol" data-nb-icon="leaf"></span>GrowAsist<span class="brand-period">.</span></a>
         <nav class="nb-nav-scroll" aria-label="Ana menü">
           <div class="nav-heading"><span>YETİŞTİRME ALANI</span></div>
           <div data-nb-areas></div>
+          <button class="rail-link" data-nb-view="cockpit"><span data-nb-icon="sensor"></span>Kokpit</button>
           <button class="rail-link" data-nb-view="journal"><span data-nb-icon="book"></span>Günlük</button>
           <button class="rail-link" data-nb-view="tracking"><span data-nb-icon="leaf"></span>Bitkiler</button>
           <button class="rail-link" data-nb-view="cycles"><span data-nb-icon="cycle"></span>Döngü</button>
           <button class="rail-link" data-nb-view="area"><span data-nb-icon="settings"></span>Alan ayarları</button>
           <div class="nav-heading"><span>CİHAZLAR VE KONTROL</span></div>
+          <button class="rail-link" data-nb-view="automation"><span data-nb-icon="power"></span>Otomasyon</button>
           <button class="rail-link" data-nb-view="monitoring"><span data-nb-icon="sensor"></span>İzleme</button>
           <button class="rail-link" data-nb-view="dosing"><span data-nb-icon="drop"></span>Dozaj</button>
           <button class="rail-link" data-nb-view="setup/hardware"><span data-nb-icon="chip"></span>Yerel donanım</button>

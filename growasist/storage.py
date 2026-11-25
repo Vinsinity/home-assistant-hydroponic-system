@@ -106,6 +106,57 @@ def default_state() -> dict[str, Any]:
             "last_scan": None,
             "retired_assignments": [],
         },
+        "automation": {
+            "schema_version": 1,
+            "lighting_enabled": False,
+            "climate_enabled": False,
+            "dosing_enabled": False,
+            "emergency_stopped": False,
+            "emergency_stopped_at": "",
+            "fault_locked": False,
+            "fault_reason": "",
+            "light_schedule": {
+                "on_time": "06:00",
+                "use_profile_photoperiod": True,
+                "photoperiod_hours": 18.0,
+                "manual_override_minutes": 15,
+            },
+            "climate_rules": [],
+            "dosing_config": {
+                "target_source": "profile",
+                "ph_min": 5.6,
+                "ph_max": 6.2,
+                "ec_min": 1.0,
+                "ec_max": 2.0,
+                "max_daily_nutrient_ml": 50.0,
+                "max_daily_ph_ml": 10.0,
+                "water_level_device_id": "",
+                "water_level_channel_id": "",
+                "water_level_ok_value": True,
+            },
+            "dosing_runtime": {
+                "phase": "idle",
+                "phase_until": "",
+                "last_nutrient_dose_at": "",
+                "last_ph_dose_at": "",
+                "last_ph_direction": "",
+                "daily_date": "",
+                "daily_nutrient_ml": 0.0,
+                "daily_ph_ml": 0.0,
+                "last_decision": "",
+            },
+            "rule_runtime": {},
+            "manual_overrides": {},
+            "last_evaluated_at": "",
+        },
+        "alarms": {
+            "schema_version": 1,
+            "enabled": True,
+            "hold_seconds": 120,
+            "active": {},
+            "silenced_until": {},
+            "custom_limits": {},
+        },
     }
 
 
@@ -352,8 +403,45 @@ class GrowAsistStore:
         result["active_stage"] = (
             transitions[-1].get("stage") if transitions else None
         )
-        # Automatic control cannot be enabled by an import or migration.
-        result["engine_enabled"] = False
+        # Preserve explicit automation arming while imports reset it below.
+        result["engine_enabled"] = bool(value.get("engine_enabled", False))
+        base_auto = deepcopy(default_state()["automation"])
+        raw_auto = value.get("automation")
+        if isinstance(raw_auto, dict):
+            for key in ("lighting_enabled", "climate_enabled", "dosing_enabled", "emergency_stopped", "fault_locked"):
+                if key in raw_auto:
+                    base_auto[key] = bool(raw_auto[key])
+            for key in ("emergency_stopped_at", "fault_reason", "last_evaluated_at"):
+                if key in raw_auto:
+                    base_auto[key] = str(raw_auto.get(key) or "")[:240]
+            if isinstance(raw_auto.get("light_schedule"), dict):
+                base_auto["light_schedule"].update(deepcopy(raw_auto["light_schedule"]))
+            if isinstance(raw_auto.get("climate_rules"), list):
+                base_auto["climate_rules"] = deepcopy(raw_auto["climate_rules"])
+            if isinstance(raw_auto.get("dosing_config"), dict):
+                base_auto["dosing_config"].update(deepcopy(raw_auto["dosing_config"]))
+            if isinstance(raw_auto.get("dosing_runtime"), dict):
+                base_auto["dosing_runtime"].update(deepcopy(raw_auto["dosing_runtime"]))
+            if isinstance(raw_auto.get("rule_runtime"), dict):
+                base_auto["rule_runtime"] = deepcopy(raw_auto["rule_runtime"])
+            if isinstance(raw_auto.get("manual_overrides"), dict):
+                base_auto["manual_overrides"] = deepcopy(raw_auto["manual_overrides"])
+        result["automation"] = base_auto
+        base_alarms = deepcopy(default_state()["alarms"])
+        raw_alarms = value.get("alarms")
+        if isinstance(raw_alarms, dict):
+            for key in ("enabled",):
+                if key in raw_alarms:
+                    base_alarms[key] = bool(raw_alarms[key])
+            if "hold_seconds" in raw_alarms:
+                try:
+                    base_alarms["hold_seconds"] = max(0, min(3600, int(raw_alarms["hold_seconds"])))
+                except (TypeError, ValueError):
+                    pass
+            for key in ("active", "silenced_until", "custom_limits"):
+                if isinstance(raw_alarms.get(key), dict):
+                    base_alarms[key] = deepcopy(raw_alarms[key])
+        result["alarms"] = base_alarms
         return result
 
     def save_state(self, value: dict[str, Any], *, media_assets: tuple = ()) -> dict[str, Any]:
@@ -486,6 +574,10 @@ class GrowAsistStore:
         if "tracking" in export or "channel_bindings" in export:
             from .tracking import merge_tracking_import
             merge_tracking_import(state, export.get("tracking", {}), export.get("channel_bindings"))
+        # Automatic control cannot be enabled by an import or migration.
+        state["engine_enabled"] = False
+        if isinstance(state.get("automation"), dict):
+            state["automation"].update(lighting_enabled=False, climate_enabled=False, dosing_enabled=False)
         return self.save_state(state)
 
     def export_journal(self) -> dict[str, Any]:
@@ -530,7 +622,7 @@ class GrowAsistStore:
             "revision_count": int(revision_count),
             "event_count": int(event_count),
             "active_cultivation_id": active.get("id") if active else None,
-            "engine_enabled": False,
+            "engine_enabled": bool((state or {}).get("engine_enabled", False)),
         }
 
     def backup(self, destination: str | Path) -> Path:

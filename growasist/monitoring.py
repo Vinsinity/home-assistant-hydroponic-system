@@ -96,10 +96,29 @@ class MonitoringWorker:
                     zone = circuit.get("timezone") or "Europe/Istanbul"
                     circuit_day = (datetime.now(ZoneInfo(zone)).date() - timedelta(days=1)).isoformat()
                     self.service.telemetry.daily_summary(circuit_day, circuit_id=circuit_id, timezone_name=zone)
+                self.service.telemetry.prune_old_samples(90)
                 self._rollup_day = day.isoformat()
+            self._post_poll()
             return dict(self.status)
         finally:
             self._poll_lock.release()
+
+    def _post_poll(self) -> None:
+        from .alarms import dispatch_notifications, evaluate_alarms
+        from .automation import evaluate_automation
+        readings = self.service.latest_readings()
+        outgoing = []
+        with self.service._mutation_lock:
+            state = self.service.store.load_state()
+            changed, outgoing = evaluate_alarms(state, readings, notifications=self.service.notifications)
+            if changed:
+                self.service.store.save_state(state)
+        if outgoing:
+            dispatch_notifications(self.service.notifications, outgoing)
+        try:
+            evaluate_automation(self.service, readings)
+        except Exception as error:
+            self.status["error"] = f"Otomasyon değerlendirmesi başarısız ({type(error).__name__})"
 
     def _poll_network(self, device: dict) -> list[dict]:
         from .iot import poll_device
