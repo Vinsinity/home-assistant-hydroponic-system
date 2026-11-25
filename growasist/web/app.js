@@ -866,6 +866,7 @@ function openDialog({ kicker, title, body, submitLabel, onSubmit, secondaryLabel
     try { await onSubmit(new FormData(dialogForm)); } catch (error) { showToast(error.message, true); submit.disabled = false; }
   };
   dialog.showModal();
+  dialogBody.scrollTop = 0;
 }
 
 function plantOptions() {
@@ -905,7 +906,7 @@ function openPlannedStartDialog() {
         <label><span>İlk aşama</span><select name="initial_stage" data-initial-stage></select></label>
         <div class="profile-preview full" data-profile-preview></div>
         <input type="hidden" name="growing_method" data-start-method value="${html(environment.growing_method)}"><input type="hidden" name="growing_medium" data-start-medium value="${html(environment.growing_medium)}">
-        <section class="start-program-picker full"><header><span>Bu yetiştirmenin besinleri</span><small>İsteğe bağlıdır; profil kütüphanesini değiştirmez.</small></header><div class="dialog-grid">
+        <section class="start-program-picker full"><header><span>Döngünün ürün listesi</span><small>İsteğe bağlı</small></header><div class="dialog-grid">
           <label><span>Marka</span><select name="nutrient_brand" data-start-nutrient-brand></select></label>
           <label><span>Ürün serisi</span><select name="nutrient_set_id" data-start-nutrient-set></select></label>
           <label class="full"><span>Ürün kapsamı</span><select name="nutrient_set_scope" data-start-nutrient-scope><option value="core">Temel ürünler</option><option value="complete">Yardımcı ürünlerle</option></select></label>
@@ -1041,11 +1042,14 @@ function updateStartNutrientPreview() {
   const preview = dialogBody.querySelector("[data-start-nutrient-preview]");
   if (!preview) return;
   if (!program) {
-    preview.innerHTML = '<span><b>Besin seçilmedi</b><small>Yetiştirmeyi yalnızca profil hedefleriyle başlatabilirsin. Besin seçimi profili hiçbir zaman değiştirmez.</small></span>';
+    preview.innerHTML = '<p class="start-product-note">Ürün listesi eklemek için marka ve seri seç.</p>';
     return;
   }
   const products = nutrientProgramProducts(program, scope);
-  preview.innerHTML = `<div><span class="record-type">${html(program.brand)}</span><b>${html(program.name)}</b><small>${html(products.map((item) => item.name).join(" · "))}</small></div><strong>${products.length}<small>ürün</small></strong><p>Bu ürünler yalnızca yeni yetiştirme kaydına kopyalanır. Profil ve Benim ürünlerim listesi değişmez; doz miktarı otomatik uygulanmaz.</p>`;
+  const coreIds = new Set(program.core_product_ids || []);
+  const expanded = preview.querySelector(".start-product-more")?.open ?? false;
+  const rows = items => items.map(item => `<li><span>${html(item.name)}</span><small>${coreIds.has(item.id) ? "Temel" : "Yardımcı"}</small></li>`).join("");
+  preview.innerHTML = `<b class="start-product-count">${products.length} seçili ürün</b><ul class="start-product-list">${rows(products.slice(0, 6))}</ul>${products.length > 6 ? `<details class="start-product-more" ${expanded ? "open" : ""}><summary>Diğer ${products.length - 6} ürünü göster</summary><ul class="start-product-list">${rows(products.slice(6))}</ul></details>` : ""}<p class="start-product-note">Bu liste döngüye kaydedilir. Aşamalara göre kullanım miktarı tanımlı değildir.</p>`;
 }
 
 function updateCultivarOptions() {
