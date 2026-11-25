@@ -224,17 +224,17 @@ def test_state_upgrade_separates_plant_profile_and_nutrient_ledgers(tmp_path):
             }
         },
     }
-    legacy_plant = deepcopy(state["plant_catalog"]["records"]["tomato"])
+    legacy_plant = deepcopy(state["plant_catalog"]["records"]["cannabis"])
     legacy_plant["profile"] = {
         "stages": {"veg": {"planned_days": 99}},
         "references": ["https://example.test/legacy"],
     }
-    state["plant_catalog"]["records"]["tomato"] = legacy_plant
+    state["plant_catalog"]["records"]["cannabis"] = legacy_plant
 
     upgraded = store.save_state(state)
 
     assert "profiles" not in upgraded
-    assert "profile" not in upgraded["plant_catalog"]["records"]["tomato"]
+    assert "profile" not in upgraded["plant_catalog"]["records"]["cannabis"]
     assert "tomato_starter" not in upgraded["grow_profiles"]["records"]
     target = upgraded["grow_profiles"]["records"]["extended_fruiting"]
     assert "plant_id" not in target

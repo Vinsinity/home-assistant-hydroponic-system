@@ -44,7 +44,7 @@ def test_service_tracks_a_complete_grow_without_home_assistant(tmp_path):
     started = service.start_cultivation(_start_payload())
     bootstrap = service.bootstrap()
 
-    assert started["identity"]["plant_species"] == "Domates"
+    assert started["identity"]["plant_species"] == "Cannabis / Marijuana"
     assert bootstrap["mode"] == "standalone"
     assert bootstrap["engine_enabled"] is False
     assert bootstrap["active_cultivation"]["id"] == "standalone_grow"
@@ -87,6 +87,7 @@ def test_custom_plant_is_persisted_in_the_library(tmp_path):
         _start_payload(
             cultivation_id="custom_grow",
             plant_id="",
+            growth_type="",
             plant_species="Pak choi",
         )
     )
@@ -559,6 +560,7 @@ def test_cannabis_requires_growth_type_when_no_catalog_cultivar_is_selected(tmp_
             _start_payload(
                 cultivation_id="cannabis_grow",
                 plant_id="cannabis",
+                growth_type="",
                 grow_profile_id="photoperiod_18_12",
             )
         )
