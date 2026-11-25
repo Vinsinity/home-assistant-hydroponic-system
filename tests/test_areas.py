@@ -67,7 +67,7 @@ def test_only_one_cycle_runs_and_start_settings_remain_immutable(tmp_path):
 
 def test_all_device_channels_follow_workspace_and_current_cycle(tmp_path):
     app=app_at(tmp_path)
-    cycle=app.start_cultivation({'plant_id':'tomato','grow_profile_id':'extended_fruiting'})
+    cycle=app.start_cultivation({'plant_id':'cannabis','growth_type':'photoperiod','grow_profile_id':'photoperiod_18_12'})
     data=app.store.load_state()
     data['channel_bindings']={'old':{'circuit_id':'retired'}}
     for device in ['old','i2c_1_65','i2c_1_6b','shelly','tapo','camera']:

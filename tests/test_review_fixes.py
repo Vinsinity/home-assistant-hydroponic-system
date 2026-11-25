@@ -18,7 +18,7 @@ def service(tmp_path):
 
 
 def start(app, **values):
-    return app.start_cultivation({'plant_id': 'tomato', 'grow_profile_id': 'extended_fruiting', **values})
+    return app.start_cultivation({'plant_id': 'cannabis', 'growth_type': 'photoperiod', 'grow_profile_id': 'photoperiod_18_12', **values})
 
 
 def test_selected_environment_survives_restart_and_two_cycles(tmp_path):

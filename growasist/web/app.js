@@ -295,11 +295,9 @@ function stageTargetFields(stage, target) {
   return `${basic}<label><span>pH alt</span><input name="stage.${stage}.ph_min" type="number" min="0" max="14" step=".1" value="${html(target.ph_min)}"></label><label><span>pH üst</span><input name="stage.${stage}.ph_max" type="number" min="0" max="14" step=".1" value="${html(target.ph_max)}"></label><label><span>EC alt</span><input name="stage.${stage}.ec_min" type="number" min="0" max="10" step=".01" value="${html(target.ec_min)}"></label><label><span>EC üst</span><input name="stage.${stage}.ec_max" type="number" min="0" max="10" step=".01" value="${html(target.ec_max)}"></label><details class="advanced-settings full"><summary>Diğer hedefler</summary><div class="field-grid compact-grid">${advanced}</div></details>`;
 }
 
-const HIDDEN_CROPS = new Set(["tomato", "lettuce", "basil", "strawberry", "pepper", "cucumber"]);
-
 function renderPlants(panel) {
   const plants = plantOptions();
-  if (!selectedPlantId || !state.plant_catalog?.records?.[selectedPlantId] || HIDDEN_CROPS.has(selectedPlantId)) {
+  if (!selectedPlantId || !state.plant_catalog?.records?.[selectedPlantId]) {
     selectedPlantId = plants.find((p) => p.id === "cannabis")?.id || plants[0]?.id || "";
   }
   const plant = state.plant_catalog?.records?.[selectedPlantId];
@@ -991,7 +989,6 @@ function openDialog({ kicker, title, body, submitLabel, onSubmit, secondaryLabel
 function plantOptions() {
   const catalog = state.plant_catalog || {};
   return (catalog.order || [])
-    .filter((plantId) => !HIDDEN_CROPS.has(plantId))
     .map((plantId) => catalog.records?.[plantId])
     .filter(Boolean);
 }

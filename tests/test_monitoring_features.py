@@ -18,8 +18,9 @@ def service_at(tmp_path):
 
 def start_grow(service):
     return service.start_cultivation({
-        "cultivation_id": "grow_a", "name": "Marul denemesi", "plant_id": "lettuce",
-        "grow_profile_id": "extended_fruiting", "start_date": datetime.now().date().isoformat(),
+        "cultivation_id": "grow_a", "name": "Cannabis denemesi", "plant_id": "cannabis",
+        "growth_type": "photoperiod",
+        "grow_profile_id": "photoperiod_18_12", "start_date": datetime.now().date().isoformat(),
         "plant_count": 1, "growing_method": "RDWC", "growing_medium": "Expanded clay",
     })
 

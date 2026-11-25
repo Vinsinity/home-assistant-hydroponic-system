@@ -26,8 +26,9 @@ def _setup_service(tmp_path):
 def test_vpd_and_target_evaluation_handles_ec_units_and_photoperiod(tmp_path):
     service = _setup_service(tmp_path)
     service.start_cultivation({
-        "plant_id": "tomato",
-        "grow_profile_id": "extended_fruiting",
+        "plant_id": "cannabis",
+        "growth_type": "photoperiod",
+        "grow_profile_id": "photoperiod_18_12",
         "initial_stage": "veg",
         "register_plants": True,
         "plant_count": 1,
@@ -59,8 +60,9 @@ def test_vpd_and_target_evaluation_handles_ec_units_and_photoperiod(tmp_path):
 def test_alarm_state_machine_hold_silence_and_resolve(tmp_path):
     service = _setup_service(tmp_path)
     service.start_cultivation({
-        "plant_id": "tomato",
-        "grow_profile_id": "extended_fruiting",
+        "plant_id": "cannabis",
+        "growth_type": "photoperiod",
+        "grow_profile_id": "photoperiod_18_12",
         "initial_stage": "veg",
         "register_plants": True,
         "plant_count": 1,

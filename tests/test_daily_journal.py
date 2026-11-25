@@ -13,8 +13,9 @@ from growasist.tracking import _validate_tracking_import
 def garden(tmp_path):
     service=GrowAsistService(GrowAsistStore(tmp_path/'daily.db'))
     area=service.tracking.save_settings({'name':'Tent','growing':{'working_volume_l':100}})
-    service.start_cultivation({'cultivation_id':'grow_A','name':'grow A','plant_id':'tomato',
-        'grow_profile_id':'extended_fruiting','register_plants':True,'plant_count':1})
+    service.start_cultivation({'cultivation_id':'grow_A','name':'grow A','plant_id':'cannabis',
+        'growth_type':'photoperiod',
+        'grow_profile_id':'photoperiod_18_12','register_plants':True,'plant_count':1})
     return service,area
 
 def write(s, **payload):
@@ -80,7 +81,7 @@ def test_transfer_history_and_backdated_measurement(garden):
     s,area=garden
     p=plant(s); before=datetime.now(timezone.utc).isoformat()
     s.finish_cultivation({'plant_outcomes':[{'plant_id':p['id'],'outcome':'continue'}]})
-    s.start_cultivation({'cultivation_id':'grow_B','plant_id':'tomato','grow_profile_id':'extended_fruiting','tracked_plant_ids':[p['id']]})
+    s.start_cultivation({'cultivation_id':'grow_B','plant_id':'cannabis','growth_type':'photoperiod','grow_profile_id':'photoperiod_18_12','tracked_plant_ids':[p['id']]})
     moved=s.tracking.overview()['plants'][p['id']]
     assert moved['cultivation_id']=='grow_B'
     old=write(s,type='manual_measurement',plant_id=p['id'],occurred_at=before,values={'measurements':{'height':15}})
@@ -141,7 +142,7 @@ def test_start_without_any_selected_or_new_plants_is_rejected(garden):
     s.finish_cultivation({})
     before=s.store.load_state()
     with pytest.raises(ValueError,match='bitki'):
-        s.start_cultivation({'plant_id':'tomato','grow_profile_id':'extended_fruiting','register_plants':False,'tracked_plant_ids':[]})
+        s.start_cultivation({'plant_id':'cannabis','growth_type':'photoperiod','grow_profile_id':'photoperiod_18_12','register_plants':False,'tracked_plant_ids':[]})
     assert s.store.load_state()==before
 
 def test_harvest_correction_keeps_original_and_closed_plant(garden):
@@ -157,7 +158,7 @@ def test_harvest_correction_keeps_original_and_closed_plant(garden):
 def test_photo_follows_occurrence_time_after_transfer(garden):
     s,area=garden;p=plant(s);when=datetime.now(timezone.utc).isoformat()
     s.finish_cultivation({'plant_outcomes':[{'plant_id':p['id'],'outcome':'continue'}]})
-    s.start_cultivation({'cultivation_id':'grow_B','plant_id':'tomato','grow_profile_id':'extended_fruiting','tracked_plant_ids':[p['id']]})
+    s.start_cultivation({'cultivation_id':'grow_B','plant_id':'cannabis','growth_type':'photoperiod','grow_profile_id':'photoperiod_18_12','tracked_plant_ids':[p['id']]})
     image='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jr8sAAAAASUVORK5CYII='
     photo=s.upload_photo({'plant_id':p['id'],'occurred_at':when,'data':image,'note':'A alanındayken'})
     assert photo['cultivation_id']=='grow_A' and photo['circuit_id']==area['environment_id']

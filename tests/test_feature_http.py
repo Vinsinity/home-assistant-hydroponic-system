@@ -102,8 +102,9 @@ def request(fixture, method, path, payload=None, *, authorized=True, headers=Non
 
 def start_grow(service):
     return service.start_cultivation({
-        "cultivation_id": "http_grow", "name": "HTTP fixture", "plant_id": "lettuce",
-        "grow_profile_id": "extended_fruiting", "start_date": datetime.now().date().isoformat(),
+        "cultivation_id": "http_grow", "name": "HTTP fixture", "plant_id": "cannabis",
+        "growth_type": "photoperiod",
+        "grow_profile_id": "photoperiod_18_12", "start_date": datetime.now().date().isoformat(),
         "plant_count": 1, "growing_method": "RDWC", "growing_medium": "Expanded clay",
     })
 

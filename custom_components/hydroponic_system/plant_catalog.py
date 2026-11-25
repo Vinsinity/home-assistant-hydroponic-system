@@ -296,19 +296,11 @@ def _plant(
     }
 
 
+REMOVED_BUILTIN_PLANTS = frozenset({
+    "tomato", "lettuce", "basil", "strawberry", "pepper", "cucumber",
+})
+
 DEFAULT_PLANTS: dict[str, dict[str, Any]] = {
-    "tomato": _plant(
-        "tomato", "Domates", "Tomato", "Solanum lycopersicum", "fruiting",
-        ["Cherry", "Roma", "Marmande", "Beefsteak"],
-        _stages(ph=(6.0, 6.5), ec=(2.0, 4.0), germination_days=7,
-                early_days=14, veg_days=28, bloom_days=70),
-    ),
-    "lettuce": _plant(
-        "lettuce", "Marul", "Lettuce", "Lactuca sativa", "leafy",
-        ["Butterhead", "Romaine", "Iceberg", "Loose leaf"],
-        _stages(ph=(6.0, 7.0), ec=(1.2, 1.8), germination_days=4,
-                early_days=7, veg_days=28, bloom_days=1, bloom_enabled=False),
-    ),
     "cannabis": _plant(
         "cannabis", "Cannabis / Marijuana", "Cannabis / Marijuana", "Cannabis sativa L.", "cannabis",
         ["Northern Light", "Northern Lights", "Purple Haze", "Amnesia Haze", "White Widow"],
@@ -323,30 +315,6 @@ DEFAULT_PLANTS: dict[str, dict[str, Any]] = {
         aliases=["Cannabis", "Marijuana", "Kenevir", "Hemp"],
         growth_types=CANNABIS_GROWTH_TYPES,
         cultivar_records=CANNABIS_CULTIVARS,
-    ),
-    "basil": _plant(
-        "basil", "Fesleğen", "Basil", "Ocimum basilicum", "herb",
-        ["Genovese", "Thai", "Purple", "Lemon"],
-        _stages(ph=(5.5, 6.0), ec=(1.0, 1.6), germination_days=7,
-                early_days=7, veg_days=42, bloom_days=1, bloom_enabled=False),
-    ),
-    "strawberry": _plant(
-        "strawberry", "Çilek", "Strawberry", "Fragaria × ananassa", "berry",
-        ["Albion", "Seascape", "San Andreas", "Monterey"],
-        _stages(ph=(5.8, 6.2), ec=(1.8, 2.2), germination_days=14,
-                early_days=21, veg_days=28, bloom_days=70),
-    ),
-    "pepper": _plant(
-        "pepper", "Biber", "Pepper", "Capsicum annuum", "fruiting",
-        ["Bell pepper", "Jalapeño", "Cayenne", "Habanero"],
-        _stages(ph=(5.5, 6.0), ec=(0.8, 1.8), germination_days=10,
-                early_days=14, veg_days=35, bloom_days=70),
-    ),
-    "cucumber": _plant(
-        "cucumber", "Salatalık", "Cucumber", "Cucumis sativus", "fruiting",
-        ["English", "Persian", "Beit Alpha", "Mini"],
-        _stages(ph=(5.0, 5.5), ec=(1.7, 2.0), germination_days=4,
-                early_days=10, veg_days=21, bloom_days=50),
     ),
 }
 
@@ -605,7 +573,7 @@ def normalize_plant_catalog(value: Any) -> dict[str, Any]:
         )
     for raw_id, raw_record in incoming.items():
         plant_id = _text(raw_id, 64).lower()
-        if plant_id in records or not _ID_PATTERN.fullmatch(plant_id):
+        if plant_id in records or plant_id in REMOVED_BUILTIN_PLANTS or not _ID_PATTERN.fullmatch(plant_id):
             continue
         try:
             record = normalize_plant_record(raw_record, plant_id=plant_id)

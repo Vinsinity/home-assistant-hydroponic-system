@@ -23,8 +23,8 @@ def tracking(tmp_path):
     store = GrowAsistStore(tmp_path / "tracking.db")
     state = store.load_state()
     record = new_cultivation(
-        name="Domates partisi", start_date=stamp(12)[:10],
-        identity={"plant_species": "Domates", "cultivar": "Marmande"},
+        name="Cannabis partisi", start_date=stamp(12)[:10],
+        identity={"plant_species": "Cannabis / Marijuana", "cultivar": "Northern Lights"},
         plan=[{"stage": "veg", "planned_days": 30}],
         initial_stage="veg", cultivation_id="grow_1", timestamp=stamp(12),
     )
@@ -38,7 +38,7 @@ def tracking(tmp_path):
 def register(tracking, **overrides):
     return tracking.upsert_plant({"plant_id": "plant_1", "cultivation_id": "grow_1",
         "label": "T-01", "circuit_id": "grow_environment", "slot": "Kova 1",
-        "catalog_plant_id": "tomato", "occurred_at": stamp(10), **overrides})
+        "catalog_plant_id": "cannabis", "occurred_at": stamp(10), **overrides})
 
 
 def test_instances_restart_without_changing_catalog_or_cultivation(tracking):
@@ -47,8 +47,8 @@ def test_instances_restart_without_changing_catalog_or_cultivation(tracking):
     reopened = TrackingService(GrowAsistStore(tracking.store.database_path)).overview("grow_1")
     after = tracking.store.load_state()
     assert plant["id"] == "plant_1"
-    assert plant["species"] == "Domates"
-    assert reopened["plants"]["plant_1"]["catalog_plant_id"] == "tomato"
+    assert plant["species"] == "Cannabis / Marijuana"
+    assert reopened["plants"]["plant_1"]["catalog_plant_id"] == "cannabis"
     assert reopened["bindings"]["grow_environment"][0]["plant_id"] == "plant_1"
     assert after["plant_catalog"] == before["plant_catalog"]
     assert after["cultivations"] == before["cultivations"]
@@ -230,8 +230,9 @@ def test_automatic_plant_registration_and_finish_use_one_commit(tmp_path):
     tracking = TrackingService(store)
     tracking.save_settings({"growing":{"working_volume_l":80},"timezone":"UTC"})
     service = GrowAsistService(store)
-    payload = {"cultivation_id": "first", "name": "İlk parti", "plant_id": "tomato",
-               "grow_profile_id": "extended_fruiting", "plant_count": 2,
+    payload = {"cultivation_id": "first", "name": "İlk parti", "plant_id": "cannabis",
+               "growth_type": "photoperiod",
+               "grow_profile_id": "photoperiod_18_12", "plant_count": 2,
                "register_plants": True, "circuit_id": "grow_environment", "plant_label_prefix": "T"}
     before = store.health()["revision_count"]
     service.start_cultivation(payload)
@@ -258,7 +259,7 @@ def test_invalid_auto_registration_never_starts_partial_party(tmp_path, invalid)
     service = GrowAsistService(store)
     before = store.load_state()
     with pytest.raises(ValueError):
-        service.start_cultivation({"cultivation_id": "failed", "plant_id": "tomato", "grow_profile_id": "extended_fruiting",
+        service.start_cultivation({"cultivation_id": "failed", "plant_id": "cannabis", "grow_profile_id": "photoperiod_18_12",
                                    "plant_count": 2, "register_plants": True, **invalid})
     assert store.load_state() == before
 
@@ -269,8 +270,9 @@ def test_auto_batch_does_not_invent_occupied_bucket_positions(tracking):
     state = tracking.store.load_state()
     finish_cultivation(state, local_date=stamp(2)[:10])
     tracking.store.save_state(state)
-    GrowAsistService(tracking.store).start_cultivation({"cultivation_id": "next", "plant_id": "tomato",
-        "grow_profile_id": "extended_fruiting", "plant_count": 2, "register_plants": True})
+    GrowAsistService(tracking.store).start_cultivation({"cultivation_id": "next", "plant_id": "cannabis",
+        "growth_type": "photoperiod",
+        "grow_profile_id": "photoperiod_18_12", "plant_count": 2, "register_plants": True})
     view = tracking.overview()
     assert view["plants"]["plant_1"]["slot"] == "Kova 1"
     assert all(p["slot"] == "" for p in view["plants"].values() if p["id"] != "plant_1")

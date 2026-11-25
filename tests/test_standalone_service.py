@@ -21,8 +21,9 @@ def _start_payload(**overrides):
         "cultivation_id": "standalone_grow",
         "name": "Standalone grow",
         "start_date": date.today().isoformat(),
-        "plant_id": "tomato",
-        "grow_profile_id": "extended_fruiting",
+        "plant_id": "cannabis",
+        "growth_type": "photoperiod",
+        "grow_profile_id": "photoperiod_18_12",
         "plant_count": 2,
         "growing_method": "RDWC",
         "growing_medium": "Expanded clay",
@@ -141,14 +142,14 @@ def test_grow_start_selects_plant_and_profile_separately_and_freezes_both(tmp_pa
     created = service.start_cultivation(
         _start_payload(
             cultivation_id="independent_profile_grow",
-            plant_id="tomato",
+            plant_id="cannabis",
             grow_profile_id="short_leaf_cycle",
         )
     )
 
-    assert created["identity"]["plant_id"] == "tomato"
+    assert created["identity"]["plant_id"] == "cannabis"
     assert created["identity"]["grow_profile_id"] == "short_leaf_cycle"
-    assert created["plant_snapshot"]["id"] == "tomato"
+    assert created["plant_snapshot"]["id"] == "cannabis"
     assert "profile" not in created["plant_snapshot"]
     assert created["grow_profile_snapshot"]["id"] == "short_leaf_cycle"
     frozen_days = created["grow_profile_snapshot"]["stages"]["veg"]["planned_days"]
@@ -198,9 +199,9 @@ def test_setup_modules_are_visible_and_persist_without_enabling_control(tmp_path
     )
     plant = service.update_plant(
         {
-            "plant_id": "tomato",
+            "plant_id": "cannabis",
             "values": {
-                **bootstrap["plant_catalog"]["records"]["tomato"],
+                **bootstrap["plant_catalog"]["records"]["cannabis"],
                 "notes": "Yerel kullanıcı notu",
             },
         }
@@ -509,8 +510,8 @@ def test_grow_start_combines_separate_ledgers_as_immutable_snapshots(tmp_path):
 
     assert "dosing_fluids" not in bootstrap["hardware"]
     assert bootstrap["nutrient_inventory"]["records"]["base_a"]["name"] == "Base A"
-    assert cultivation["plant_snapshot"]["id"] == "tomato"
-    assert cultivation["grow_profile_snapshot"]["id"] == "extended_fruiting"
+    assert cultivation["plant_snapshot"]["id"] == "cannabis"
+    assert cultivation["grow_profile_snapshot"]["id"] == "photoperiod_18_12"
     assert cultivation["nutrient_program_snapshot"]["nutrient_ids"] == ["base_a"]
     assert cultivation["iot_snapshot"]["devices"][0]["id"] == "shelly-light"
     assert "host" not in cultivation["iot_snapshot"]["devices"][0]
