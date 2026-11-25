@@ -1,0 +1,84 @@
+{
+  "context": "User explicitly requested calibration using previously opened, uncertain nominal 1413 and 12880 standards. Physical dry/solution placement confirmed at each stage. Absolute accuracy remains unverified.",
+  "backup": "ec-calibration-before-redo-2026-11-24.json",
+  "actions": [
+    {
+      "address": 101,
+      "operation": "dry",
+      "value": null,
+      "requested_at": "2026-11-24T18:22:06.131845+00:00",
+      "status": "confirmed",
+      "result": {
+        "result": "",
+        "calibration_status": "?CAL,0",
+        "model": "EC",
+        "observed_at": "2026-11-24T18:22:08.180418Z"
+      }
+    },
+    {
+      "address": 107,
+      "operation": "dry",
+      "value": null,
+      "requested_at": "2026-11-24T18:22:08.423812+00:00",
+      "status": "confirmed",
+      "result": {
+        "result": "",
+        "calibration_status": "?CAL,0",
+        "model": "EC",
+        "observed_at": "2026-11-24T18:22:10.475634Z"
+      }
+    },
+    {
+      "address": 101,
+      "operation": "low",
+      "value": 1413.0,
+      "requested_at": "2026-11-24T18:24:30.390758+00:00",
+      "status": "confirmed",
+      "result": {
+        "result": "",
+        "calibration_status": "?CAL,2",
+        "model": "EC",
+        "observed_at": "2026-11-24T18:24:32.440580Z"
+      }
+    },
+    {
+      "address": 107,
+      "operation": "low",
+      "value": 1413.0,
+      "requested_at": "2026-11-24T18:24:32.588595+00:00",
+      "status": "confirmed",
+      "result": {
+        "result": "",
+        "calibration_status": "?CAL,0",
+        "model": "EC",
+        "observed_at": "2026-11-24T18:24:34.636094Z"
+      }
+    },
+    {
+      "address": 101,
+      "operation": "high",
+      "value": 12880.0,
+      "requested_at": "2026-11-24T18:29:30.127960+00:00",
+      "status": "confirmed",
+      "result": {
+        "result": "",
+        "calibration_status": "?CAL,2",
+        "model": "EC",
+        "observed_at": "2026-11-24T18:29:32.175556Z"
+      }
+    },
+    {
+      "address": 107,
+      "operation": "high",
+      "value": 12880.0,
+      "requested_at": "2026-11-24T18:29:32.340256+00:00",
+      "status": "confirmed",
+      "result": {
+        "result": "",
+        "calibration_status": "?CAL,2",
+        "model": "EC",
+        "observed_at": "2026-11-24T18:29:34.427025Z"
+      }
+    }
+  ]
+}

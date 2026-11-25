@@ -1,0 +1,1564 @@
+{
+  "date": "2026-11-24",
+  "timezone": "Europe/Istanbul",
+  "host": "10.1.1.114",
+  "version": "0.34.0.dev7",
+  "user_confirmation": "Two additional EC boards connected with default I2C addresses.",
+  "assessment": "Shared-address EC collision strongly supported by default-address confirmation and repeated corrupt ASCII responses. Physical isolation comparison pending. Individual boards cannot yet be evaluated.",
+  "samples": [
+    {
+      "readings": [
+        {
+          "device_id": "i2c_1_61",
+          "channel_id": "dissolved_oxygen",
+          "name": "EZO DO · Çözünmüş oksijen",
+          "value": 1.51,
+          "unit": "mg/L",
+          "quality": "test",
+          "error": "Deneme kabı; yetiştirme ortalamalarına katılmaz",
+          "observed_at": "2026-11-24T16:30:58.918977Z",
+          "kind": "sensor",
+          "metadata": {
+            "address": 97,
+            "bus": 1,
+            "model": "DO",
+            "driver": "atlas_do",
+            "firmware": "2.16",
+            "calibration_status": "?CAL,0",
+            "output_parameters": [
+              "MG"
+            ],
+            "compensation_mode": "device_setting",
+            "temperature_setting": "?T,20.00",
+            "salinity_setting": "?S,0.0,uS",
+            "pressure_setting": "?P,101.3",
+            "calibration_state": "uncalibrated",
+            "raw_response": "1.51",
+            "transport_state": "responding",
+            "probe_state": "unknown",
+            "raw_value": 1.51,
+            "operator_setup": {
+              "device_id": "i2c_1_61",
+              "driver": "atlas_do",
+              "source": "user",
+              "status": "test",
+              "updated_at": "2026-11-12T09:12:23.709112+00:00"
+            }
+          },
+          "circuit_id": "",
+          "area_id": "",
+          "environment_id": "",
+          "cultivation_id": "",
+          "stale_after_seconds": 90,
+          "received_at": "2026-11-24T16:31:01.687569Z",
+          "age_seconds": 2.9
+        },
+        {
+          "device_id": "i2c_1_63",
+          "channel_id": "ph",
+          "name": "EZO PH · pH",
+          "value": 7.301,
+          "unit": "pH",
+          "quality": "test",
+          "error": "Deneme kabı; yetiştirme ortalamalarına katılmaz",
+          "observed_at": "2026-11-24T16:30:56.188229Z",
+          "kind": "sensor",
+          "metadata": {
+            "address": 99,
+            "bus": 1,
+            "model": "PH",
+            "driver": "atlas_ph",
+            "firmware": "2.16",
+            "calibration_status": "?CAL,0",
+            "compensation_mode": "device_setting",
+            "temperature_setting": "?T,25.00",
+            "extended_scale": "?PHEXT,0",
+            "calibration_state": "uncalibrated",
+            "raw_response": "7.301",
+            "transport_state": "responding",
+            "probe_state": "unknown",
+            "raw_value": 7.301,
+            "diagnostic_source": "https://files.atlas-scientific.com/pH_EZO_Datasheet.pdf",
+            "measurement_range": {
+              "minimum": 0.0,
+              "maximum": 14.0,
+              "verified": true
+            },
+            "operator_setup": {
+              "device_id": "i2c_1_63",
+              "driver": "atlas_ph",
+              "source": "user",
+              "status": "test",
+              "updated_at": "2026-11-12T09:12:24.049655+00:00"
+            }
+          },
+          "circuit_id": "",
+          "area_id": "",
+          "environment_id": "",
+          "cultivation_id": "",
+          "stale_after_seconds": 90,
+          "received_at": "2026-11-24T16:31:01.687533Z",
+          "age_seconds": 5.6
+        },
+        {
+          "device_id": "i2c_1_64",
+          "channel_id": "ec",
+          "name": "EZO EC · İletkenlik",
+          "value": null,
+          "unit": "µS/cm",
+          "quality": "invalid",
+          "error": "Sayısal olmayan ölçüm: '0$0 (  0  0,0  0'",
+          "observed_at": "2026-11-24T16:31:01.649843Z",
+          "kind": "sensor",
+          "metadata": {
+            "address": 100,
+            "bus": 1,
+            "model": "EC",
+            "driver": "atlas_ec",
+            "firmware": "2.14",
+            "calibration_status": "?CAL,0",
+            "output_parameters": [
+              "EC",
+              "TDS",
+              "S",
+              "SG"
+            ],
+            "compensation_mode": "device_setting",
+            "temperature_setting": "?T,25.00",
+            "probe_k": "?K,1.00",
+            "tds_factor": "?TDS,0.54",
+            "calibration_state": "uncalibrated",
+            "raw_response": "0$0 (  0  0,0  0",
+            "operator_setup": {
+              "device_id": "i2c_1_64",
+              "driver": "atlas_ec",
+              "source": "user",
+              "status": "test",
+              "updated_at": "2026-11-12T09:12:24.364580+00:00"
+            }
+          },
+          "circuit_id": "",
+          "area_id": "",
+          "environment_id": "",
+          "cultivation_id": "",
+          "stale_after_seconds": 90,
+          "received_at": "2026-11-24T16:31:01.687599Z",
+          "age_seconds": 0.1
+        },
+        {
+          "device_id": "i2c_1_64",
+          "channel_id": "salinity",
+          "name": "EZO EC · Tuzluluk",
+          "value": null,
+          "unit": "PSU",
+          "quality": "invalid",
+          "error": "Sayısal olmayan ölçüm: '0$0 (  0  0,0  0'",
+          "observed_at": "2026-11-24T16:31:01.649919Z",
+          "kind": "sensor",
+          "metadata": {
+            "address": 100,
+            "bus": 1,
+            "model": "EC",
+            "driver": "atlas_ec",
+            "firmware": "2.14",
+            "calibration_status": "?CAL,0",
+            "output_parameters": [
+              "EC",
+              "TDS",
+              "S",
+              "SG"
+            ],
+            "compensation_mode": "device_setting",
+            "temperature_setting": "?T,25.00",
+            "probe_k": "?K,1.00",
+            "tds_factor": "?TDS,0.54",
+            "calibration_state": "uncalibrated",
+            "raw_response": "0$0 (  0  0,0  0",
+            "operator_setup": {
+              "device_id": "i2c_1_64",
+              "driver": "atlas_ec",
+              "source": "user",
+              "status": "test",
+              "updated_at": "2026-11-12T09:12:24.364580+00:00"
+            }
+          },
+          "circuit_id": "",
+          "area_id": "",
+          "environment_id": "",
+          "cultivation_id": "",
+          "stale_after_seconds": 90,
+          "received_at": "2026-11-24T16:31:01.687656Z",
+          "age_seconds": 0.1
+        },
+        {
+          "device_id": "i2c_1_64",
+          "channel_id": "specific_gravity",
+          "name": "EZO EC · Özgül ağırlık",
+          "value": null,
+          "unit": null,
+          "quality": "invalid",
+          "error": "Sayısal olmayan ölçüm: '0$0 (  0  0,0  0'",
+          "observed_at": "2026-11-24T16:31:01.649947Z",
+          "kind": "sensor",
+          "metadata": {
+            "address": 100,
+            "bus": 1,
+            "model": "EC",
+            "driver": "atlas_ec",
+            "firmware": "2.14",
+            "calibration_status": "?CAL,0",
+            "output_parameters": [
+              "EC",
+              "TDS",
+              "S",
+              "SG"
+            ],
+            "compensation_mode": "device_setting",
+            "temperature_setting": "?T,25.00",
+            "probe_k": "?K,1.00",
+            "tds_factor": "?TDS,0.54",
+            "calibration_state": "uncalibrated",
+            "raw_response": "0$0 (  0  0,0  0",
+            "operator_setup": {
+              "device_id": "i2c_1_64",
+              "driver": "atlas_ec",
+              "source": "user",
+              "status": "test",
+              "updated_at": "2026-11-12T09:12:24.364580+00:00"
+            }
+          },
+          "circuit_id": "",
+          "area_id": "",
+          "environment_id": "",
+          "cultivation_id": "",
+          "stale_after_seconds": 90,
+          "received_at": "2026-11-24T16:31:01.687681Z",
+          "age_seconds": 0.1
+        },
+        {
+          "device_id": "i2c_1_64",
+          "channel_id": "tds",
+          "name": "EZO EC · TDS",
+          "value": null,
+          "unit": "ppm",
+          "quality": "invalid",
+          "error": "Sayısal olmayan ölçüm: '0$0 (  0  0,0  0'",
+          "observed_at": "2026-11-24T16:31:01.649889Z",
+          "kind": "sensor",
+          "metadata": {
+            "address": 100,
+            "bus": 1,
+            "model": "EC",
+            "driver": "atlas_ec",
+            "firmware": "2.14",
+            "calibration_status": "?CAL,0",
+            "output_parameters": [
+              "EC",
+              "TDS",
+              "S",
+              "SG"
+            ],
+            "compensation_mode": "device_setting",
+            "temperature_setting": "?T,25.00",
+            "probe_k": "?K,1.00",
+            "tds_factor": "?TDS,0.54",
+            "calibration_state": "uncalibrated",
+            "raw_response": "0$0 (  0  0,0  0",
+            "operator_setup": {
+              "device_id": "i2c_1_64",
+              "driver": "atlas_ec",
+              "source": "user",
+              "status": "test",
+              "updated_at": "2026-11-12T09:12:24.364580+00:00"
+            }
+          },
+          "circuit_id": "",
+          "area_id": "",
+          "environment_id": "",
+          "cultivation_id": "",
+          "stale_after_seconds": 90,
+          "received_at": "2026-11-24T16:31:01.687628Z",
+          "age_seconds": 0.1
+        },
+        {
+          "device_id": "i2c_1_66",
+          "channel_id": "water_temperature",
+          "name": "EZO RTD · Su sıcaklığı",
+          "value": 26.383,
+          "unit": "°C",
+          "quality": "test",
+          "error": "Deneme kabı; yetiştirme ortalamalarına katılmaz",
+          "observed_at": "2026-11-24T16:30:54.064099Z",
+          "kind": "sensor",
+          "metadata": {
+            "address": 102,
+            "bus": 1,
+            "model": "RTD",
+            "driver": "atlas_rtd",
+            "firmware": "2.14",
+            "calibration_status": "?CAL,0",
+            "native_scale": "C",
+            "calibration_state": "uncalibrated",
+            "raw_response": "26.383",
+            "transport_state": "responding",
+            "probe_state": "unknown",
+            "raw_value": 26.383,
+            "diagnostic_source": "https://files.atlas-scientific.com/EZO_RTD_Datasheet.pdf",
+            "operator_setup": {
+              "device_id": "i2c_1_66",
+              "driver": "atlas_rtd",
+              "source": "user",
+              "status": "test",
+              "updated_at": "2026-11-12T09:12:24.805539+00:00"
+            }
+          },
+          "circuit_id": "",
+          "area_id": "",
+          "environment_id": "",
+          "cultivation_id": "",
+          "stale_after_seconds": 90,
+          "received_at": "2026-11-24T16:31:01.687462Z",
+          "age_seconds": 7.7
+        }
+      ],
+      "monitoring": {
+        "running": true,
+        "last_poll": "2026-11-24T16:31:01.700956Z",
+        "sample_count": 7,
+        "error": ""
+      }
+    },
+    {
+      "readings": [
+        {
+          "device_id": "i2c_1_61",
+          "channel_id": "dissolved_oxygen",
+          "name": "EZO DO · Çözünmüş oksijen",
+          "value": 1.55,
+          "unit": "mg/L",
+          "quality": "test",
+          "error": "Deneme kabı; yetiştirme ortalamalarına katılmaz",
+          "observed_at": "2026-11-24T16:31:08.223297Z",
+          "kind": "sensor",
+          "metadata": {
+            "address": 97,
+            "bus": 1,
+            "model": "DO",
+            "driver": "atlas_do",
+            "firmware": "2.16",
+            "calibration_status": "?CAL,0",
+            "output_parameters": [
+              "MG"
+            ],
+            "compensation_mode": "device_setting",
+            "temperature_setting": "?T,20.00",
+            "salinity_setting": "?S,0.0,uS",
+            "pressure_setting": "?P,101.3",
+            "calibration_state": "uncalibrated",
+            "raw_response": "1.55",
+            "transport_state": "responding",
+            "probe_state": "unknown",
+            "raw_value": 1.55,
+            "operator_setup": {
+              "device_id": "i2c_1_61",
+              "driver": "atlas_do",
+              "source": "user",
+              "status": "test",
+              "updated_at": "2026-11-12T09:12:23.709112+00:00"
+            }
+          },
+          "circuit_id": "",
+          "area_id": "",
+          "environment_id": "",
+          "cultivation_id": "",
+          "stale_after_seconds": 90,
+          "received_at": "2026-11-24T16:31:10.993063Z",
+          "age_seconds": 2.8
+        },
+        {
+          "device_id": "i2c_1_63",
+          "channel_id": "ph",
+          "name": "EZO PH · pH",
+          "value": 7.302,
+          "unit": "pH",
+          "quality": "test",
+          "error": "Deneme kabı; yetiştirme ortalamalarına katılmaz",
+          "observed_at": "2026-11-24T16:31:05.492456Z",
+          "kind": "sensor",
+          "metadata": {
+            "address": 99,
+            "bus": 1,
+            "model": "PH",
+            "driver": "atlas_ph",
+            "firmware": "2.16",
+            "calibration_status": "?CAL,0",
+            "compensation_mode": "device_setting",
+            "temperature_setting": "?T,25.00",
+            "extended_scale": "?PHEXT,0",
+            "calibration_state": "uncalibrated",
+            "raw_response": "7.302",
+            "transport_state": "responding",
+            "probe_state": "unknown",
+            "raw_value": 7.302,
+            "diagnostic_source": "https://files.atlas-scientific.com/pH_EZO_Datasheet.pdf",
+            "measurement_range": {
+              "minimum": 0.0,
+              "maximum": 14.0,
+              "verified": true
+            },
+            "operator_setup": {
+              "device_id": "i2c_1_63",
+              "driver": "atlas_ph",
+              "source": "user",
+              "status": "test",
+              "updated_at": "2026-11-12T09:12:24.049655+00:00"
+            }
+          },
+          "circuit_id": "",
+          "area_id": "",
+          "environment_id": "",
+          "cultivation_id": "",
+          "stale_after_seconds": 90,
+          "received_at": "2026-11-24T16:31:10.993028Z",
+          "age_seconds": 5.6
+        },
+        {
+          "device_id": "i2c_1_64",
+          "channel_id": "ec",
+          "name": "EZO EC · İletkenlik",
+          "value": null,
+          "unit": "µS/cm",
+          "quality": "invalid",
+          "error": "Sayısal olmayan ölçüm: '0$0 (  0  0,0  0'",
+          "observed_at": "2026-11-24T16:31:10.954374Z",
+          "kind": "sensor",
+          "metadata": {
+            "address": 100,
+            "bus": 1,
+            "model": "EC",
+            "driver": "atlas_ec",
+            "firmware": "2.14",
+            "calibration_status": "?CAL,0",
+            "output_parameters": [
+              "EC",
+              "TDS",
+              "S",
+              "SG"
+            ],
+            "compensation_mode": "device_setting",
+            "temperature_setting": "?T,25.00",
+            "probe_k": "?K,1.00",
+            "tds_factor": "?TDS,0.54",
+            "calibration_state": "uncalibrated",
+            "raw_response": "0$0 (  0  0,0  0",
+            "operator_setup": {
+              "device_id": "i2c_1_64",
+              "driver": "atlas_ec",
+              "source": "user",
+              "status": "test",
+              "updated_at": "2026-11-12T09:12:24.364580+00:00"
+            }
+          },
+          "circuit_id": "",
+          "area_id": "",
+          "environment_id": "",
+          "cultivation_id": "",
+          "stale_after_seconds": 90,
+          "received_at": "2026-11-24T16:31:10.993093Z",
+          "age_seconds": 0.1
+        },
+        {
+          "device_id": "i2c_1_64",
+          "channel_id": "salinity",
+          "name": "EZO EC · Tuzluluk",
+          "value": null,
+          "unit": "PSU",
+          "quality": "invalid",
+          "error": "Sayısal olmayan ölçüm: '0$0 (  0  0,0  0'",
+          "observed_at": "2026-11-24T16:31:10.954465Z",
+          "kind": "sensor",
+          "metadata": {
+            "address": 100,
+            "bus": 1,
+            "model": "EC",
+            "driver": "atlas_ec",
+            "firmware": "2.14",
+            "calibration_status": "?CAL,0",
+            "output_parameters": [
+              "EC",
+              "TDS",
+              "S",
+              "SG"
+            ],
+            "compensation_mode": "device_setting",
+            "temperature_setting": "?T,25.00",
+            "probe_k": "?K,1.00",
+            "tds_factor": "?TDS,0.54",
+            "calibration_state": "uncalibrated",
+            "raw_response": "0$0 (  0  0,0  0",
+            "operator_setup": {
+              "device_id": "i2c_1_64",
+              "driver": "atlas_ec",
+              "source": "user",
+              "status": "test",
+              "updated_at": "2026-11-12T09:12:24.364580+00:00"
+            }
+          },
+          "circuit_id": "",
+          "area_id": "",
+          "environment_id": "",
+          "cultivation_id": "",
+          "stale_after_seconds": 90,
+          "received_at": "2026-11-24T16:31:10.993147Z",
+          "age_seconds": 0.1
+        },
+        {
+          "device_id": "i2c_1_64",
+          "channel_id": "specific_gravity",
+          "name": "EZO EC · Özgül ağırlık",
+          "value": null,
+          "unit": null,
+          "quality": "invalid",
+          "error": "Sayısal olmayan ölçüm: '0$0 (  0  0,0  0'",
+          "observed_at": "2026-11-24T16:31:10.954494Z",
+          "kind": "sensor",
+          "metadata": {
+            "address": 100,
+            "bus": 1,
+            "model": "EC",
+            "driver": "atlas_ec",
+            "firmware": "2.14",
+            "calibration_status": "?CAL,0",
+            "output_parameters": [
+              "EC",
+              "TDS",
+              "S",
+              "SG"
+            ],
+            "compensation_mode": "device_setting",
+            "temperature_setting": "?T,25.00",
+            "probe_k": "?K,1.00",
+            "tds_factor": "?TDS,0.54",
+            "calibration_state": "uncalibrated",
+            "raw_response": "0$0 (  0  0,0  0",
+            "operator_setup": {
+              "device_id": "i2c_1_64",
+              "driver": "atlas_ec",
+              "source": "user",
+              "status": "test",
+              "updated_at": "2026-11-12T09:12:24.364580+00:00"
+            }
+          },
+          "circuit_id": "",
+          "area_id": "",
+          "environment_id": "",
+          "cultivation_id": "",
+          "stale_after_seconds": 90,
+          "received_at": "2026-11-24T16:31:10.993171Z",
+          "age_seconds": 0.1
+        },
+        {
+          "device_id": "i2c_1_64",
+          "channel_id": "tds",
+          "name": "EZO EC · TDS",
+          "value": null,
+          "unit": "ppm",
+          "quality": "invalid",
+          "error": "Sayısal olmayan ölçüm: '0$0 (  0  0,0  0'",
+          "observed_at": "2026-11-24T16:31:10.954434Z",
+          "kind": "sensor",
+          "metadata": {
+            "address": 100,
+            "bus": 1,
+            "model": "EC",
+            "driver": "atlas_ec",
+            "firmware": "2.14",
+            "calibration_status": "?CAL,0",
+            "output_parameters": [
+              "EC",
+              "TDS",
+              "S",
+              "SG"
+            ],
+            "compensation_mode": "device_setting",
+            "temperature_setting": "?T,25.00",
+            "probe_k": "?K,1.00",
+            "tds_factor": "?TDS,0.54",
+            "calibration_state": "uncalibrated",
+            "raw_response": "0$0 (  0  0,0  0",
+            "operator_setup": {
+              "device_id": "i2c_1_64",
+              "driver": "atlas_ec",
+              "source": "user",
+              "status": "test",
+              "updated_at": "2026-11-12T09:12:24.364580+00:00"
+            }
+          },
+          "circuit_id": "",
+          "area_id": "",
+          "environment_id": "",
+          "cultivation_id": "",
+          "stale_after_seconds": 90,
+          "received_at": "2026-11-24T16:31:10.993121Z",
+          "age_seconds": 0.1
+        },
+        {
+          "device_id": "i2c_1_66",
+          "channel_id": "water_temperature",
+          "name": "EZO RTD · Su sıcaklığı",
+          "value": 26.391,
+          "unit": "°C",
+          "quality": "test",
+          "error": "Deneme kabı; yetiştirme ortalamalarına katılmaz",
+          "observed_at": "2026-11-24T16:31:03.368274Z",
+          "kind": "sensor",
+          "metadata": {
+            "address": 102,
+            "bus": 1,
+            "model": "RTD",
+            "driver": "atlas_rtd",
+            "firmware": "2.14",
+            "calibration_status": "?CAL,0",
+            "native_scale": "C",
+            "calibration_state": "uncalibrated",
+            "raw_response": "26.391",
+            "transport_state": "responding",
+            "probe_state": "unknown",
+            "raw_value": 26.391,
+            "diagnostic_source": "https://files.atlas-scientific.com/EZO_RTD_Datasheet.pdf",
+            "operator_setup": {
+              "device_id": "i2c_1_66",
+              "driver": "atlas_rtd",
+              "source": "user",
+              "status": "test",
+              "updated_at": "2026-11-12T09:12:24.805539+00:00"
+            }
+          },
+          "circuit_id": "",
+          "area_id": "",
+          "environment_id": "",
+          "cultivation_id": "",
+          "stale_after_seconds": 90,
+          "received_at": "2026-11-24T16:31:10.992959Z",
+          "age_seconds": 7.7
+        }
+      ],
+      "monitoring": {
+        "running": true,
+        "last_poll": "2026-11-24T16:31:11.005445Z",
+        "sample_count": 7,
+        "error": ""
+      }
+    },
+    {
+      "readings": [
+        {
+          "device_id": "i2c_1_61",
+          "channel_id": "dissolved_oxygen",
+          "name": "EZO DO · Çözünmüş oksijen",
+          "value": 1.61,
+          "unit": "mg/L",
+          "quality": "test",
+          "error": "Deneme kabı; yetiştirme ortalamalarına katılmaz",
+          "observed_at": "2026-11-24T16:31:17.506625Z",
+          "kind": "sensor",
+          "metadata": {
+            "address": 97,
+            "bus": 1,
+            "model": "DO",
+            "driver": "atlas_do",
+            "firmware": "2.16",
+            "calibration_status": "?CAL,0",
+            "output_parameters": [
+              "MG"
+            ],
+            "compensation_mode": "device_setting",
+            "temperature_setting": "?T,20.00",
+            "salinity_setting": "?S,0.0,uS",
+            "pressure_setting": "?P,101.3",
+            "calibration_state": "uncalibrated",
+            "raw_response": "1.61",
+            "transport_state": "responding",
+            "probe_state": "unknown",
+            "raw_value": 1.61,
+            "operator_setup": {
+              "device_id": "i2c_1_61",
+              "driver": "atlas_do",
+              "source": "user",
+              "status": "test",
+              "updated_at": "2026-11-12T09:12:23.709112+00:00"
+            }
+          },
+          "circuit_id": "",
+          "area_id": "",
+          "environment_id": "",
+          "cultivation_id": "",
+          "stale_after_seconds": 90,
+          "received_at": "2026-11-24T16:31:20.276697Z",
+          "age_seconds": 2.8
+        },
+        {
+          "device_id": "i2c_1_63",
+          "channel_id": "ph",
+          "name": "EZO PH · pH",
+          "value": 7.296,
+          "unit": "pH",
+          "quality": "test",
+          "error": "Deneme kabı; yetiştirme ortalamalarına katılmaz",
+          "observed_at": "2026-11-24T16:31:14.775922Z",
+          "kind": "sensor",
+          "metadata": {
+            "address": 99,
+            "bus": 1,
+            "model": "PH",
+            "driver": "atlas_ph",
+            "firmware": "2.16",
+            "calibration_status": "?CAL,0",
+            "compensation_mode": "device_setting",
+            "temperature_setting": "?T,25.00",
+            "extended_scale": "?PHEXT,0",
+            "calibration_state": "uncalibrated",
+            "raw_response": "7.296",
+            "transport_state": "responding",
+            "probe_state": "unknown",
+            "raw_value": 7.296,
+            "diagnostic_source": "https://files.atlas-scientific.com/pH_EZO_Datasheet.pdf",
+            "measurement_range": {
+              "minimum": 0.0,
+              "maximum": 14.0,
+              "verified": true
+            },
+            "operator_setup": {
+              "device_id": "i2c_1_63",
+              "driver": "atlas_ph",
+              "source": "user",
+              "status": "test",
+              "updated_at": "2026-11-12T09:12:24.049655+00:00"
+            }
+          },
+          "circuit_id": "",
+          "area_id": "",
+          "environment_id": "",
+          "cultivation_id": "",
+          "stale_after_seconds": 90,
+          "received_at": "2026-11-24T16:31:20.276642Z",
+          "age_seconds": 5.6
+        },
+        {
+          "device_id": "i2c_1_64",
+          "channel_id": "ec",
+          "name": "EZO EC · İletkenlik",
+          "value": null,
+          "unit": "µS/cm",
+          "quality": "invalid",
+          "error": "Sayısal olmayan ölçüm: '0$0 $  0( 0,0  0'",
+          "observed_at": "2026-11-24T16:31:20.237484Z",
+          "kind": "sensor",
+          "metadata": {
+            "address": 100,
+            "bus": 1,
+            "model": "EC",
+            "driver": "atlas_ec",
+            "firmware": "2.14",
+            "calibration_status": "?CAL,0",
+            "output_parameters": [
+              "EC",
+              "TDS",
+              "S",
+              "SG"
+            ],
+            "compensation_mode": "device_setting",
+            "temperature_setting": "?T,25.00",
+            "probe_k": "?K,1.00",
+            "tds_factor": "?TDS,0.54",
+            "calibration_state": "uncalibrated",
+            "raw_response": "0$0 $  0( 0,0  0",
+            "operator_setup": {
+              "device_id": "i2c_1_64",
+              "driver": "atlas_ec",
+              "source": "user",
+              "status": "test",
+              "updated_at": "2026-11-12T09:12:24.364580+00:00"
+            }
+          },
+          "circuit_id": "",
+          "area_id": "",
+          "environment_id": "",
+          "cultivation_id": "",
+          "stale_after_seconds": 90,
+          "received_at": "2026-11-24T16:31:20.276727Z",
+          "age_seconds": 0.1
+        },
+        {
+          "device_id": "i2c_1_64",
+          "channel_id": "salinity",
+          "name": "EZO EC · Tuzluluk",
+          "value": null,
+          "unit": "PSU",
+          "quality": "invalid",
+          "error": "Sayısal olmayan ölçüm: '0$0 $  0( 0,0  0'",
+          "observed_at": "2026-11-24T16:31:20.237556Z",
+          "kind": "sensor",
+          "metadata": {
+            "address": 100,
+            "bus": 1,
+            "model": "EC",
+            "driver": "atlas_ec",
+            "firmware": "2.14",
+            "calibration_status": "?CAL,0",
+            "output_parameters": [
+              "EC",
+              "TDS",
+              "S",
+              "SG"
+            ],
+            "compensation_mode": "device_setting",
+            "temperature_setting": "?T,25.00",
+            "probe_k": "?K,1.00",
+            "tds_factor": "?TDS,0.54",
+            "calibration_state": "uncalibrated",
+            "raw_response": "0$0 $  0( 0,0  0",
+            "operator_setup": {
+              "device_id": "i2c_1_64",
+              "driver": "atlas_ec",
+              "source": "user",
+              "status": "test",
+              "updated_at": "2026-11-12T09:12:24.364580+00:00"
+            }
+          },
+          "circuit_id": "",
+          "area_id": "",
+          "environment_id": "",
+          "cultivation_id": "",
+          "stale_after_seconds": 90,
+          "received_at": "2026-11-24T16:31:20.276781Z",
+          "age_seconds": 0.1
+        },
+        {
+          "device_id": "i2c_1_64",
+          "channel_id": "specific_gravity",
+          "name": "EZO EC · Özgül ağırlık",
+          "value": null,
+          "unit": null,
+          "quality": "invalid",
+          "error": "Sayısal olmayan ölçüm: '0$0 $  0( 0,0  0'",
+          "observed_at": "2026-11-24T16:31:20.237584Z",
+          "kind": "sensor",
+          "metadata": {
+            "address": 100,
+            "bus": 1,
+            "model": "EC",
+            "driver": "atlas_ec",
+            "firmware": "2.14",
+            "calibration_status": "?CAL,0",
+            "output_parameters": [
+              "EC",
+              "TDS",
+              "S",
+              "SG"
+            ],
+            "compensation_mode": "device_setting",
+            "temperature_setting": "?T,25.00",
+            "probe_k": "?K,1.00",
+            "tds_factor": "?TDS,0.54",
+            "calibration_state": "uncalibrated",
+            "raw_response": "0$0 $  0( 0,0  0",
+            "operator_setup": {
+              "device_id": "i2c_1_64",
+              "driver": "atlas_ec",
+              "source": "user",
+              "status": "test",
+              "updated_at": "2026-11-12T09:12:24.364580+00:00"
+            }
+          },
+          "circuit_id": "",
+          "area_id": "",
+          "environment_id": "",
+          "cultivation_id": "",
+          "stale_after_seconds": 90,
+          "received_at": "2026-11-24T16:31:20.276806Z",
+          "age_seconds": 0.1
+        },
+        {
+          "device_id": "i2c_1_64",
+          "channel_id": "tds",
+          "name": "EZO EC · TDS",
+          "value": null,
+          "unit": "ppm",
+          "quality": "invalid",
+          "error": "Sayısal olmayan ölçüm: '0$0 $  0( 0,0  0'",
+          "observed_at": "2026-11-24T16:31:20.237527Z",
+          "kind": "sensor",
+          "metadata": {
+            "address": 100,
+            "bus": 1,
+            "model": "EC",
+            "driver": "atlas_ec",
+            "firmware": "2.14",
+            "calibration_status": "?CAL,0",
+            "output_parameters": [
+              "EC",
+              "TDS",
+              "S",
+              "SG"
+            ],
+            "compensation_mode": "device_setting",
+            "temperature_setting": "?T,25.00",
+            "probe_k": "?K,1.00",
+            "tds_factor": "?TDS,0.54",
+            "calibration_state": "uncalibrated",
+            "raw_response": "0$0 $  0( 0,0  0",
+            "operator_setup": {
+              "device_id": "i2c_1_64",
+              "driver": "atlas_ec",
+              "source": "user",
+              "status": "test",
+              "updated_at": "2026-11-12T09:12:24.364580+00:00"
+            }
+          },
+          "circuit_id": "",
+          "area_id": "",
+          "environment_id": "",
+          "cultivation_id": "",
+          "stale_after_seconds": 90,
+          "received_at": "2026-11-24T16:31:20.276755Z",
+          "age_seconds": 0.1
+        },
+        {
+          "device_id": "i2c_1_66",
+          "channel_id": "water_temperature",
+          "name": "EZO RTD · Su sıcaklığı",
+          "value": 26.398,
+          "unit": "°C",
+          "quality": "test",
+          "error": "Deneme kabı; yetiştirme ortalamalarına katılmaz",
+          "observed_at": "2026-11-24T16:31:12.651802Z",
+          "kind": "sensor",
+          "metadata": {
+            "address": 102,
+            "bus": 1,
+            "model": "RTD",
+            "driver": "atlas_rtd",
+            "firmware": "2.14",
+            "calibration_status": "?CAL,0",
+            "native_scale": "C",
+            "calibration_state": "uncalibrated",
+            "raw_response": "26.398",
+            "transport_state": "responding",
+            "probe_state": "unknown",
+            "raw_value": 26.398,
+            "diagnostic_source": "https://files.atlas-scientific.com/EZO_RTD_Datasheet.pdf",
+            "operator_setup": {
+              "device_id": "i2c_1_66",
+              "driver": "atlas_rtd",
+              "source": "user",
+              "status": "test",
+              "updated_at": "2026-11-12T09:12:24.805539+00:00"
+            }
+          },
+          "circuit_id": "",
+          "area_id": "",
+          "environment_id": "",
+          "cultivation_id": "",
+          "stale_after_seconds": 90,
+          "received_at": "2026-11-24T16:31:20.276571Z",
+          "age_seconds": 7.7
+        }
+      ],
+      "monitoring": {
+        "running": true,
+        "last_poll": "2026-11-24T16:31:20.290451Z",
+        "sample_count": 7,
+        "error": ""
+      }
+    }
+  ],
+  "history_summary": [
+    {
+      "channel": "dissolved_oxygen",
+      "count": 46,
+      "quality_counts": {
+        "test": 46
+      },
+      "min": 1.37,
+      "max": 38.4,
+      "first_error": null
+    },
+    {
+      "channel": "ph",
+      "count": 46,
+      "quality_counts": {
+        "suspect": 2,
+        "test": 44
+      },
+      "min": 7.164,
+      "max": 7.586,
+      "first_error": null
+    },
+    {
+      "channel": "ec",
+      "count": 46,
+      "quality_counts": {
+        "test": 1,
+        "invalid": 45
+      },
+      "min": 0.0,
+      "max": 0.0,
+      "first_error": {
+        "observed_at": "2026-11-24T16:03:51.932279Z",
+        "error": "Sayısal olmayan ölçüm: '0&0    0( 0,0\" 0'"
+      }
+    },
+    {
+      "channel": "water_temperature",
+      "count": 46,
+      "quality_counts": {
+        "invalid": 1,
+        "test": 45
+      },
+      "min": 26.121,
+      "max": 26.855,
+      "first_error": {
+        "observed_at": "2026-11-24T16:03:05.114262Z",
+        "error": "Kart prob yok hata kodu bildirdi (-1023)"
+      }
+    }
+  ],
+  "other_anomalies": [
+    {
+      "channel_id": "dissolved_oxygen",
+      "value": 38.4,
+      "quality": "test",
+      "observed_at": "2026-11-24T16:03:09.968561Z",
+      "error": "Deneme kabı; yetiştirme ortalamalarına katılmaz",
+      "raw": "38.40"
+    },
+    {
+      "channel_id": "dissolved_oxygen",
+      "value": 38.4,
+      "quality": "test",
+      "observed_at": "2026-11-24T16:03:49.201279Z",
+      "error": "Deneme kabı; yetiştirme ortalamalarına katılmaz",
+      "raw": "38.40"
+    },
+    {
+      "channel_id": "ph",
+      "value": null,
+      "quality": "suspect",
+      "observed_at": "2026-11-24T16:03:07.238126Z",
+      "error": "pH ölçek sınırında; prob bağlantısını ve elektriksel gürültüyü kontrol edin. Bağlantı durumu bu okumadan belirlenemez.",
+      "raw": "0.000"
+    },
+    {
+      "channel_id": "ph",
+      "value": null,
+      "quality": "suspect",
+      "observed_at": "2026-11-24T16:03:46.470554Z",
+      "error": "pH ölçek sınırında; prob bağlantısını ve elektriksel gürültüyü kontrol edin. Bağlantı durumu bu okumadan belirlenemez.",
+      "raw": "0.000"
+    },
+    {
+      "channel_id": "water_temperature",
+      "value": null,
+      "quality": "invalid",
+      "observed_at": "2026-11-24T16:03:05.114262Z",
+      "error": "Kart prob yok hata kodu bildirdi (-1023)",
+      "raw": "-1023.000"
+    }
+  ],
+  "discovery": {
+    "candidates": {
+      "i2c_1_61": {
+        "id": "i2c_1_61",
+        "transport": "i2c",
+        "bus": 1,
+        "path": "/dev/i2c-1",
+        "address": 97,
+        "address_hex": "0x61",
+        "online": true,
+        "supported": true,
+        "last_seen": "2026-11-24T16:30:02.782931Z",
+        "enrolled": true,
+        "configured": true,
+        "status": "online",
+        "chip": "Atlas Scientific EZO",
+        "model": "EZO DO",
+        "firmware": "2.16",
+        "suggested_driver": "atlas_do",
+        "driver_locked": true,
+        "identity_verified": true,
+        "requires_driver_confirmation": false,
+        "kind": "sensor",
+        "capabilities": {
+          "identify": true,
+          "read": true,
+          "calibration_status": true,
+          "calibrate": [
+            "atmospheric",
+            "zero",
+            "clear"
+          ],
+          "bounded_dispense": false,
+          "continuous_dispense": false,
+          "automatic_dosing": false,
+          "transport": "i2c"
+        },
+        "unsupported_reason": "",
+        "driver": "atlas_do",
+        "name": "EZO DO"
+      },
+      "i2c_1_63": {
+        "id": "i2c_1_63",
+        "transport": "i2c",
+        "bus": 1,
+        "path": "/dev/i2c-1",
+        "address": 99,
+        "address_hex": "0x63",
+        "online": true,
+        "supported": true,
+        "last_seen": "2026-11-24T16:30:02.782969Z",
+        "enrolled": true,
+        "configured": true,
+        "status": "online",
+        "chip": "Atlas Scientific EZO",
+        "model": "EZO PH",
+        "firmware": "2.16",
+        "suggested_driver": "atlas_ph",
+        "driver_locked": true,
+        "identity_verified": true,
+        "requires_driver_confirmation": false,
+        "kind": "sensor",
+        "capabilities": {
+          "identify": true,
+          "read": true,
+          "calibration_status": true,
+          "calibrate": [
+            "mid",
+            "low",
+            "high",
+            "clear"
+          ],
+          "bounded_dispense": false,
+          "continuous_dispense": false,
+          "automatic_dosing": false,
+          "transport": "i2c"
+        },
+        "unsupported_reason": "",
+        "driver": "atlas_ph",
+        "name": "EZO PH"
+      },
+      "i2c_1_64": {
+        "id": "i2c_1_64",
+        "transport": "i2c",
+        "bus": 1,
+        "path": "/dev/i2c-1",
+        "address": 100,
+        "address_hex": "0x64",
+        "online": true,
+        "supported": true,
+        "last_seen": "2026-11-24T16:30:02.782985Z",
+        "enrolled": true,
+        "configured": true,
+        "status": "online",
+        "chip": "Atlas Scientific EZO",
+        "model": "EZO EC",
+        "firmware": "2.14",
+        "suggested_driver": "atlas_ec",
+        "driver_locked": true,
+        "identity_verified": true,
+        "requires_driver_confirmation": false,
+        "kind": "sensor",
+        "capabilities": {
+          "identify": true,
+          "read": true,
+          "calibration_status": true,
+          "calibrate": [
+            "dry",
+            "one",
+            "low",
+            "high",
+            "clear"
+          ],
+          "bounded_dispense": false,
+          "continuous_dispense": false,
+          "automatic_dosing": false,
+          "transport": "i2c"
+        },
+        "unsupported_reason": "",
+        "driver": "atlas_ec",
+        "name": "EZO EC"
+      },
+      "i2c_1_66": {
+        "id": "i2c_1_66",
+        "transport": "i2c",
+        "bus": 1,
+        "path": "/dev/i2c-1",
+        "address": 102,
+        "address_hex": "0x66",
+        "online": true,
+        "supported": true,
+        "last_seen": "2026-11-24T16:30:02.782998Z",
+        "enrolled": true,
+        "configured": true,
+        "status": "online",
+        "chip": "Atlas Scientific EZO",
+        "model": "EZO RTD",
+        "firmware": "2.14",
+        "suggested_driver": "atlas_rtd",
+        "driver_locked": true,
+        "identity_verified": true,
+        "requires_driver_confirmation": false,
+        "kind": "sensor",
+        "capabilities": {
+          "identify": true,
+          "read": true,
+          "calibration_status": true,
+          "calibrate": [
+            "reference",
+            "clear"
+          ],
+          "bounded_dispense": false,
+          "continuous_dispense": false,
+          "automatic_dosing": false,
+          "transport": "i2c"
+        },
+        "unsupported_reason": "",
+        "driver": "atlas_rtd",
+        "name": "EZO RTD"
+      },
+      "i2c_1_40": {
+        "id": "i2c_1_40",
+        "transport": "i2c",
+        "bus": 1,
+        "path": "/dev/i2c-1",
+        "address": 64,
+        "address_hex": "0x40",
+        "online": false,
+        "supported": true,
+        "last_seen": "",
+        "enrolled": true,
+        "configured": true,
+        "status": "offline",
+        "chip": "Yapılandırılmış cihaz",
+        "model": "WaveShare 0x40",
+        "firmware": "",
+        "suggested_driver": "waveshare_motor_hat",
+        "driver_locked": false,
+        "identity_verified": false,
+        "requires_driver_confirmation": true,
+        "driver": "waveshare_motor_hat",
+        "name": "WaveShare 0x40"
+      },
+      "i2c_1_41": {
+        "id": "i2c_1_41",
+        "transport": "i2c",
+        "bus": 1,
+        "path": "/dev/i2c-1",
+        "address": 65,
+        "address_hex": "0x41",
+        "online": false,
+        "supported": true,
+        "last_seen": "",
+        "enrolled": true,
+        "configured": true,
+        "status": "offline",
+        "chip": "Yapılandırılmış cihaz",
+        "model": "WaveShare 0x41",
+        "firmware": "",
+        "suggested_driver": "waveshare_motor_hat",
+        "driver_locked": false,
+        "identity_verified": false,
+        "requires_driver_confirmation": true,
+        "driver": "waveshare_motor_hat",
+        "name": "WaveShare 0x41"
+      },
+      "i2c_1_42": {
+        "id": "i2c_1_42",
+        "transport": "i2c",
+        "bus": 1,
+        "path": "/dev/i2c-1",
+        "address": 66,
+        "address_hex": "0x42",
+        "online": false,
+        "supported": true,
+        "last_seen": "",
+        "enrolled": true,
+        "configured": true,
+        "status": "offline",
+        "chip": "Yapılandırılmış cihaz",
+        "model": "WaveShare 0x42",
+        "firmware": "",
+        "suggested_driver": "waveshare_motor_hat",
+        "driver_locked": false,
+        "identity_verified": false,
+        "requires_driver_confirmation": true,
+        "driver": "waveshare_motor_hat",
+        "name": "WaveShare 0x42"
+      },
+      "i2c_1_44": {
+        "id": "i2c_1_44",
+        "transport": "i2c",
+        "bus": 1,
+        "path": "/dev/i2c-1",
+        "address": 68,
+        "address_hex": "0x44",
+        "online": false,
+        "supported": true,
+        "last_seen": "",
+        "enrolled": true,
+        "configured": true,
+        "status": "offline",
+        "chip": "Yapılandırılmış cihaz",
+        "model": "WaveShare 0x44",
+        "firmware": "",
+        "suggested_driver": "waveshare_motor_hat",
+        "driver_locked": false,
+        "identity_verified": false,
+        "requires_driver_confirmation": true,
+        "driver": "waveshare_motor_hat",
+        "name": "WaveShare 0x44"
+      }
+    },
+    "health": {
+      "available": true,
+      "path": "/dev/i2c-1",
+      "error": ""
+    },
+    "last_scan": {
+      "finished_at": "2026-11-24T16:30:02.788350Z",
+      "candidate_count": 8,
+      "online_count": 4,
+      "warnings": []
+    },
+    "retired_assignments": [
+      {
+        "address": 97,
+        "driver": "atlas_do",
+        "name": "Atlas EZO DO",
+        "removed_at": "2026-08-28T13:21:16.460015+00:00"
+      },
+      {
+        "address": 99,
+        "driver": "atlas_ph",
+        "name": "Atlas EZO pH",
+        "removed_at": "2026-08-28T13:21:23.526976+00:00"
+      },
+      {
+        "address": 100,
+        "driver": "atlas_ec",
+        "name": "Atlas EZO EC",
+        "removed_at": "2026-08-28T13:21:28.231366+00:00"
+      },
+      {
+        "address": 102,
+        "driver": "atlas_rtd",
+        "name": "Atlas EZO RTD",
+        "removed_at": "2026-08-28T13:21:32.150233+00:00"
+      },
+      {
+        "address": 64,
+        "channels": [
+          {
+            "calibration": null,
+            "calibration_status": "unverified",
+            "fluid_id": "ph_up",
+            "id": "A",
+            "name": "Motor A",
+            "pump": {
+              "brand": "NKP",
+              "catalog_id": "nkp_dcl_s10y",
+              "current_a": 0.417,
+              "flow_max_ml_min": 0.0,
+              "flow_min_ml_min": 0.0,
+              "model": "NKP-DCL-S10Y",
+              "power_w": 5.0,
+              "pump_type": "peristaltic_dc",
+              "pwm": true,
+              "reversible": true,
+              "verified": false,
+              "voltage": 12.0
+            }
+          },
+          {
+            "calibration": null,
+            "calibration_status": "unverified",
+            "fluid_id": "ph_down",
+            "id": "B",
+            "name": "Motor B",
+            "pump": {
+              "brand": "NKP",
+              "catalog_id": "nkp_dcl_s10y",
+              "current_a": 0.417,
+              "flow_max_ml_min": 0.0,
+              "flow_min_ml_min": 0.0,
+              "model": "NKP-DCL-S10Y",
+              "power_w": 5.0,
+              "pump_type": "peristaltic_dc",
+              "pwm": true,
+              "reversible": true,
+              "verified": false,
+              "voltage": 12.0
+            }
+          }
+        ],
+        "driver": "waveshare_motor_hat",
+        "name": "PCA9685",
+        "removed_at": "2026-08-28T13:21:36.215652+00:00"
+      },
+      {
+        "address": 65,
+        "channels": [
+          {
+            "calibration": null,
+            "calibration_status": "unverified",
+            "fluid_id": "fluid_emerald_harvest_cali_pro_bloom",
+            "id": "A",
+            "name": "Motor A",
+            "pump": {
+              "brand": "NKP",
+              "catalog_id": "nkp_dcl_s10y",
+              "current_a": 0.417,
+              "flow_max_ml_min": 0.0,
+              "flow_min_ml_min": 0.0,
+              "model": "NKP-DCL-S10Y",
+              "power_w": 5.0,
+              "pump_type": "peristaltic_dc",
+              "pwm": true,
+              "reversible": true,
+              "verified": false,
+              "voltage": 12.0
+            }
+          },
+          {
+            "calibration": null,
+            "calibration_status": "unverified",
+            "fluid_id": "fluid_emerald_harvest_cali_pro_bloom_2",
+            "id": "B",
+            "name": "Motor B",
+            "pump": {
+              "brand": "NKP",
+              "catalog_id": "nkp_dcl_s10y",
+              "current_a": 0.417,
+              "flow_max_ml_min": 0.0,
+              "flow_min_ml_min": 0.0,
+              "model": "NKP-DCL-S10Y",
+              "power_w": 5.0,
+              "pump_type": "peristaltic_dc",
+              "pwm": true,
+              "reversible": true,
+              "verified": false,
+              "voltage": 12.0
+            }
+          }
+        ],
+        "driver": "waveshare_motor_hat",
+        "name": "PCA9685",
+        "removed_at": "2026-08-28T13:21:39.599409+00:00"
+      },
+      {
+        "address": 66,
+        "channels": [
+          {
+            "calibration": null,
+            "calibration_status": "unverified",
+            "fluid_id": "fluid_emerald_harvest_emerald_goddes",
+            "id": "A",
+            "name": "Motor A",
+            "pump": {
+              "brand": "NKP",
+              "catalog_id": "nkp_dcl_s10y",
+              "current_a": 0.417,
+              "flow_max_ml_min": 0.0,
+              "flow_min_ml_min": 0.0,
+              "model": "NKP-DCL-S10Y",
+              "power_w": 5.0,
+              "pump_type": "peristaltic_dc",
+              "pwm": true,
+              "reversible": true,
+              "verified": false,
+              "voltage": 12.0
+            }
+          },
+          {
+            "calibration": null,
+            "calibration_status": "unverified",
+            "fluid_id": "fluid_emerald_harvest_honey_chome",
+            "id": "B",
+            "name": "Motor B",
+            "pump": {
+              "brand": "NKP",
+              "catalog_id": "nkp_dcl_s10y",
+              "current_a": 0.417,
+              "flow_max_ml_min": 0.0,
+              "flow_min_ml_min": 0.0,
+              "model": "NKP-DCL-S10Y",
+              "power_w": 5.0,
+              "pump_type": "peristaltic_dc",
+              "pwm": true,
+              "reversible": true,
+              "verified": false,
+              "voltage": 12.0
+            }
+          }
+        ],
+        "driver": "waveshare_motor_hat",
+        "name": "PCA9685",
+        "removed_at": "2026-08-28T13:21:42.501657+00:00"
+      },
+      {
+        "address": 68,
+        "channels": [
+          {
+            "calibration": null,
+            "calibration_status": "unverified",
+            "fluid_id": "fluid_emerald_harvest_king_kola",
+            "id": "A",
+            "name": "Motor A",
+            "pump": {
+              "brand": "NKP",
+              "catalog_id": "nkp_dcl_s10y",
+              "current_a": 0.417,
+              "flow_max_ml_min": 0.0,
+              "flow_min_ml_min": 0.0,
+              "model": "NKP-DCL-S10Y",
+              "power_w": 5.0,
+              "pump_type": "peristaltic_dc",
+              "pwm": true,
+              "reversible": true,
+              "verified": false,
+              "voltage": 12.0
+            }
+          },
+          {
+            "calibration": null,
+            "calibration_status": "unverified",
+            "fluid_id": "fluid_emerald_harvest_cal_mag",
+            "id": "B",
+            "name": "Motor B",
+            "pump": {
+              "brand": "NKP",
+              "catalog_id": "nkp_dcl_s10y",
+              "current_a": 0.417,
+              "flow_max_ml_min": 0.0,
+              "flow_min_ml_min": 0.0,
+              "model": "NKP-DCL-S10Y",
+              "power_w": 5.0,
+              "pump_type": "peristaltic_dc",
+              "pwm": true,
+              "reversible": true,
+              "verified": false,
+              "voltage": 12.0
+            }
+          }
+        ],
+        "driver": "waveshare_motor_hat",
+        "name": "PCA9685",
+        "removed_at": "2026-08-28T13:21:45.474825+00:00"
+      }
+    ],
+    "schema_version": 1
+  },
+  "configuration_unchanged": true,
+  "address_or_calibration_changes": false,
+  "source": "https://files.atlas-scientific.com/EC_EZO_Datasheet.pdf"
+}

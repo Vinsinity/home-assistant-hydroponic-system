@@ -1,0 +1,300 @@
+{
+  "observed_at": "2026-11-24T18:14:24.369054+00:00",
+  "context": "Both K1 EC probes in separate cups from the same previously opened nominal 1413 uS/cm solution. Actual reference uncertain. No calibration or configuration commands.",
+  "samples": [
+    [
+      {
+        "device_id": "i2c_1_65",
+        "channel_id": "ec",
+        "name": "EZO EC · İletkenlik",
+        "value": 1320.0,
+        "unit": "µS/cm",
+        "quality": "test",
+        "error": "Deneme kabı; yetiştirme ortalamalarına katılmaz",
+        "observed_at": "2026-11-24T18:14:33.677018Z",
+        "kind": "sensor",
+        "metadata": {
+          "address": 101,
+          "bus": 1,
+          "model": "EC",
+          "driver": "atlas_ec",
+          "firmware": "2.15",
+          "calibration_status": "?CAL,2",
+          "output_parameters": [
+            "EC",
+            "TDS",
+            "S",
+            "SG"
+          ],
+          "compensation_mode": "device_setting",
+          "temperature_setting": "?T,25.00",
+          "probe_k": "?K,1.00",
+          "tds_factor": "?TDS,0.54",
+          "calibration_state": "calibrated",
+          "raw_response": "1320,713,0.66,1.001",
+          "transport_state": "responding",
+          "probe_state": "unknown",
+          "raw_value": 1320.0,
+          "operator_setup": {
+            "device_id": "i2c_1_65",
+            "driver": "atlas_ec",
+            "source": "user",
+            "status": "test",
+            "updated_at": "2026-11-12T09:12:24.364580+00:00"
+          }
+        },
+        "circuit_id": "",
+        "area_id": "",
+        "environment_id": "",
+        "cultivation_id": "",
+        "stale_after_seconds": 90,
+        "received_at": "2026-11-24T18:14:36.447510Z",
+        "age_seconds": 2.8
+      },
+      {
+        "device_id": "i2c_1_6b",
+        "channel_id": "ec",
+        "name": "EZO EC · 2 · İletkenlik",
+        "value": 982.5,
+        "unit": "µS/cm",
+        "quality": "test",
+        "error": "Deneme kabı; yetiştirme ortalamalarına katılmaz",
+        "observed_at": "2026-11-24T18:14:36.408249Z",
+        "kind": "sensor",
+        "metadata": {
+          "address": 107,
+          "bus": 1,
+          "model": "EC",
+          "driver": "atlas_ec",
+          "firmware": "2.16",
+          "calibration_status": "?CAL,0",
+          "output_parameters": [
+            "EC",
+            "TDS",
+            "S",
+            "SG"
+          ],
+          "compensation_mode": "device_setting",
+          "temperature_setting": "?T,25.00",
+          "probe_k": "?K,1.00",
+          "tds_factor": "?TDS,0.54",
+          "calibration_state": "uncalibrated",
+          "raw_response": "982.5,531,0.48,1.000",
+          "transport_state": "responding",
+          "probe_state": "unknown",
+          "raw_value": 982.5,
+          "operator_setup": {
+            "device_id": "i2c_1_6b",
+            "driver": "atlas_ec",
+            "source": "user",
+            "status": "test",
+            "updated_at": "2026-11-24T17:23:43.569720+00:00"
+          }
+        },
+        "circuit_id": "",
+        "area_id": "",
+        "environment_id": "",
+        "cultivation_id": "",
+        "stale_after_seconds": 90,
+        "received_at": "2026-11-24T18:14:36.447625Z",
+        "age_seconds": 0.1
+      }
+    ],
+    [
+      {
+        "device_id": "i2c_1_65",
+        "channel_id": "ec",
+        "name": "EZO EC · İletkenlik",
+        "value": 1320.0,
+        "unit": "µS/cm",
+        "quality": "test",
+        "error": "Deneme kabı; yetiştirme ortalamalarına katılmaz",
+        "observed_at": "2026-11-24T18:14:50.686778Z",
+        "kind": "sensor",
+        "metadata": {
+          "address": 101,
+          "bus": 1,
+          "model": "EC",
+          "driver": "atlas_ec",
+          "firmware": "2.15",
+          "calibration_status": "?CAL,2",
+          "output_parameters": [
+            "EC",
+            "TDS",
+            "S",
+            "SG"
+          ],
+          "compensation_mode": "device_setting",
+          "temperature_setting": "?T,25.00",
+          "probe_k": "?K,1.00",
+          "tds_factor": "?TDS,0.54",
+          "calibration_state": "calibrated",
+          "raw_response": "1320,713,0.66,1.001",
+          "transport_state": "responding",
+          "probe_state": "unknown",
+          "raw_value": 1320.0,
+          "operator_setup": {
+            "device_id": "i2c_1_65",
+            "driver": "atlas_ec",
+            "source": "user",
+            "status": "test",
+            "updated_at": "2026-11-12T09:12:24.364580+00:00"
+          }
+        },
+        "circuit_id": "",
+        "area_id": "",
+        "environment_id": "",
+        "cultivation_id": "",
+        "stale_after_seconds": 90,
+        "received_at": "2026-11-24T18:14:53.457019Z",
+        "age_seconds": 2.8
+      },
+      {
+        "device_id": "i2c_1_6b",
+        "channel_id": "ec",
+        "name": "EZO EC · 2 · İletkenlik",
+        "value": 983.1,
+        "unit": "µS/cm",
+        "quality": "test",
+        "error": "Deneme kabı; yetiştirme ortalamalarına katılmaz",
+        "observed_at": "2026-11-24T18:14:53.417841Z",
+        "kind": "sensor",
+        "metadata": {
+          "address": 107,
+          "bus": 1,
+          "model": "EC",
+          "driver": "atlas_ec",
+          "firmware": "2.16",
+          "calibration_status": "?CAL,0",
+          "output_parameters": [
+            "EC",
+            "TDS",
+            "S",
+            "SG"
+          ],
+          "compensation_mode": "device_setting",
+          "temperature_setting": "?T,25.00",
+          "probe_k": "?K,1.00",
+          "tds_factor": "?TDS,0.54",
+          "calibration_state": "uncalibrated",
+          "raw_response": "983.1,531,0.48,1.000",
+          "transport_state": "responding",
+          "probe_state": "unknown",
+          "raw_value": 983.1,
+          "operator_setup": {
+            "device_id": "i2c_1_6b",
+            "driver": "atlas_ec",
+            "source": "user",
+            "status": "test",
+            "updated_at": "2026-11-24T17:23:43.569720+00:00"
+          }
+        },
+        "circuit_id": "",
+        "area_id": "",
+        "environment_id": "",
+        "cultivation_id": "",
+        "stale_after_seconds": 90,
+        "received_at": "2026-11-24T18:14:53.457128Z",
+        "age_seconds": 0.1
+      }
+    ],
+    [
+      {
+        "device_id": "i2c_1_65",
+        "channel_id": "ec",
+        "name": "EZO EC · İletkenlik",
+        "value": 1321.0,
+        "unit": "µS/cm",
+        "quality": "test",
+        "error": "Deneme kabı; yetiştirme ortalamalarına katılmaz",
+        "observed_at": "2026-11-24T18:15:07.704412Z",
+        "kind": "sensor",
+        "metadata": {
+          "address": 101,
+          "bus": 1,
+          "model": "EC",
+          "driver": "atlas_ec",
+          "firmware": "2.15",
+          "calibration_status": "?CAL,2",
+          "output_parameters": [
+            "EC",
+            "TDS",
+            "S",
+            "SG"
+          ],
+          "compensation_mode": "device_setting",
+          "temperature_setting": "?T,25.00",
+          "probe_k": "?K,1.00",
+          "tds_factor": "?TDS,0.54",
+          "calibration_state": "calibrated",
+          "raw_response": "1321,714,0.66,1.001",
+          "transport_state": "responding",
+          "probe_state": "unknown",
+          "raw_value": 1321.0,
+          "operator_setup": {
+            "device_id": "i2c_1_65",
+            "driver": "atlas_ec",
+            "source": "user",
+            "status": "test",
+            "updated_at": "2026-11-12T09:12:24.364580+00:00"
+          }
+        },
+        "circuit_id": "",
+        "area_id": "",
+        "environment_id": "",
+        "cultivation_id": "",
+        "stale_after_seconds": 90,
+        "received_at": "2026-11-24T18:15:10.473631Z",
+        "age_seconds": 2.8
+      },
+      {
+        "device_id": "i2c_1_6b",
+        "channel_id": "ec",
+        "name": "EZO EC · 2 · İletkenlik",
+        "value": 983.7,
+        "unit": "µS/cm",
+        "quality": "test",
+        "error": "Deneme kabı; yetiştirme ortalamalarına katılmaz",
+        "observed_at": "2026-11-24T18:15:10.435515Z",
+        "kind": "sensor",
+        "metadata": {
+          "address": 107,
+          "bus": 1,
+          "model": "EC",
+          "driver": "atlas_ec",
+          "firmware": "2.16",
+          "calibration_status": "?CAL,0",
+          "output_parameters": [
+            "EC",
+            "TDS",
+            "S",
+            "SG"
+          ],
+          "compensation_mode": "device_setting",
+          "temperature_setting": "?T,25.00",
+          "probe_k": "?K,1.00",
+          "tds_factor": "?TDS,0.54",
+          "calibration_state": "uncalibrated",
+          "raw_response": "983.7,531,0.48,1.000",
+          "transport_state": "responding",
+          "probe_state": "unknown",
+          "raw_value": 983.7,
+          "operator_setup": {
+            "device_id": "i2c_1_6b",
+            "driver": "atlas_ec",
+            "source": "user",
+            "status": "test",
+            "updated_at": "2026-11-24T17:23:43.569720+00:00"
+          }
+        },
+        "circuit_id": "",
+        "area_id": "",
+        "environment_id": "",
+        "cultivation_id": "",
+        "stale_after_seconds": 90,
+        "received_at": "2026-11-24T18:15:10.473741Z",
+        "age_seconds": 0.1
+      }
+    ]
+  ]
+}

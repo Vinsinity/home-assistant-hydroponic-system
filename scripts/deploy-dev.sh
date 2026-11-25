@@ -24,7 +24,18 @@ if [[ -n "$identity_file" && ! -f "$identity_file" ]]; then
 fi
 
 if [[ ${GROWASIST_SKIP_TESTS:-0} != 1 ]]; then
-  python3 -m pytest -q "$project_dir/tests"
+  if [[ -n ${GROWASIST_PYTHON:-} ]]; then
+    PYTHONPATH="$project_dir" "$GROWASIST_PYTHON" -m pytest -q "$project_dir/tests"
+  elif [[ -x "$project_dir/.venv/bin/python" ]] && "$project_dir/.venv/bin/python" -m pytest --version >/dev/null 2>&1; then
+    PYTHONPATH="$project_dir" "$project_dir/.venv/bin/python" -m pytest -q "$project_dir/tests"
+  elif python3 -m pytest --version >/dev/null 2>&1; then
+    PYTHONPATH="$project_dir" python3 -m pytest -q "$project_dir/tests"
+  elif command -v pytest >/dev/null 2>&1; then
+    PYTHONPATH="$project_dir" pytest -q "$project_dir/tests"
+  else
+    echo "pytest is missing in python3 and PATH; install pytest or set GROWASIST_PYTHON" >&2
+    exit 2
+  fi
 fi
 
 commit=$(git -C "$project_dir" rev-parse --short=12 HEAD)

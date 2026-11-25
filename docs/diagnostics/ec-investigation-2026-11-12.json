@@ -1,0 +1,134 @@
+{
+  "status": "investigation_open",
+  "date": "2026-11-12",
+  "timezone": "Europe/Istanbul",
+  "device": {
+    "host": "10.1.1.117",
+    "bus": 1,
+    "address": "0x64",
+    "model": "Atlas EZO EC",
+    "firmware": "2.15",
+    "probe_k_reported_by_user": 1.0,
+    "probe_k_from_device": 1.0,
+    "vcc_reported_v": 3.98,
+    "temperature_setting_c": 25.0,
+    "calibration_status": "?CAL,2"
+  },
+  "observations": [
+    {
+      "sample": "user-reported bottled water",
+      "method": "GrowAsist and independent native Linux I2C read",
+      "ec_us_cm": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "read_delays_s": [
+        0.7,
+        1.0,
+        1.5
+      ],
+      "actual_water_conductivity": "unknown"
+    },
+    {
+      "sample": "1413 uS/cm solution, label at 25 C",
+      "ec_us_cm": [
+        1235,
+        1238,
+        1241
+      ],
+      "measured_utc": [
+        "2026-11-12T09:23:42Z",
+        "2026-11-12T09:23:54Z",
+        "2026-11-12T09:24:07Z"
+      ],
+      "subsequent_rtd_c": 26.636,
+      "rtd_measured_utc": "2026-11-12T09:29:48Z",
+      "temperature_not_simultaneous": true,
+      "solution_age_and_contamination": "previously opened and stored; conductivity may have changed"
+    },
+    {
+      "sample": "12.88 mS/cm solution, label at 25 C",
+      "ec_us_cm": [
+        14310,
+        14320,
+        14340
+      ],
+      "measured_utc": [
+        "2026-11-12T09:25:33Z",
+        "2026-11-12T09:25:46Z",
+        "2026-11-12T09:25:58Z"
+      ],
+      "subsequent_rtd_c": 27.009,
+      "rtd_measured_utc": "2026-11-12T09:33:27Z",
+      "temperature_not_simultaneous": true,
+      "solution_age_and_contamination": "previously opened and stored; conductivity may have changed"
+    },
+    {
+      "sample": "same bottled water, EC alone",
+      "comparison": "temporary Cal,clear then restore original export",
+      "before_ec_us_cm": [
+        0,
+        0,
+        0
+      ],
+      "cal_clear_status": "?CAL,0",
+      "after_clear_ec_us_cm": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "restored_ec_us_cm": 0,
+      "exact_export_and_settings_restore_verified": true,
+      "restore_transient": "last Import caused reboot and I2C error; subsequent read-only export verified all original bytes and settings"
+    }
+  ],
+  "confirmed": [
+    "Reported probe K and configured K match",
+    "Readings respond to solution changes",
+    "Zero is returned by circuit, not UI rounding/conversion",
+    "Changing read delay did not change zero result",
+    "Cal,clear alone did not resolve zero in same water",
+    "Original calibration bytes and settings restored exactly; service active",
+    "Independent EC/TDS pen is available; comparative reading requested."
+  ],
+  "not_established": [
+    "True conductivity of bottled water",
+    "Calibrated accuracy of the RTD",
+    "Root cause of zero; hardware fault is not established",
+    "Validity of previous RDWC readings against an independent reference",
+    "Actual conductivity of previously opened reference solutions"
+  ],
+  "remote_evidence": [
+    "/var/backups/growasist/ec-diagnostics-20261112T092150Z.json",
+    "/var/backups/growasist/ec-calibration-before-ab-20261112T092820Z.json",
+    "/var/backups/growasist/ec-calibration-ab-result-20261112T092820Z.json",
+    "/var/backups/growasist/ec-restore-verification-20261112T0929.json"
+  ],
+  "datasheet": "https://files.atlas-scientific.com/EC_EZO_Datasheet.pdf",
+  "notes": [
+    "No replacement probe or reference calibration has been performed in this investigation.",
+    "All readings remain in bench/test context, unbound to growing environments.",
+    "Cal,2 means three point calibration including dry; it does not certify correctness."
+  ],
+  "water_identification": {
+    "brand": "Erikli",
+    "type": "bottled water",
+    "user_reports_unopened_bottle_also_reads_zero": true,
+    "manufacturer_example_report_us_cm": 109.5,
+    "manufacturer_report_url": "https://www.erikli.com.tr/sites/g/files/xknfdk2096/files/2025-06/Erikli-033L-08052025.pdf",
+    "manufacturer_report_is_not_measurement_of_user_sample": true
+  },
+  "reference_solution_condition": "User confirmed both solutions had been opened and stored; present conductivity is not independently verified.",
+  "independent_meter": {
+    "available": true,
+    "same_sample_result": "pending",
+    "instruction": "Remove Atlas EC from sample; measure with independent pen alone; report exact value and unit."
+  }
+}
