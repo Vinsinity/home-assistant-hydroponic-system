@@ -58,7 +58,8 @@ let token = sessionStorage.getItem(TOKEN_KEY) || "";
 let state = null;
 let currentView = "cockpit";
 let currentSetupView = "overview";
-let selectedPlantId = "";
+let selectedPlantId = "cannabis";
+let selectedBreederId = "all";
 let selectedProfileId = "";
 let nutrientCatalogBrand = "all";
 let nutrientLibraryView = "products";
@@ -294,38 +295,113 @@ function stageTargetFields(stage, target) {
   return `${basic}<label><span>pH alt</span><input name="stage.${stage}.ph_min" type="number" min="0" max="14" step=".1" value="${html(target.ph_min)}"></label><label><span>pH üst</span><input name="stage.${stage}.ph_max" type="number" min="0" max="14" step=".1" value="${html(target.ph_max)}"></label><label><span>EC alt</span><input name="stage.${stage}.ec_min" type="number" min="0" max="10" step=".01" value="${html(target.ec_min)}"></label><label><span>EC üst</span><input name="stage.${stage}.ec_max" type="number" min="0" max="10" step=".01" value="${html(target.ec_max)}"></label><details class="advanced-settings full"><summary>Diğer hedefler</summary><div class="field-grid compact-grid">${advanced}</div></details>`;
 }
 
+const HIDDEN_CROPS = new Set(["tomato", "lettuce", "basil", "strawberry", "pepper", "cucumber"]);
+
 function renderPlants(panel) {
   const plants = plantOptions();
-  if (!selectedPlantId || !state.plant_catalog?.records?.[selectedPlantId]) selectedPlantId = plants[0]?.id || "";
+  if (!selectedPlantId || !state.plant_catalog?.records?.[selectedPlantId] || HIDDEN_CROPS.has(selectedPlantId)) {
+    selectedPlantId = plants.find((p) => p.id === "cannabis")?.id || plants[0]?.id || "";
+  }
   const plant = state.plant_catalog?.records?.[selectedPlantId];
   if (!plant) {
     panel.innerHTML = '<p class="empty-list">Bitki kütüphanesi boş.</p>';
     return;
   }
   const breeders = state.plant_catalog?.breeders || {};
+  const cultivars = plant.cultivars || [];
+  const breederStats = Object.values(breeders)
+    .map((b) => ({
+      ...b,
+      count: cultivars.filter((c) => c.breeder_id === b.id).length,
+    }))
+    .filter((b) => b.count > 0)
+    .sort((a, b) => a.name.localeCompare(b.name, "tr"));
+  if (selectedBreederId !== "all" && !breederStats.some((b) => b.id === selectedBreederId)) {
+    selectedBreederId = "all";
+  }
+  const activeBreeder = selectedBreederId === "all" ? null : breeders[selectedBreederId];
   panel.innerHTML = `<div class="library-layout">
-    <aside class="library-index"><div class="library-tools"><input type="search" data-plant-search placeholder="Bitki ara"><button class="secondary-button compact" type="button" data-add-plant>+ Bitki</button></div>
-      <div data-plant-list>${plants.map((item) => `<button type="button" class="library-item ${item.id === plant.id ? "active" : ""}" data-plant-id="${html(item.id)}" data-search="${html(`${item.name} ${item.english_name} ${item.botanical_name}`.toLowerCase())}"><span><b>${html(item.name)}</b><small>${html(item.botanical_name || item.english_name)}</small></span><em>${html(item.cultivars?.length || item.cultivar_examples?.length || 0)}</em></button>`).join("")}</div>
+    <aside class="library-index">
+      <div class="library-tools">
+        <input type="search" data-breeder-search placeholder="Marka / breeder ara">
+        <button class="secondary-button compact" type="button" data-add-cultivar>+ Çeşit</button>
+      </div>
+      <div data-breeder-list>
+        <button type="button" class="library-item ${selectedBreederId === "all" ? "active" : ""}" data-breeder-id="all" data-search="tüm markalar breeder hepsi">
+          <span><b>Tüm markalar</b><small>${html(plant.name)} · tüm katalog</small></span>
+          <em>${html(cultivars.length)}</em>
+        </button>
+        ${breederStats.map((b) => `<button type="button" class="library-item ${selectedBreederId === b.id ? "active" : ""}" data-breeder-id="${html(b.id)}" data-search="${html(`${b.name} ${b.country || ""}`.toLowerCase())}"><span><b>${html(b.name)}</b><small>${html(b.country || "Tohum bankası")}</small></span><em>${html(b.count)}</em></button>`).join("")}
+      </div>
     </aside>
-    <form class="library-detail" data-plant-form>
-      <div class="record-heading"><div><span class="record-type">${plant.built_in ? "Bitki kaydı" : "Kendi bitkin"}</span><h3>${html(plant.name)}</h3><p>Yalnızca tür, botanik kimlik, çeşit ve kaynak bilgileri. Bu kayıt profil veya besin içermez.</p></div><button class="primary-button" type="submit">Bitkiyi kaydet</button></div>
-      <section class="plant-identity-section"><header><h3>Bitki bilgileri</h3><p>Bu bilgiler bitkiyi ve çeşitlerini tanımlar; herhangi bir besin ürünü içermez.</p></header><div class="field-grid">
-        ${field("plant","name","Görünen ad",plant.name)}${field("plant","english_name","İngilizce ad",plant.english_name)}${field("plant","botanical_name","Botanik ad",plant.botanical_name)}
-        ${field("plant","category","Kategori",plant.category)}<label class="wide"><span>Not</span><textarea name="plant.notes">${html(plant.notes)}</textarea></label>
-      </div></section>
-      ${plant.cultivars?.length ? `<section class="cultivar-library"><header><div><h3>Çeşit / strain kütüphanesi</h3><p>${html(plant.cultivars.length)} kayıt · katalog ${html(state.plant_catalog.catalog_version || "yerel")}. Tamamı aranabilir.</p></div><div class="cultivar-filters"><label><span>Üretici / tohum bankası</span><select data-cultivar-breeder>${optionRows([["","Tüm üreticiler"],...Object.values(breeders).filter(b=>plant.cultivars.some(c=>c.breeder_id===b.id)).map(b=>[b.id,b.name])],"")}</select></label><label><span>Çeşit ara</span><input type="search" data-cultivar-search placeholder="Çeşit veya üretici ara"></label></div></header><div class="cultivar-rows" data-cultivar-list>${cultivarRows(plant, breeders)}</div></section>` : ""}
-    </form>
+    <div class="library-detail">
+      <div class="record-heading">
+        <div>
+          <span class="record-type">${activeBreeder ? html(activeBreeder.country || "Breeder") : "Cannabis Kütüphanesi"}</span>
+          <h3>${activeBreeder ? html(activeBreeder.name) : "Tüm Cannabis Markaları"}</h3>
+          <p>${activeBreeder ? `${html(activeBreeder.notes || "Tohum bankası çeşitleri")} · ${html(cultivars.filter((c) => c.breeder_id === activeBreeder.id).length)} çeşit` : `${html(cultivars.length)} çeşit · ${html(breederStats.length)} breeder · katalog ${html(state.plant_catalog.catalog_version || "yerel")}`}</p>
+        </div>
+        <button class="secondary-button" type="button" data-add-cultivar-top>+ Özel çeşit ekle</button>
+      </div>
+      <section class="cultivar-library">
+        <header>
+          <div>
+            <h3>Çeşit / strain listesi</h3>
+            <p>Markaya göre filtrelenmiş Photoperiod &amp; Autoflower çeşitleri.</p>
+          </div>
+          <div class="cultivar-filters">
+            <label><span>Büyüme tipi</span>
+              <select data-cultivar-growth>
+                <option value="">Tümü (Photo + Auto)</option>
+                <option value="photoperiod">Photoperiod</option>
+                <option value="autoflower">Autoflower</option>
+              </select>
+            </label>
+            <label><span>Çeşit ara</span>
+              <input type="search" data-cultivar-search placeholder="Çeşit veya breeder ara">
+            </label>
+          </div>
+        </header>
+        <div class="cultivar-rows" data-cultivar-list>${cultivarRows(plant, breeders, "", selectedBreederId === "all" ? "" : selectedBreederId)}</div>
+      </section>
+      <details class="plant-identity-section">
+        <summary style="cursor:pointer;font-weight:600;margin-bottom:8px;">Bitki temel bilgileri (${html(plant.name)})</summary>
+        <form data-plant-form>
+          <div class="field-grid">
+            ${field("plant","name","Görünen ad",plant.name)}${field("plant","english_name","İngilizce ad",plant.english_name)}${field("plant","botanical_name","Botanik ad",plant.botanical_name)}
+            ${field("plant","category","Kategori",plant.category)}<label class="wide"><span>Not</span><textarea name="plant.notes">${html(plant.notes)}</textarea></label>
+          </div>
+          <div class="toolbar-actions" style="margin-top:10px;"><button class="primary-button" type="submit">Bitkiyi kaydet</button></div>
+        </form>
+      </details>
+    </div>
   </div>`;
-  panel.querySelectorAll("[data-plant-id]").forEach((button) => button.addEventListener("click", () => { selectedPlantId = button.dataset.plantId; renderSetup(); }));
-  panel.querySelector("[data-plant-search]").addEventListener("input", (event) => {
+  panel.querySelectorAll("[data-breeder-id]").forEach((button) => button.addEventListener("click", () => {
+    selectedBreederId = button.dataset.breederId;
+    renderSetup();
+  }));
+  panel.querySelector("[data-breeder-search]").addEventListener("input", (event) => {
     const query = event.target.value.trim().toLowerCase();
-    panel.querySelectorAll("[data-plant-id]").forEach((item) => { item.hidden = Boolean(query) && !item.dataset.search.includes(query); });
+    panel.querySelectorAll("[data-breeder-id]").forEach((item) => {
+      item.hidden = Boolean(query) && item.dataset.breederId !== "all" && !item.dataset.search.includes(query);
+    });
   });
-  panel.querySelector("[data-add-plant]").addEventListener("click", openAddPlantDialog);
-  panel.querySelector("[data-plant-form]").addEventListener("submit", savePlant);
-  const filterCultivars=()=>{panel.querySelector("[data-cultivar-list]").innerHTML=cultivarRows(plant,breeders,panel.querySelector("[data-cultivar-search]").value,panel.querySelector("[data-cultivar-breeder]").value);};
-  panel.querySelector("[data-cultivar-search]")?.addEventListener("input",filterCultivars);
-  panel.querySelector("[data-cultivar-breeder]")?.addEventListener("change",filterCultivars);
+  panel.querySelector("[data-add-cultivar]")?.addEventListener("click", () => openAddCultivarDialog(plant, breeders));
+  panel.querySelector("[data-add-cultivar-top]")?.addEventListener("click", () => openAddCultivarDialog(plant, breeders));
+  panel.querySelector("[data-plant-form]")?.addEventListener("submit", savePlant);
+  const filterCultivars = () => {
+    const q = panel.querySelector("[data-cultivar-search]")?.value || "";
+    const g = panel.querySelector("[data-cultivar-growth]")?.value || "";
+    panel.querySelector("[data-cultivar-list]").innerHTML = cultivarRows(
+      plant,
+      breeders,
+      q,
+      selectedBreederId === "all" ? "" : selectedBreederId,
+      g,
+    );
+  };
+  panel.querySelector("[data-cultivar-search]")?.addEventListener("input", filterCultivars);
+  panel.querySelector("[data-cultivar-growth]")?.addEventListener("change", filterCultivars);
 }
 
 function profilePlanSummary(profile) {
@@ -371,10 +447,42 @@ function renderProfiles(panel) {
   panel.querySelector("[data-profile-form]").addEventListener("submit", saveProfile);
 }
 
-function cultivarRows(plant, breeders, query = "", breederId = "") {
+function cultivarRows(plant, breeders, query = "", breederId = "", growthType = "") {
   const search = query.trim().toLowerCase();
-  const rows = (plant.cultivars || []).filter(item=>!breederId||item.breeder_id===breederId).filter((item) => !search || `${item.name} ${item.growth_type} ${breeders[item.breeder_id]?.name || ""}`.toLowerCase().includes(search));
+  const rows = (plant.cultivars || [])
+    .filter((item) => item.active !== false)
+    .filter((item) => !breederId || item.breeder_id === breederId)
+    .filter((item) => !growthType || item.growth_type === growthType)
+    .filter((item) => !search || `${item.name} ${item.growth_type} ${breeders[item.breeder_id]?.name || ""}`.toLowerCase().includes(search))
+    .sort((a, b) => (breeders[a.breeder_id]?.name || "").localeCompare(breeders[b.breeder_id]?.name || "", "tr") || a.name.localeCompare(b.name, "tr"));
   return rows.length ? rows.map((item) => `<div class="cultivar-row"><b>${html(item.name)}</b><span>${html(item.growth_type === "autoflower" ? "Autoflower" : "Photoperiod")}</span><small>${html(breeders[item.breeder_id]?.name || "Kaynak belirtilmedi")}</small></div>`).join("") : '<p class="empty-list">Eşleşen çeşit yok.</p>';
+}
+
+function openAddCultivarDialog(plant, breeders) {
+  const breederOpts = Object.values(breeders).map((b) => [b.id, b.name]);
+  openDialog({
+    kicker: "Cannabis Genetik Kütüphanesi", title: "Yeni çeşit ekle", submitLabel: "Çeşidi ekle",
+    body: `<div class="dialog-grid">
+      <label class="full"><span>Çeşit / Strain adı</span><input name="name" maxlength="96" required placeholder="Örn. Blue Dream"></label>
+      <label><span>Marka / Breeder</span><select name="breeder_id">${optionRows(breederOpts, selectedBreederId !== "all" ? selectedBreederId : breederOpts[0]?.[0] || "")}</select></label>
+      <label><span>Büyüme tipi</span><select name="growth_type"><option value="photoperiod">Photoperiod</option><option value="autoflower">Autoflower</option></select></label>
+    </div>`,
+    onSubmit: async (data) => {
+      const updated = JSON.parse(JSON.stringify(plant));
+      const name = String(data.get("name") || "").trim();
+      const cultivarId = `custom_${id().slice(0, 16)}`;
+      updated.cultivars = [...(updated.cultivars || []), {
+        id: cultivarId,
+        name,
+        breeder_id: data.get("breeder_id"),
+        growth_type: data.get("growth_type"),
+        active: true,
+        built_in: false,
+      }];
+      await api("/api/v1/plants", { method: "POST", body: JSON.stringify({ plant_id: plant.id, values: updated }) });
+      dialog.close(); await loadState(); currentSetupView = "plants"; showToast(`${name} kütüphaneye eklendi.`);
+    },
+  });
 }
 
 function openAddPlantDialog() {
@@ -882,7 +990,10 @@ function openDialog({ kicker, title, body, submitLabel, onSubmit, secondaryLabel
 
 function plantOptions() {
   const catalog = state.plant_catalog || {};
-  return (catalog.order || []).map((plantId) => catalog.records?.[plantId]).filter(Boolean);
+  return (catalog.order || [])
+    .filter((plantId) => !HIDDEN_CROPS.has(plantId))
+    .map((plantId) => catalog.records?.[plantId])
+    .filter(Boolean);
 }
 
 function growProfileOptions() {
