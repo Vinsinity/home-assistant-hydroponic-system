@@ -119,6 +119,61 @@ def test_do_wire_order_is_independent_from_output_query_order():
         ('dissolved_oxygen', 8.91, 'mg/L'), ('dissolved_oxygen_saturation', 98.2, '%')]
 
 
+@pytest.mark.parametrize('model,address,driver,outputs,raw,active,all_outputs,all_raw', [
+    ('DO', 0x61, 'atlas_do', ('MG',), '3.58', ['dissolved_oxygen'], ('MG', '%'), '3.58,40'),
+    ('EC', 0x65, 'atlas_ec', ('EC', 'TDS'), '500,270', ['ec', 'tds'],
+     ('EC', 'TDS', 'S', 'SG'), '500,270,0.2,1'),
+])
+def test_output_recovery_keeps_disabled_channels_out_of_live_state(
+        tmp_path, model, address, driver, outputs, raw, active, all_outputs, all_raw):
+    from copy import deepcopy
+    from growasist.telemetry import TelemetryStore
+
+    path = tmp_path / 'telemetry.db'
+    store = TelemetryStore(path)
+    assignment = [{'address': address, 'driver': driver}]
+    failed, _ = read({address: OSError('bus offline')}, assignment)
+    store.record(failed)
+    assert len(store.latest()) == len(ATLAS_MODELS[model].channels)
+
+    recovered, _ = read({address: {'model': model, 'outputs': outputs, 'R': raw}}, assignment)
+    store.record(recovered)
+    assert [row['channel_id'] for row in store.latest()] == sorted(active)
+    assert all(row['quality'] == 'valid' for row in store.latest())
+    assert len(store.history()) == len(failed) + len(recovered)
+
+    # A subsequent outage before the output query must still show a real error,
+    # but cannot revive channels known to be disabled, including after restart.
+    store = TelemetryStore(path)
+    failed_again, _ = read({address: OSError('bus offline again')}, assignment)
+    store.record(failed_again)
+    assert [row['channel_id'] for row in store.latest()] == sorted(active)
+    assert all(row['quality'] == 'unavailable' and row['value'] is None for row in store.latest())
+
+    # Enabling outputs on the device must bring them back; no hardcoded DO mask.
+    enabled, _ = read({address: {'model': model, 'outputs': all_outputs, 'R': all_raw}}, assignment)
+    store.record(enabled)
+    expected = sorted(channel.channel_id for channel in ATLAS_MODELS[model].channels)
+    assert [row['channel_id'] for row in store.latest()] == expected
+    assert all(row['quality'] == 'valid' for row in store.latest())
+    # Delayed historical records cannot replace the newer output configuration.
+    store.record(recovered)
+    assert [row['channel_id'] for row in store.latest()] == expected
+    malformed = deepcopy(recovered)
+    for row in malformed:
+        row['observed_at'] = 'not-a-date'
+    store.record(malformed)
+    assert [row['channel_id'] for row in store.latest()] == expected
+
+
+@pytest.mark.parametrize('failure,quality', [(OSError('read failed'), 'unavailable'), ('bad-value', 'invalid')])
+def test_do_failure_after_output_query_only_reports_enabled_channel(failure, quality):
+    rows, _ = read({0x61: {'model': 'DO', 'outputs': ('MG',), 'R': failure}},
+                   [{'address': 0x61, 'driver': 'atlas_do'}])
+    assert [(row['channel_id'], row['quality'], row['value']) for row in rows] == [
+        ('dissolved_oxygen', quality, None)]
+
+
 def test_disabled_ec_field_does_not_relabel_tds_as_conductivity():
     rows, _ = read({0x64: {'model': 'EC', 'outputs': ('TDS',), 'R': '720'}},
                    [{'address': 0x64, 'driver': 'atlas_ec'}])

@@ -48,13 +48,19 @@ with tempfile.TemporaryDirectory(prefix='ga-device-ui-') as temporary:
   data['hardware']['device_assignments'].append({'address':address,'name':name,'driver':'atlas_'+model.lower()})
   data.setdefault('i2c_registry',{}).setdefault('candidates',{})[did]={'id':did,'address':address,'online':True,'configured':True,'chip':'Atlas EZO','model':name}
   data['probe_setups'][did]={'device_id':did,'driver':'atlas_'+model.lower(),'status':'test','updated_at':'2026-01-01T00:00:00+00:00'}
-  channels=[('ec','İletkenlik',value,unit),('tds','TDS',value*.54,'ppm'),('salinity','Tuzluluk',.3,'PSU'),('specific_gravity','Özgül ağırlık',1,'SG')] if model=='EC' else [(model.lower(),model,value,unit)]
+  channels=[('ec','İletkenlik',value,unit),('tds','TDS',value*.54,'ppm'),('salinity','Tuzluluk',.3,'PSU'),('specific_gravity','Özgül ağırlık',1,'SG')] if model=='EC' else [('dissolved_oxygen' if model=='DO' else model.lower(),model,value,unit)]
   for channel,label,val,un in channels:
    samples.append({'device_id':did,'channel_id':channel,'kind':'sensor','name':name+' · '+label,'value':val,'unit':un,'quality':'valid','stale_after_seconds':3600,'metadata':{'transport_state':'responding','probe_state':'unknown','calibration_state':'calibrated' if model=='EC' else 'uncalibrated','operator_setup':data['probe_setups'][did],'probe_k':'?K,1.0' if model=='EC' else ''}})
  data['hardware']['device_assignments'].append({'address':64,'name':'Motor kartı','driver':'waveshare_motor_hat','channels':[{'id':'A','name':'Besin A','fluid_id':'unassigned'}]})
  data['i2c_registry']['candidates']['i2c_1_40']={'id':'i2c_1_40','address':64,'online':True,'configured':True,'chip':'PCA9685'}
  data['device_registry']['candidates']={'candidate':{'id':'candidate','name':'Tapo P100','host':'192.0.2.20','vendor':'TP-Link / Tapo','model':'P100','online':True,'category':'grow_iot','identity_confidence':96,'supported':True}}
  app.store.save_state(data)
+ # Reproduce the live DO outage: an old percent-channel error must disappear
+ # from the card when the device confirms that only mg/L output is enabled.
+ app.telemetry.record([{**samples[0], 'channel_id':'dissolved_oxygen_saturation',
+                       'value':None, 'quality':'unavailable', 'error':'I2C offline',
+                       'metadata':{'driver':'atlas_do'}}])
+ samples[0]['metadata'].update(driver='atlas_do',output_parameters=['MG'])
  graph_samples=[]
  for i in range(72,0,-1):
   for row in [s for s in samples if s['channel_id']=='tds']:
@@ -76,7 +82,8 @@ with tempfile.TemporaryDirectory(prefix='ga-device-ui-') as temporary:
    page.on('request',lambda r:writes.append(r.url) if r.method=='POST' else None)
    page.goto(base+'/#monitoring');expect(page.locator('.monitor-card')).to_have_count(5)
    expect(page.locator('[data-monitor-channel]')).to_have_count(11)
-   assert not any(x in page.locator('[data-view-content]').inner_text() for x in ['Deneme','deneme','Kalibrasyon','Prob kurulumu','Atlas kart ayarları','Cihaz bağla'])
+   assert not any(x in page.locator('[data-view-content]').inner_text() for x in ['Deneme','deneme','Kalibrasyon','Prob kurulumu','Atlas kart ayarları','Cihaz bağla','Okunamadı','I2C offline'])
+   expect(page.locator('[data-monitor-channel="dissolved_oxygen_saturation"]')).to_have_count(0)
    for n in [4,5,6]:
     page.locator(f'[data-monitor-columns="{n}"]').click()
     assert page.locator('.monitor-grid').evaluate('e=>getComputedStyle(e).gridTemplateColumns.split(" ").length')==n

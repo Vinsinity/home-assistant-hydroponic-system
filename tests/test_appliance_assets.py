@@ -98,8 +98,8 @@ def test_setup_tools_remain_addressable_from_secondary_navigation() -> None:
     assert 'data-nb-view="setup/profiles"' in shell
     assert "state.profiles?.[stage]?.nutrient_ids" not in application
     assert "function renderProfiles" in application
-    assert "Bağımsız hedef setleri" in application
-    assert "Bitki türü · cultivar · besin markası · ürün · pompa · doz miktarı" in application
+    assert "Kayıtlı profiller" in application
+    assert "Profil, aşama sürelerini ve ölçüm hedeflerini saklar." in application
     assert 'name="plant_id"' in application
     assert 'name="grow_profile_id"' in application
     assert "/api/v1/grow-profiles" in application
@@ -119,9 +119,9 @@ def test_setup_tools_remain_addressable_from_secondary_navigation() -> None:
     assert "I²C adresi" not in application
     assert "Ölçülen hacim · ml" in application
     assert "data-start-nutrient-set" in application
-    assert "Bu yetiştirmenin besinleri" in application
-    assert "profil kütüphanesini değiştirmez" in application
-    assert "Aşama hedefleri" in application
+    assert "Döngünün ürün listesi" in application
+    assert "Aşamalara göre kullanım miktarı tanımlı değildir." in application
+    assert "<h3>Aşamalar</h3>" in application
     assert "stageNutrientFields" not in application
     assert "#setup/${setupView || currentSetupView}" in application
     assert "KÜTÜPHANE" in shell

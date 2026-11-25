@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "growasist"
-version = "0.34.0.dev20"
+version = "0.34.0.dev21"
 description = "Standalone Raspberry Pi grow tracking and hardware gateway core"
 readme = "README.md"
 requires-python = ">=3.11"

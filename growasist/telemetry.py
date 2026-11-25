@@ -11,6 +11,8 @@ import sqlite3
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from .atlas_catalog import ATLAS_DRIVERS
+
 
 def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
@@ -55,6 +57,10 @@ class TelemetryStore:
                     device_id TEXT NOT NULL, channel_id TEXT NOT NULL,
                     observed_epoch REAL NOT NULL, payload TEXT NOT NULL,
                     PRIMARY KEY(device_id,channel_id)
+                );
+                CREATE TABLE IF NOT EXISTS telemetry_channel_sets (
+                    device_id TEXT PRIMARY KEY,
+                    observed_epoch REAL NOT NULL, payload TEXT NOT NULL
                 );
                 CREATE TABLE IF NOT EXISTS telemetry_daily (
                     day TEXT NOT NULL, timezone TEXT NOT NULL,
@@ -139,11 +145,13 @@ class TelemetryStore:
             item.setdefault("quality", "valid")
             item.setdefault("kind", "sensor")
             item.setdefault("error", "")
+            valid_timestamp = True
             try:
                 stamp = _timestamp(str(item["observed_at"]))
                 if stamp > now + 300:
                     raise ValueError("future timestamp")
             except (ValueError, TypeError, OverflowError):
+                valid_timestamp = False
                 stamp = now
                 item.update(quality="invalid", error="Ölçüm zamanı geçersiz", value=None)
                 item["observed_at"] = utc_now()
@@ -154,9 +162,17 @@ class TelemetryStore:
                 item["value"] = None
             item["stale_after_seconds"] = max(10, min(86400, int(item.get("stale_after_seconds") or 90)))
             payload = json.dumps(item, ensure_ascii=False, allow_nan=False)
-            rows.append((item, stamp, payload))
+            rows.append((item, stamp, payload, self._channel_set(item) if valid_timestamp else None))
         with self.connection() as db:
-            for item, stamp, payload in rows:
+            for item, stamp, payload, channel_set in rows:
+                if channel_set is not None:
+                    db.execute(
+                        """INSERT INTO telemetry_channel_sets VALUES(?,?,?)
+                        ON CONFLICT(device_id) DO UPDATE SET
+                          observed_epoch=excluded.observed_epoch,payload=excluded.payload
+                        WHERE excluded.observed_epoch >= telemetry_channel_sets.observed_epoch""",
+                        (item["device_id"], stamp, json.dumps(channel_set)),
+                    )
                 db.execute(
                     "INSERT INTO telemetry_samples(device_id,channel_id,observed_epoch,received_at,circuit_id,cultivation_id,quality,payload) VALUES(?,?,?,?,?,?,?,?)",
                     (item["device_id"], item["channel_id"], stamp, item["received_at"],
@@ -171,14 +187,42 @@ class TelemetryStore:
                 )
         return len(rows)
 
+    @staticmethod
+    def _channel_set(item: dict) -> dict | None:
+        """Only a verified output query establishes the device's channel set.
+
+        A failed read or a missing value must never imply a disabled channel.
+        Keep this separately from latest samples so outages/restarts cannot
+        resurrect disabled outputs or erase the last known configuration.
+        """
+        metadata = item.get("metadata") or {}
+        model = ATLAS_DRIVERS.get(metadata.get("driver"))
+        outputs = metadata.get("output_parameters")
+        if not model or not model.outputs or not isinstance(outputs, list) or not outputs:
+            return None
+        if not all(isinstance(value, str) for value in outputs):
+            return None
+        if not set(outputs) <= {parameter for parameter, _ in model.outputs}:
+            return None
+        return {"driver": model.driver, "channels": [
+            channel for parameter, channels in model.outputs if parameter in outputs
+            for channel in channels
+        ]}
+
     def latest(self, *, device_ids: set[str] | None = None) -> list[dict[str, Any]]:
         with self.connection() as db:
             rows = db.execute("SELECT observed_epoch,payload FROM telemetry_latest ORDER BY device_id,channel_id").fetchall()
+            channel_sets = {row["device_id"]: json.loads(row["payload"]) for row in
+                            db.execute("SELECT device_id,payload FROM telemetry_channel_sets")}
         result = []
         now = datetime.now(timezone.utc).timestamp()
         for row in rows:
             item = json.loads(row["payload"])
             if device_ids is not None and item["device_id"] not in device_ids:
+                continue
+            channel_set = channel_sets.get(item["device_id"])
+            if (channel_set and channel_set["driver"] == (item.get("metadata") or {}).get("driver")
+                    and item["channel_id"] not in channel_set["channels"]):
                 continue
             age = max(0, now - row["observed_epoch"])
             item["age_seconds"] = round(age, 1)

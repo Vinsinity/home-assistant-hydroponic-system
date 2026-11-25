@@ -442,7 +442,12 @@ class I2CHardwareGateway:
             return rows
         except (OSError, ValueError, RuntimeError, UnicodeError) as error:
             quality = "unavailable" if isinstance(error, OSError) else "invalid"
-            return [self._row(assignment, channel, None, quality, str(error), metadata) for channel in model.channels]
+            channels = model.channels
+            if "output_parameters" in metadata:
+                enabled = {channel for parameter, group in model.outputs
+                           if parameter in metadata["output_parameters"] for channel in group}
+                channels = tuple(channel for channel in channels if channel.channel_id in enabled)
+            return [self._row(assignment, channel, None, quality, str(error), metadata) for channel in channels]
         finally:
             if bus is not None:
                 try:
