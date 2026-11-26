@@ -120,15 +120,19 @@ function gaBindFilters(renderWorkspace) {
 
 function gaOpenPlantDialog(plant = {}) {
   const environment = gaGrowingSettings(), area = gaGrowingArea(), newId = id();
+  const cannabis = state.plant_catalog?.records?.cannabis;
+  const breeders = state.plant_catalog?.breeders || {};
+  const cultivars = (cannabis?.cultivars || []).filter((c) => c.active !== false);
+  const cultivarListHtml = cultivars.map((c) => `<option value="${html(c.name)}${breeders[c.breeder_id] ? ` · ${html(breeders[c.breeder_id].name)}` : ""}"></option>`).join("");
   openDialog({ kicker: area?.name || "Bitkiler", title: plant.id ? `${plant.label} · Düzenle` : "Bitki ekle", submitLabel: "Bitkiyi kaydet",
     body: `<div class="dialog-grid">
-      <label><span>Bitki adı / etiketi</span><input name="label" maxlength="64" value="${html(plant.label || "")}" placeholder="Örn. Domates-01" required></label>
-      <label><span>Tür · isteğe bağlı</span><input name="species" maxlength="120" value="${html(plant.species || "")}" list="ga-species"><datalist id="ga-species">${plantOptions().map((p) => `<option value="${html(p.name)}">`).join("")}</datalist></label>
-      <label><span>Çeşit · isteğe bağlı</span><input name="cultivar" maxlength="120" value="${html(plant.cultivar || "")}"></label>
-      ${plant.id ? `<p class="ga-field-note full">Konum: ${html(plant.slot || "Kova / saksı belirtilmedi")}. Kova ve döngü bilgisini “Konum / döngü” ile düzenle.</p>` : `<input type="hidden" name="circuit_id" data-new-plant-environment value="${html(environment?.id || '')}"><label class="ga-checkbox full" data-new-plant-cycle><input type="checkbox" name="join_cycle"><span></span></label><details class="advanced-settings full"><summary>Konum ve kayıt zamanı</summary><div class="dialog-grid"><label><span>Kova / saksı · isteğe bağlı</span><input name="slot" maxlength="64"></label>${gaTimeField()}</div></details>`}
+      <label><span>Bitki adı / etiketi</span><input name="label" maxlength="64" value="${html(plant.label || "")}" placeholder="Örn. Kova-01" required></label>
+      <label><span>Tür</span><input name="species" maxlength="120" value="${html(plant.species || cannabis?.name || "Cannabis / Marijuana")}" list="ga-species"><datalist id="ga-species">${plantOptions().map((p) => `<option value="${html(p.name)}">`).join("")}</datalist></label>
+      <label class="full"><span>Çeşit / Strain (Kütüphaneden ara veya yaz)</span><input name="cultivar" maxlength="120" value="${html(plant.cultivar || "")}" list="ga-cultivars" autocomplete="off" placeholder="Örn. Think Tank · Anesia Seeds"><datalist id="ga-cultivars">${cultivarListHtml}</datalist></label>
+      ${plant.id ? `<p class="ga-field-note full">Konum: ${html(plant.slot || "Kova / saksı belirtilmedi")}. Kova ve döngü bilgisini “Konum / döngü” ile düzenle.</p>` : `<input type="hidden" name="circuit_id" data-new-plant-environment value="${html(environment?.id || '')}"><label class="ga-checkbox full" data-new-plant-cycle><input type="checkbox" name="join_cycle"><span></span></label><div class="ga-field-note full" data-no-cycle-note hidden>Aktif bir yetiştirme döngüsü yok. Bitkiyi kaydettikten sonra <b>Döngü</b> ekranından döngüye bağlayabilir veya <button type="button" class="text-button" data-open-start-from-plant>yeni döngü başlatabilirsin →</button></div><details class="advanced-settings full"><summary>Konum ve kayıt zamanı</summary><div class="dialog-grid"><label><span>Kova / saksı · isteğe bağlı</span><input name="slot" maxlength="64"></label>${gaTimeField()}</div></details>`}
       ${gaDialogError()}</div>`,
     onSubmit: async (data) => gaSaveDialog(() => {
-      const payload = {plant_id:plant.id || newId, label:data.get("label"), species:data.get("species"), cultivar:data.get("cultivar")};
+      const payload = {plant_id:plant.id || newId, catalog_plant_id:"cannabis", label:data.get("label"), species:data.get("species"), cultivar:data.get("cultivar")};
       if (!plant.id) {
         payload.occurred_at = gaOccurredAt(data); payload.circuit_id=data.get('circuit_id');
         payload.slot=payload.circuit_id ? data.get('slot') : '';
@@ -138,9 +142,11 @@ function gaOpenPlantDialog(plant = {}) {
       return api("/api/v1/tracking/plants/save", {method:"POST", body:JSON.stringify(payload)});
     }, "Bitki kaydedildi.") });
   if (!plant.id) {
-    const cycle=gaAreaCycle(), label=dialogBody.querySelector('[data-new-plant-cycle]'), input=label.querySelector('input');
+    const cycle=gaAreaCycle(), label=dialogBody.querySelector('[data-new-plant-cycle]'), input=label.querySelector('input'), noCycle=dialogBody.querySelector('[data-no-cycle-note]');
     label.hidden=!cycle; input.disabled=!cycle; input.checked=Boolean(cycle);
-    label.querySelector('span').textContent=cycle ? `${cycle.name} döngüsüne de ekle` : '';
+    if (noCycle) noCycle.hidden = Boolean(cycle);
+    label.querySelector('span').textContent=cycle ? `${cycle.name} döngüsüne bağla` : '';
+    dialogBody.querySelector('[data-open-start-from-plant]')?.addEventListener('click', () => { dialog.close(); openPlannedStartDialog(); });
   }
 }
 

@@ -247,6 +247,7 @@ function renderCockpit() {
         </div>
       </div>
       <div class="cockpit-bar-actions">
+        <button type="button" class="secondary-button" data-cockpit-cycle>${grow ? "Döngü" : "+ Döngü başlat"}</button>
         <button type="button" class="secondary-button" data-cockpit-refresh>Şimdi oku</button>
         <button type="button" class="secondary-button" data-nb-view="automation">Otomasyon</button>
         <button type="button" class="estop-button" data-cockpit-estop>ACİL DURDUR</button>
@@ -342,6 +343,11 @@ function renderCockpit() {
       </section>
     </div>
   </section>`;
+
+  viewContent.querySelector("[data-cockpit-cycle]").onclick = () => {
+    if (state.active_cultivation) navigateTo("cycles");
+    else openPlannedStartDialog();
+  };
 
   viewContent.querySelector("[data-cockpit-refresh]").onclick = async (e) => {
     const btn = e.currentTarget;
