@@ -767,3 +767,371 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* ==========================================================================
+   GROW OS — GLOBAL DARK BOTANICAL THEME (applies across all views)
+   ========================================================================== */
+:root {
+  color-scheme: dark;
+  --ink: #edf5ef;
+  --muted: #93aba0;
+  --line: #23352d;
+  --line-bright: #324a3f;
+  --paper: #0b120f;
+  --white: #121d18;
+  --canopy: #121d18;
+  --reservoir: #182720;
+  --reservoir-2: #1f3229;
+  --soft: #1a3126;
+  --rail: #0d1612;
+  --green: #2eb872;
+  --water: #38bdf8;
+  --water-soft: #15313c;
+  --leaf: #4ade80;
+  --danger: #f87171;
+  --field-placeholder: #6b8477;
+  color: var(--ink);
+}
+
+html,
+body {
+  background: #0b120f;
+  color: var(--ink);
+}
+
+body::before {
+  background:
+    radial-gradient(circle at 75% -12%, rgba(46, 184, 114, 0.11), transparent 36rem),
+    radial-gradient(circle at 12% 95%, rgba(56, 189, 248, 0.06), transparent 28rem);
+}
+
+/* Sidebar & Navigation */
+.sidebar {
+  background: #0d1612;
+  border-right: 1px solid #1d2c25;
+  color: #b7cbc0;
+}
+
+.sidebar .brand {
+  color: #f2f9f4;
+}
+
+.sidebar .brand-symbol svg {
+  stroke: #4ade80;
+}
+
+.sidebar .brand-period {
+  color: #4ade80;
+}
+
+.sidebar .rail-link {
+  color: #a9bfb3;
+}
+
+.sidebar .rail-link:hover {
+  background: rgba(255, 255, 255, 0.05);
+  color: #ffffff;
+}
+
+.sidebar .rail-link.current {
+  background: linear-gradient(90deg, rgba(46, 184, 114, 0.22), rgba(46, 184, 114, 0.08));
+  color: #ffffff;
+  box-shadow: inset 3px 0 0 #34d399;
+}
+
+.sidebar .area-item {
+  color: #c7d9cf;
+}
+
+.sidebar .area-item.active {
+  background: #193227;
+  color: #ffffff;
+  border: 1px solid #2b5441;
+}
+
+.sidebar .nav-heading {
+  color: #6b8879;
+}
+
+.sidebar .profile {
+  border-top-color: #1e2f27;
+}
+
+.sidebar .avatar {
+  background: #1b382b;
+  color: #6ee7b7;
+}
+
+/* Main Header, Tabs & Buttons */
+.area-header {
+  border-bottom: 1px solid #1c2a23;
+}
+
+.tabs {
+  border-bottom-color: #1f2f28;
+}
+
+.tab {
+  color: #8ca397;
+}
+
+.tab:hover,
+.tab.active {
+  color: #4ade80;
+}
+
+.tab.active:after {
+  background: #34d399;
+}
+
+.tab .count {
+  background: #1a2a22;
+  color: #9ec0ae;
+}
+
+.primary,
+.primary-button {
+  background: #1d8052;
+  border-color: #259963;
+  color: #ffffff;
+}
+
+.primary:hover,
+.primary-button:hover {
+  background: #229660;
+}
+
+.secondary,
+.secondary-button,
+.subtle-button {
+  background: #17251f;
+  border-color: #2c4237;
+  color: #e6f1ea;
+}
+
+.secondary:hover,
+.secondary-button:hover,
+.subtle-button:hover {
+  background: #1f322a;
+  border-color: #3a5749;
+}
+
+.text-button,
+a {
+  color: #4ade80;
+}
+
+.text-button:hover {
+  color: #86efac;
+}
+
+.pill {
+  background: #183024;
+  color: #86efac;
+  border: 1px solid #274a38;
+}
+
+/* Surfaces, Journal, Cycles, Plants, Setup */
+.composer,
+.metric-box,
+.current-stage,
+.hardware-card,
+.device-card,
+.iot-counts,
+.cycle-plant-card,
+.catalog-card,
+.nutrient-detail,
+.motor-hat,
+.network-row,
+.connection-row,
+.candidate-row {
+  background: #121d18;
+  border-color: #23352d;
+  color: var(--ink);
+}
+
+.composer-footer,
+.measurement-fields,
+.measure-values,
+.cycle-targets div,
+.cycle-unlinked,
+.cycle-page .cycle-banner,
+.climate-lights-bulk,
+.day.active {
+  background: #17261f;
+  border-color: #25382f;
+  color: var(--ink);
+}
+
+.day:hover:not(:disabled) {
+  background: #182820;
+}
+
+.day.active {
+  border-color: #2d6a4c;
+  color: #86efac;
+}
+
+.entry-icon {
+  background: #182b22;
+  border-color: #0b120f;
+  color: #6ee7b7;
+}
+
+.entry:not(:last-child):before {
+  background: #21342b;
+}
+
+.entry-body > p,
+.cycle-banner p,
+.cycle-history p,
+.settings-group dt {
+  color: #9bb1a5;
+}
+
+.inspector {
+  border-left-color: #1f2f28;
+}
+
+.context-section,
+.plant-table th,
+.plant-table td,
+.settings-group,
+.device-row,
+.cycle-history article {
+  border-color: #1f2f28;
+}
+
+.plant-avatar {
+  background: #183024;
+  color: #6ee7b7;
+}
+
+/* Forms & Inputs (High Contrast >= 4.5:1) */
+input,
+select,
+textarea,
+.climate-fields input,
+.climate-fields select,
+.climate-light-controls input,
+.dialog input,
+.dialog select,
+.dialog textarea,
+.field-grid input,
+.field-grid select,
+.field-grid textarea,
+.sheet label input,
+.sheet label select,
+.sheet textarea {
+  background: #0d1612;
+  border: 1px solid #2c4237;
+  color: #edf5ef;
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: #6f887b;
+}
+
+/* Dialogs & Sheets */
+.dialog,
+.sheet,
+.dialog-shell > footer {
+  background: #111b17;
+  color: var(--ink);
+  border-left: 1px solid #23352d;
+}
+
+.dialog-shell > header {
+  border-bottom-color: #23352d;
+}
+
+.dialog-shell > footer {
+  border-top-color: #23352d;
+}
+
+.dialog .dialog-note {
+  background: #172a21;
+  border-color: #2a4a3a;
+  color: #b7d7c4;
+}
+
+.dialog .ga-light-fields,
+.dialog .ga-finish-plant,
+.dialog .ga-first-environment {
+  background: #15231d;
+  border-color: #24372f;
+}
+
+/* Auth Gate */
+.auth-gate {
+  background: #0b120f;
+}
+
+.auth-panel {
+  background: #121d18;
+  border: 1px solid #24372f;
+  color: var(--ink);
+}
+
+/* Cockpit Dark Refinements */
+.cockpit-pill {
+  background: #182720;
+  color: #dce9e0;
+  border-color: #2a4035;
+}
+
+.cockpit-pill.ok {
+  background: rgba(34, 197, 94, 0.14);
+  color: #86efac;
+  border-color: rgba(74, 222, 128, 0.3);
+}
+
+.cockpit-pill.warn {
+  background: rgba(245, 158, 11, 0.14);
+  color: #fcd34d;
+  border-color: rgba(251, 191, 36, 0.3);
+}
+
+.cockpit-pill.danger {
+  background: rgba(239, 68, 68, 0.16);
+  color: #fca5a5;
+  border-color: rgba(248, 113, 113, 0.35);
+}
+
+.cockpit-alert-banner {
+  background: rgba(239, 68, 68, 0.12);
+  border-color: rgba(248, 113, 113, 0.35);
+  color: #fecaca;
+}
+
+.target-band-bar {
+  background: #1d2e26;
+}
+
+.target-band-bar i {
+  background: rgba(52, 211, 153, 0.35);
+}
+
+.target-band-marker {
+  background: #4ade80;
+}
+
+.target-band-marker.out {
+  background: #f87171;
+}
+
+.target-card {
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.24);
+}
+
+.cockpit-panel,
+.cockpit-camera-card {
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.22);
+}
+
+.toast {
+  background: #1b3b2c;
+  color: #f0faf3;
+  border: 1px solid #2e6049;
+}
