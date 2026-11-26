@@ -610,6 +610,50 @@
   border-radius: 8px;
 }
 
+.cockpit-plant-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+}
+
+.cockpit-plant-card {
+  display: grid;
+  gap: 10px;
+}
+
+.cockpit-plant-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cockpit-plant-head b {
+  font-size: 15px;
+}
+
+.cockpit-plant-head small {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  margin-top: 2px;
+}
+
+.cockpit-plant-meta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.cockpit-plant-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+}
+
 @media (max-width: 960px) {
   .cockpit-subsystems {
     grid-template-columns: 1fr;

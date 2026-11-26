@@ -48,6 +48,42 @@ function cockpitDevicesByAdapter(adapter) {
     });
 }
 
+function renderCockpitPlantsSection(grow) {
+  if (!grow) return "";
+  const plants = Object.values(gaTrackingRecords().plants || {})
+    .filter((p) => p && p.status === "active" && p.cultivation_id === grow.id)
+    .sort((a, b) => String(a.slot || a.label).localeCompare(String(b.slot || b.label), "tr"));
+  const stage = grow.active_stage || state.active_stage;
+  const stageLabel = state.stage_labels?.[stage] || stage || "";
+  return `<section aria-label="Döngüdeki bitkiler">
+    <div class="cockpit-section-head">
+      <h3>Döngüdeki Bitkiler (${plants.length})</h3>
+      <div class="cockpit-camera-actions">
+        <button type="button" class="secondary-button compact" data-cockpit-add-plant>+ Bitki ekle</button>
+        <button type="button" class="text-button" data-nb-view="cycles">Döngü detayı →</button>
+      </div>
+    </div>
+    ${plants.length ? `<div class="cockpit-plant-grid">${plants.map((p) => `<article class="cockpit-panel cockpit-plant-card">
+      <div class="cockpit-plant-head">
+        <div>
+          <b>${html(p.label)}</b>
+          <small>${html(p.cultivar || p.species || "Cannabis")}</small>
+        </div>
+        <span class="cockpit-pill ok">${html(p.slot || "Konum yok")}</span>
+      </div>
+      <div class="cockpit-plant-meta">
+        <span>${html(stageLabel)}</span>
+        <span>${nbDays(grow.start_date)}. gün</span>
+      </div>
+      <div class="cockpit-plant-actions">
+        <button type="button" class="secondary-button compact" data-cockpit-plant-obs="${html(p.id)}">Gözlem</button>
+        <button type="button" class="secondary-button compact" data-cockpit-plant-photo="${html(p.id)}">Fotoğraf</button>
+        <button type="button" class="text-button" data-nb-plant="${html(p.id)}">Detay →</button>
+      </div>
+    </article>`).join("")}</div>` : `<div class="cockpit-panel"><p class="ga-muted">Bu döngüye henüz bitki bağlanmadı.</p></div>`}
+  </section>`;
+}
+
 function renderClimateControlSection() {
   const acs = cockpitDevicesByAdapter("acfreedom");
   const dreos = cockpitDevicesByAdapter("dreo");
@@ -314,6 +350,8 @@ function renderCockpit() {
       }).join("")}</div>
     </section>` : ""}
 
+    ${renderCockpitPlantsSection(grow)}
+
     ${renderClimateControlSection()}
 
     <div class="cockpit-subsystems">
@@ -460,6 +498,19 @@ function renderCockpit() {
   viewContent.querySelector("[data-lights-bulk-apply]")?.addEventListener("click", (e) => {
     const bright = Number(viewContent.querySelector("[data-lights-bulk-bright]")?.value ?? 50);
     sendBulkLights(e.currentTarget, { brightness: bright }, `Tüm ışıklar %${bright} olarak ayarlandı.`);
+  });
+  viewContent.querySelector("[data-cockpit-add-plant]")?.addEventListener("click", () => gaOpenPlantDialog());
+  viewContent.querySelectorAll("[data-cockpit-plant-obs]").forEach((btn) => {
+    btn.onclick = () => {
+      const p = gaTrackingRecords().plants?.[btn.dataset.cockpitPlantObs];
+      if (p) gaOpenObservationDialog(p);
+    };
+  });
+  viewContent.querySelectorAll("[data-cockpit-plant-photo]").forEach((btn) => {
+    btn.onclick = () => {
+      const p = gaTrackingRecords().plants?.[btn.dataset.cockpitPlantPhoto];
+      if (p) openPhotoDialog({ plant_id: p.id, cultivation_id: p.cultivation_id, circuit_id: p.circuit_id });
+    };
   });
   bindMonitoringActions(viewContent);
 }
