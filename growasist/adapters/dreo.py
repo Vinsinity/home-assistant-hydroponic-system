@@ -35,15 +35,19 @@ def _request(
     payload: dict[str, Any] | None = None,
     req_timeout: float = 8.0,
 ) -> dict[str, Any]:
+    sep = "&" if "?" in path else "?"
+    ts_path = f"{path}{sep}timestamp={int(time.time() * 1000)}"
     body = json.dumps(payload).encode("utf-8") if payload is not None else None
     headers = {
-        "Content-Type": "application/json; charset=utf-8",
-        "Accept": "application/json",
-        "User-Agent": "GrowAsist/1.0",
+        "ua": "dreo/2.8.2",
+        "lang": "en",
+        "content-type": "application/json; charset=UTF-8",
+        "user-agent": "okhttp/4.9.1",
+        "accept": "application/json",
     }
     if token:
-        headers["Authorization"] = f"Bearer {token}"
-    req = urllib.request.Request(f"{base}{path}", data=body, headers=headers, method=method)
+        headers["authorization"] = f"Bearer {token}"
+    req = urllib.request.Request(f"{base}{ts_path}", data=body, headers=headers, method=method)
     try:
         with urllib.request.urlopen(req, timeout=req_timeout) as resp:
             data = json.loads(resp.read().decode("utf-8"))
@@ -80,10 +84,15 @@ def _login(connection: dict) -> tuple[str, str]:
         "/api/oauth/login",
         method="POST",
         payload={
+            "acceptLanguage": "en",
+            "client_id": "7de37c362ee54dcf9c4561812309347a",
+            "client_secret": "32dfa0764f25451d99f94e1693498791",
             "email": username,
+            "encrypt": "ciphertext",
+            "grant_type": "email-password",
+            "himei": "faede31549d649f58864093158787ec9",
             "password": pw_md5,
-            "method": "email",
-            "encrypt": "md5",
+            "scope": "all",
         },
         req_timeout=timeout(connection),
     )
@@ -92,15 +101,17 @@ def _login(connection: dict) -> tuple[str, str]:
     if not token:
         raise AdapterError("credentials_required")
     region_code = str(data.get("region") or "").strip().upper()
-    if region_code in _REGIONS:
+    if region_code in _REGIONS and _REGIONS[region_code] != base:
         base = _REGIONS[region_code]
+        _TOKEN_CACHE[(base, username)] = (token, time.time() + 3600)
+        return base, token
     _TOKEN_CACHE[(base, username)] = (token, time.time() + 3600)
     return base, token
 
 
 def list_devices(connection: dict) -> list[dict]:
     base, token = _login(connection)
-    resp = _request(base, "/api/v2/user-device/device/list", token=token, req_timeout=timeout(connection))
+    resp = _request(base, "/api/v2/user-device/device/list?method=devices&pageNo=1&pageSize=100", token=token, req_timeout=timeout(connection))
     data = resp.get("data")
     raw_list = data.get("list") if isinstance(data, dict) else data
     if not isinstance(raw_list, list):
@@ -169,7 +180,7 @@ def poll(device: dict, connection: dict) -> list[dict]:
     target = _extract_val(state, "rhautolevel", "target_humidity", "humidity_target")
     if isinstance(target, (int, float)):
         result.append(reading(device, "target_humidity", "Hedef Nem", float(target), unit="%"))
-    mist = _extract_val(state, "mistlevel", "mist_level")
+    mist = _extract_val(state, "foglevel", "mistlevel", "mist_level")
     if isinstance(mist, (int, float)):
         result.append(reading(device, "mist_level", "Buhar Seviyesi", float(mist), unit=""))
     if not result:
