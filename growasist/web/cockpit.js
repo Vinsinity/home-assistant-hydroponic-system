@@ -278,6 +278,11 @@ function renderCockpit() {
     ? `${grow.name} · ${nbDays(grow.start_date)}. gün (${state.stage_labels?.[grow.active_stage || state.active_stage] || grow.active_stage || ""})`
     : `${area?.name || "Yetiştirme alanı"} · Aktif döngü yok`;
 
+  const pumpChannels = (state.hardware?.device_assignments || [])
+    .filter((d) => d.driver === "waveshare_motor_hat")
+    .flatMap((d) => d.channels || []);
+  const assignedPumps = pumpChannels.filter((c) => c.fluid_id && c.fluid_id !== "unassigned").length;
+  const calibratedPumps = pumpChannels.filter((c) => c.calibration_status === "measured").length;
   const nutPct = dc.max_daily_nutrient_ml > 0 ? Math.min(100, ((drt.daily_nutrient_ml || 0) / dc.max_daily_nutrient_ml) * 100) : 0;
   const phPct = dc.max_daily_ph_ml > 0 ? Math.min(100, ((drt.daily_ph_ml || 0) / dc.max_daily_ph_ml) * 100) : 0;
 
@@ -304,6 +309,11 @@ function renderCockpit() {
     ${(auto.emergency_stopped || auto.fault_locked) ? `<div class="cockpit-alert-banner" role="alert">
       <span><b>${auto.emergency_stopped ? "Acil durdurma etkin:" : "Dozaj güvenlik kilidi:"}</b> ${html(auto.fault_reason || "Tüm otomatik kontroller durduruldu.")}</span>
       <button type="button" class="secondary-button compact" data-nb-view="automation">Kilidi incele ve sıfırla →</button>
+    </div>` : ""}
+
+    ${(grow && !grow.grow_profile_snapshot) ? `<div class="cockpit-alert-banner">
+      <span><b>Hedef profili atanmamış:</b> Aktif döngü için pH, EC, sıcaklık, nem ve fotoperiyot hedeflerini açmak için profil ata.</span>
+      <button type="button" class="primary-button compact" data-cockpit-assign-profile>Profil &amp; Aşama Ata →</button>
     </div>` : ""}
 
     ${alarms.length ? `<section aria-label="Aktif alarmlar">
@@ -378,7 +388,7 @@ function renderCockpit() {
           <h3>Otonom Dozaj & Bakım</h3>
           <span class="cockpit-pill ${auto.fault_locked ? "danger" : engineOn && auto.dosing_enabled ? "ok" : ""}">${auto.fault_locked ? "Kilitli" : engineOn && auto.dosing_enabled ? "Dozaj Aktif" : "Dozaj Manuel"}</span>
         </div>
-        <p class="ga-muted">Durum: <b>${html(drt.last_decision || (engineOn && auto.dosing_enabled ? "İzleniyor" : "Manuel modda"))}</b></p>
+        <p class="ga-muted">Durum: <b>${html(drt.last_decision || (engineOn && auto.dosing_enabled ? "İzleniyor" : "Manuel modda"))}</b>${assignedPumps ? ` · ${assignedPumps} pompa eşli (${calibratedPumps} kalibreli)` : ""}</p>
         <div class="budget-meter">
           <div class="budget-meter-head"><span>Günlük besin kotası</span><span>${html(drt.daily_nutrient_ml || 0)} / ${html(dc.max_daily_nutrient_ml || 50)} ml</span></div>
           <div class="budget-meter-track"><i style="width:${nutPct.toFixed(1)}%"></i></div>
@@ -499,6 +509,7 @@ function renderCockpit() {
     const bright = Number(viewContent.querySelector("[data-lights-bulk-bright]")?.value ?? 50);
     sendBulkLights(e.currentTarget, { brightness: bright }, `Tüm ışıklar %${bright} olarak ayarlandı.`);
   });
+  viewContent.querySelector("[data-cockpit-assign-profile]")?.addEventListener("click", () => nbAssignProfileDialog());
   viewContent.querySelector("[data-cockpit-add-plant]")?.addEventListener("click", () => gaOpenPlantDialog());
   viewContent.querySelectorAll("[data-cockpit-plant-obs]").forEach((btn) => {
     btn.onclick = () => {

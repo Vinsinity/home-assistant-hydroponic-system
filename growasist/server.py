@@ -243,6 +243,7 @@ def build_handler(
                     "/api/v1/cultivations/start": application.start_cultivation,
                     "/api/v1/cultivations/finish": application.finish_cultivation,
                     "/api/v1/cultivations/stage": application.select_stage,
+                    "/api/v1/cultivations/profile": application.assign_cultivation_profile,
                     "/api/v1/journal/events": application.append_journal_event,
                     "/api/v1/journal/workflows": application.journal_operation,
                     "/api/v1/journal/notebook": application.save_notebook_entry,

@@ -592,6 +592,36 @@ class GrowAsistService(GrowFeatures):
             saved = self.store.save_state(state)
             return deepcopy(saved["cultivations"]["records"][cultivation["id"]])
 
+    def assign_cultivation_profile(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Assign or update the grow profile and stage on the active cultivation."""
+        with self._mutation_lock:
+            state = self.store.load_state()
+            cultivation = active_cultivation(state)
+            if cultivation is None:
+                raise ValueError("Aktif bir yetiştirme döngüsü bulunamadı")
+            cid = str(payload.get("cultivation_id") or cultivation["id"])
+            if cid != cultivation["id"]:
+                raise ValueError("Yalnızca aktif döngünün profili güncellenebilir")
+            profile = self._selected_grow_profile(state, payload)
+            plan = grow_profile_plan(profile)
+            cultivation["grow_profile_snapshot"] = deepcopy(profile)
+            cultivation["plan"] = plan
+            cultivation["tracking_mode"] = "profile"
+            cultivation.setdefault("identity", {})["grow_profile_id"] = profile["id"]
+            requested_stage = str(payload.get("stage") or payload.get("initial_stage") or "").strip()
+            valid_stages = [s["stage"] for s in plan if isinstance(s, dict) and s.get("stage")]
+            if requested_stage:
+                if requested_stage not in valid_stages:
+                    raise ValueError("Seçilen aşama bu profilde etkin değil")
+                cultivation["active_stage"] = requested_stage
+                state["active_stage"] = requested_stage
+            elif not cultivation.get("active_stage") or cultivation.get("active_stage") not in valid_stages:
+                first_stage = valid_stages[0] if valid_stages else "veg"
+                cultivation["active_stage"] = first_stage
+                state["active_stage"] = first_stage
+            saved = self.store.save_state(state)
+            return deepcopy(saved["cultivations"]["records"][cultivation["id"]])
+
     def append_journal_event(self, payload: dict[str, Any]) -> dict[str, Any]:
         """Append one user event; no update or delete operation exists."""
         with self._mutation_lock:
