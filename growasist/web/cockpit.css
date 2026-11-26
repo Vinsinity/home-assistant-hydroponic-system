@@ -3,8 +3,28 @@
 .cockpit-workspace,
 .automation-workspace {
   display: grid;
-  gap: 24px;
-  max-width: 1360px;
+  gap: 18px;
+  max-width: none;
+}
+
+.cockpit-bento {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(340px, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+
+.cockpit-bento-main,
+.cockpit-bento-side {
+  display: grid;
+  gap: 18px;
+  min-width: 0;
+}
+
+@media (max-width: 1180px) {
+  .cockpit-bento {
+    grid-template-columns: 1fr;
+  }
 }
 
 .cockpit-bar {
@@ -217,8 +237,8 @@
 
 .target-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
-  gap: 14px;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 12px;
 }
 
 .target-card {
@@ -516,8 +536,8 @@
 
 .cockpit-camera-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
-  gap: 16px;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 14px;
 }
 
 .cockpit-camera-card {
@@ -573,8 +593,8 @@
 
 .climate-control-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-  gap: 16px;
+  grid-template-columns: 1fr;
+  gap: 14px;
 }
 
 .climate-card {
@@ -671,8 +691,8 @@
 
 .cockpit-plant-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
-  gap: 14px;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
 }
 
 .cockpit-plant-card {
@@ -797,6 +817,11 @@ html,
 body {
   background: #0b120f;
   color: var(--ink);
+}
+
+main {
+  max-width: none;
+  padding: 0 28px 40px;
 }
 
 body::before {

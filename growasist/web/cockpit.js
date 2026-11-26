@@ -303,9 +303,9 @@ function renderCockpit() {
         </div>
       </div>
       <div class="cockpit-bar-actions">
-        <button type="button" class="secondary-button" data-cockpit-cycle>${grow ? "Döngü" : "+ Döngü başlat"}</button>
-        <button type="button" class="secondary-button" data-cockpit-refresh>Şimdi oku</button>
-        <button type="button" class="secondary-button" data-nb-view="automation">Otomasyon</button>
+        <button type="button" class="secondary-button compact" data-cockpit-cycle>${grow ? "Döngü" : "+ Döngü başlat"}</button>
+        <button type="button" class="secondary-button compact" data-cockpit-refresh>Şimdi oku</button>
+        <button type="button" class="secondary-button compact" data-nb-view="automation">Otomasyon</button>
         <button type="button" class="estop-button" data-cockpit-estop>ACİL DURDUR</button>
       </div>
     </header>
@@ -321,7 +321,6 @@ function renderCockpit() {
     </div>` : ""}
 
     ${alarms.length ? `<section aria-label="Aktif alarmlar">
-      <div class="cockpit-section-head"><h3>Aktif Alarmlar</h3><small>${alarms.length} kayıt</small></div>
       <div class="cockpit-alarms">${alarms.map((a) => `<article class="alarm-card ${a.severity === "critical" ? "critical" : ""}">
         <div class="alarm-card-body">
           <b>${html(a.title)}</b>
@@ -335,78 +334,78 @@ function renderCockpit() {
     </section>` : ""}
 
     <section aria-label="Canlı sensörler ve hedefler">
-      <div class="cockpit-section-head">
-        <h3>Canlı Sensörler & Hedef Bantları</h3>
-        <small>${targets.has_stage_targets ? "Aktif aşama profiline göre değerlendiriliyor" : "Hedef bandı için profil seçili bir döngü başlat veya Dozaj hedeflerini kullan"}</small>
-      </div>
       ${(targets.metrics || []).length ? `<div class="target-grid">${targets.metrics.map(renderTargetCard).join("")}</div>` : `<div class="cockpit-panel"><p class="ga-muted">Henüz sensör ölçümü yok. Yerel donanım veya IoT cihazlarından sensör bağla.</p><div class="ga-actions"><button type="button" class="secondary-button" data-nb-view="setup/hardware">Yerel donanım</button><button type="button" class="secondary-button" data-nb-view="setup/iot">IoT cihazları</button></div></div>`}
     </section>
 
-    ${cameras.length ? `<section aria-label="Canlı kameralar">
-      <div class="cockpit-section-head">
-        <h3>Canlı Kameralar</h3>
-        <small>${cameras.length} aktif kamera</small>
-      </div>
-      <div class="cockpit-camera-grid">${cameras.map(({ device, channelId }) => {
-        const cached = cockpitCameraBlobs.get(device.id);
-        return `<article class="cockpit-camera-card" data-cam-card="${html(device.id)}" data-cam-channel="${html(channelId)}">
-          <div class="cockpit-camera-head">
-            <div><b>${html(device.name || device.id)}</b><small>${html(device.host || "")}${cached ? ` · <span data-cam-time>${html(cached.timeLabel)}</span>` : ` · <span data-cam-time>Yükleniyor…</span>`}</small></div>
+    <div class="cockpit-bento">
+      <div class="cockpit-bento-main">
+        ${cameras.length ? `<section aria-label="Canlı kameralar">
+          <div class="cockpit-section-head">
+            <h3>Canlı Kameralar</h3>
+            <small>${cameras.length} aktif kamera</small>
+          </div>
+          <div class="cockpit-camera-grid">${cameras.map(({ device, channelId }) => {
+            const cached = cockpitCameraBlobs.get(device.id);
+            return `<article class="cockpit-camera-card" data-cam-card="${html(device.id)}" data-cam-channel="${html(channelId)}">
+              <div class="cockpit-camera-head">
+                <div><b>${html(device.name || device.id)}</b><small>${html(device.host || "")}${cached ? ` · <span data-cam-time>${html(cached.timeLabel)}</span>` : ` · <span data-cam-time>Yükleniyor…</span>`}</small></div>
+                <div class="cockpit-camera-actions">
+                  <button type="button" class="secondary-button compact" data-cam-refresh="${html(device.id)}">Yenile</button>
+                  <button type="button" class="secondary-button compact" data-camera="${html(device.id)}" data-channel="${html(channelId)}">Büyüt</button>
+                </div>
+              </div>
+              <div class="cockpit-camera-frame" data-cam-frame="${html(device.id)}">
+                ${cached ? `<img class="cockpit-camera-img" src="${html(cached.url)}" alt="${html(device.name || device.id)}">` : `<p class="ga-muted">Kare alınıyor…</p>`}
+              </div>
+            </article>`;
+          }).join("")}</div>
+        </section>` : ""}
+
+        ${renderCockpitPlantsSection(grow)}
+
+        <section class="cockpit-panel">
+          <div class="cockpit-panel-head">
+            <h3>Son Hareketler &amp; Günlük</h3>
             <div class="cockpit-camera-actions">
-              <button type="button" class="secondary-button compact" data-cam-refresh="${html(device.id)}">Yenile</button>
-              <button type="button" class="secondary-button compact" data-camera="${html(device.id)}" data-channel="${html(channelId)}">Büyüt</button>
+              <button type="button" class="secondary-button compact" data-cockpit-note>+ Hızlı not</button>
+              <button type="button" class="text-button" data-nb-view="journal">Günlüğü aç →</button>
             </div>
           </div>
-          <div class="cockpit-camera-frame" data-cam-frame="${html(device.id)}">
-            ${cached ? `<img class="cockpit-camera-img" src="${html(cached.url)}" alt="${html(device.name || device.id)}">` : `<p class="ga-muted">Kare alınıyor…</p>`}
+          ${dayEvents.length ? dayEvents.map(eventRow).join("") : `<p class="ga-muted">Henüz kayıtlı hareket yok.</p>`}
+        </section>
+      </div>
+
+      <div class="cockpit-bento-side">
+        ${renderClimateControlSection()}
+
+        <section class="cockpit-panel">
+          <div class="cockpit-panel-head">
+            <h3>Alarmlar &amp; Otomasyon</h3>
+            <span class="cockpit-pill ${state.alarms?.enabled !== false ? "ok" : "warn"}">${state.alarms?.enabled !== false ? "Alarmlar Aktif" : "Alarmlar Kapalı"}</span>
           </div>
-        </article>`;
-      }).join("")}</div>
-    </section>` : ""}
-
-    ${renderCockpitPlantsSection(grow)}
-
-    ${renderClimateControlSection()}
-
-    <div class="cockpit-subsystems">
-      <section class="cockpit-panel">
-        <div class="cockpit-panel-head">
-          <h3>Son Hareketler &amp; Günlük</h3>
-          <div class="cockpit-camera-actions">
-            <button type="button" class="secondary-button compact" data-cockpit-note>+ Hızlı not</button>
-            <button type="button" class="text-button" data-nb-view="journal">Günlüğü aç →</button>
+          <div class="cockpit-summary-rows">
+            <div class="cockpit-summary-row"><span>Işık Zamanlaması</span><b>${engineOn && auto.lighting_enabled ? "Otomatik" : "Manuel"} · ${html(windowInfo.on_time || "06:00")}–${html(windowInfo.off_time || "00:00")}</b></div>
+            <div class="cockpit-summary-row"><span>İklim Kuralları</span><b>${rules.length ? `${rules.filter((r) => r.enabled).length} / ${rules.length} etkin` : "Kural eklenmedi"}</b></div>
+            <div class="cockpit-summary-row"><span>Alarm Gecikmesi</span><b>${html(state.alarms?.hold_seconds ?? 120)} sn eşik</b></div>
           </div>
-        </div>
-        ${dayEvents.length ? dayEvents.map(eventRow).join("") : `<p class="ga-muted">Henüz kayıtlı hareket yok.</p>`}
-      </section>
-
-      <section class="cockpit-panel">
-        <div class="cockpit-panel-head">
-          <h3>Alarmlar &amp; Otomasyon Özeti</h3>
-          <span class="cockpit-pill ${state.alarms?.enabled !== false ? "ok" : "warn"}">${state.alarms?.enabled !== false ? "Alarmlar Aktif" : "Alarmlar Kapalı"}</span>
-        </div>
-        <div class="cockpit-summary-rows">
-          <div class="cockpit-summary-row"><span>Işık Zamanlaması</span><b>${engineOn && auto.lighting_enabled ? "Otomatik" : "Manuel"} · ${html(windowInfo.on_time || "06:00")}–${html(windowInfo.off_time || "00:00")}</b></div>
-          <div class="cockpit-summary-row"><span>İklim Kuralları</span><b>${rules.length ? `${rules.filter((r) => r.enabled).length} / ${rules.length} etkin` : "Kural eklenmedi"}</b></div>
-          <div class="cockpit-summary-row"><span>Alarm Gecikmesi</span><b>${html(state.alarms?.hold_seconds ?? 120)} sn eşik</b></div>
-        </div>
-        ${extraSwitches.length ? `<div class="switch-list" style="margin-top:8px;">${extraSwitches.map((sw) => `<div class="switch-row">
-          <div>
-            <b>${html(sw.device?.name || sw.device_id)} · ${html(sw.name)}</b>
-            <small>${sw.quality === "valid" ? (sw.value ? "Açık" : "Kapalı") : qualityLabel(sw.quality)} · ${html(readingAge(sw))}</small>
+          ${extraSwitches.length ? `<div class="switch-list" style="margin-top:8px;">${extraSwitches.map((sw) => `<div class="switch-row">
+            <div>
+              <b>${html(sw.device?.name || sw.device_id)} · ${html(sw.name)}</b>
+              <small>${sw.quality === "valid" ? (sw.value ? "Açık" : "Kapalı") : qualityLabel(sw.quality)} · ${html(readingAge(sw))}</small>
+            </div>
+            <button type="button" class="secondary-button compact" data-switch="${html(sw.device_id)}" data-channel="${html(sw.channel_id)}" ${sw.quality === "valid" ? "" : "disabled"}>${sw.value ? "Kapat" : "Aç"}</button>
+          </div>`).join("")}</div>` : ""}
+          ${showDosingMeters ? `<div class="budget-meter">
+            <div class="budget-meter-head"><span>Günlük besin kotası</span><span>${html(drt.daily_nutrient_ml || 0)} / ${html(dc.max_daily_nutrient_ml || 50)} ml</span></div>
+            <div class="budget-meter-track"><i style="width:${nutPct.toFixed(1)}%"></i></div>
           </div>
-          <button type="button" class="secondary-button compact" data-switch="${html(sw.device_id)}" data-channel="${html(sw.channel_id)}" ${sw.quality === "valid" ? "" : "disabled"}>${sw.value ? "Kapat" : "Aç"}</button>
-        </div>`).join("")}</div>` : ""}
-        ${showDosingMeters ? `<div class="budget-meter">
-          <div class="budget-meter-head"><span>Günlük besin kotası</span><span>${html(drt.daily_nutrient_ml || 0)} / ${html(dc.max_daily_nutrient_ml || 50)} ml</span></div>
-          <div class="budget-meter-track"><i style="width:${nutPct.toFixed(1)}%"></i></div>
-        </div>
-        <div class="budget-meter">
-          <div class="budget-meter-head"><span>Günlük pH kotası</span><span>${html(drt.daily_ph_ml || 0)} / ${html(dc.max_daily_ph_ml || 10)} ml</span></div>
-          <div class="budget-meter-track"><i style="width:${phPct.toFixed(1)}%"></i></div>
-        </div>` : `<p class="ga-muted" style="margin-top:6px;">Otonom dozaj donanımı bağlı değil — sistem şu an izleme, alarm ve uzaktan iklim/ışık kontrolü modunda.${assignedPumps ? ` (${assignedPumps} pompa profili kayıtlı, ${calibratedPumps} kalibreli.)` : ""}</p>`}
-        <div class="cockpit-card-actions-end"><button type="button" class="secondary-button compact" data-nb-view="automation">Alarm &amp; Otomasyon Ayarları →</button></div>
-      </section>
+          <div class="budget-meter">
+            <div class="budget-meter-head"><span>Günlük pH kotası</span><span>${html(drt.daily_ph_ml || 0)} / ${html(dc.max_daily_ph_ml || 10)} ml</span></div>
+            <div class="budget-meter-track"><i style="width:${phPct.toFixed(1)}%"></i></div>
+          </div>` : ""}
+          <div class="cockpit-card-actions-end"><button type="button" class="secondary-button compact" data-nb-view="automation">Alarm &amp; Otomasyon Ayarları →</button></div>
+        </section>
+      </div>
     </div>
   </section>`;
 
