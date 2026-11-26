@@ -123,13 +123,21 @@ function gaOpenPlantDialog(plant = {}) {
   const cannabis = state.plant_catalog?.records?.cannabis;
   const breeders = state.plant_catalog?.breeders || {};
   const cultivars = (cannabis?.cultivars || []).filter((c) => c.active !== false);
-  const cultivarListHtml = cultivars.map((c) => `<option value="${html(c.name)}${breeders[c.breeder_id] ? ` · ${html(breeders[c.breeder_id].name)}` : ""}"></option>`).join("");
+  const breederList = Object.values(breeders)
+    .filter((b) => cultivars.some((c) => c.breeder_id === b.id))
+    .sort((a, b) => a.name.localeCompare(b.name, "tr"));
+  const matchedCultivar = cultivars.find((c) => c.name === plant.cultivar || `${c.name}${breeders[c.breeder_id] ? ` · ${breeders[c.breeder_id].name}` : ""}` === plant.cultivar);
+  const initBreeder = matchedCultivar?.breeder_id || "";
+  const initGrowth = matchedCultivar?.growth_type || "";
   openDialog({ kicker: area?.name || "Bitkiler", title: plant.id ? `${plant.label} · Düzenle` : "Bitki ekle", submitLabel: "Bitkiyi kaydet",
     body: `<div class="dialog-grid">
       <label><span>Bitki adı / etiketi</span><input name="label" maxlength="64" value="${html(plant.label || "")}" placeholder="Örn. Kova-01" required></label>
-      <label><span>Tür</span><input name="species" maxlength="120" value="${html(plant.species || cannabis?.name || "Cannabis / Marijuana")}" list="ga-species"><datalist id="ga-species">${plantOptions().map((p) => `<option value="${html(p.name)}">`).join("")}</datalist></label>
-      <label class="full"><span>Çeşit / Strain (Kütüphaneden ara veya yaz)</span><input name="cultivar" maxlength="120" value="${html(plant.cultivar || "")}" list="ga-cultivars" autocomplete="off" placeholder="Örn. Think Tank · Anesia Seeds"><datalist id="ga-cultivars">${cultivarListHtml}</datalist></label>
-      ${plant.id ? `<p class="ga-field-note full">Konum: ${html(plant.slot || "Kova / saksı belirtilmedi")}. Kova ve döngü bilgisini “Konum / döngü” ile düzenle.</p>` : `<input type="hidden" name="circuit_id" data-new-plant-environment value="${html(environment?.id || '')}"><label class="ga-checkbox full" data-new-plant-cycle><input type="checkbox" name="join_cycle"><span></span></label><div class="ga-field-note full" data-no-cycle-note hidden>Aktif bir yetiştirme döngüsü yok. Bitkiyi kaydettikten sonra <b>Döngü</b> ekranından döngüye bağlayabilir veya <button type="button" class="text-button" data-open-start-from-plant>yeni döngü başlatabilirsin →</button></div><details class="advanced-settings full"><summary>Konum ve kayıt zamanı</summary><div class="dialog-grid"><label><span>Kova / saksı · isteğe bağlı</span><input name="slot" maxlength="64"></label>${gaTimeField()}</div></details>`}
+      <label><span>Kova / konum</span><input name="slot" maxlength="64" value="${html(plant.slot || "")}" placeholder="Örn. Kova 1" ${plant.id ? "disabled" : ""}></label>
+      <label><span>Marka / Breeder</span><select data-plant-breeder><option value="">Tüm markalar</option>${breederList.map((b) => `<option value="${html(b.id)}" ${b.id === initBreeder ? "selected" : ""}>${html(b.name)}</option>`).join("")}</select></label>
+      <label><span>Büyüme tipi</span><select data-plant-growth><option value="">Tümü (Photo + Auto)</option><option value="photoperiod" ${initGrowth === "photoperiod" ? "selected" : ""}>Photoperiod</option><option value="autoflower" ${initGrowth === "autoflower" ? "selected" : ""}>Autoflower</option></select></label>
+      <label class="full"><span>Çeşit / Strain</span><input name="cultivar" maxlength="120" value="${html(plant.cultivar || "")}" list="ga-cultivars" autocomplete="off" placeholder="Marka seç veya strain ara…"><datalist id="ga-cultivars"></datalist></label>
+      <input type="hidden" name="species" value="${html(plant.species || cannabis?.name || "Cannabis / Marijuana")}">
+      ${plant.id ? `<p class="ga-field-note full">Kova ve döngü değişikliğini bitki kartındaki “Konum / döngü” menüsünden yapabilirsin.</p>` : `<input type="hidden" name="circuit_id" data-new-plant-environment value="${html(environment?.id || '')}"><label class="ga-checkbox full" data-new-plant-cycle><input type="checkbox" name="join_cycle"><span></span></label><div class="ga-field-note full" data-no-cycle-note hidden>Aktif bir yetiştirme döngüsü yok. Bitkiyi kaydettikten sonra <b>Döngü</b> ekranından döngüye bağlayabilir veya <button type="button" class="text-button" data-open-start-from-plant>yeni döngü başlatabilirsin →</button></div><details class="advanced-settings full"><summary>Kayıt zamanı</summary><div class="dialog-grid">${gaTimeField()}</div></details>`}
       ${gaDialogError()}</div>`,
     onSubmit: async (data) => gaSaveDialog(() => {
       const payload = {plant_id:plant.id || newId, catalog_plant_id:"cannabis", label:data.get("label"), species:data.get("species"), cultivar:data.get("cultivar")};
@@ -141,6 +149,19 @@ function gaOpenPlantDialog(plant = {}) {
       }
       return api("/api/v1/tracking/plants/save", {method:"POST", body:JSON.stringify(payload)});
     }, "Bitki kaydedildi.") });
+  const refreshCultivars = () => {
+    const bId = dialogBody.querySelector("[data-plant-breeder]")?.value || "";
+    const gId = dialogBody.querySelector("[data-plant-growth]")?.value || "";
+    const list = dialogBody.querySelector("#ga-cultivars");
+    if (!list) return;
+    list.innerHTML = cultivars
+      .filter((c) => (!bId || c.breeder_id === bId) && (!gId || c.growth_type === gId))
+      .map((c) => `<option value="${html(c.name)}${!bId && breeders[c.breeder_id] ? ` · ${html(breeders[c.breeder_id].name)}` : ""}"></option>`)
+      .join("");
+  };
+  dialogBody.querySelector("[data-plant-breeder]")?.addEventListener("change", refreshCultivars);
+  dialogBody.querySelector("[data-plant-growth]")?.addEventListener("change", refreshCultivars);
+  refreshCultivars();
   if (!plant.id) {
     const cycle=gaAreaCycle(), label=dialogBody.querySelector('[data-new-plant-cycle]'), input=label.querySelector('input'), noCycle=dialogBody.querySelector('[data-no-cycle-note]');
     label.hidden=!cycle; input.disabled=!cycle; input.checked=Boolean(cycle);

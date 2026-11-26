@@ -106,6 +106,17 @@ function renderClimateControlSection() {
       ${lights.length ? `<article class="cockpit-panel climate-card climate-lights-card">
         <div class="cockpit-panel-head">
           <div><b>Shelly 0-10V Işıklar</b><small>${lights.filter((x) => x.readings["light:0"]?.value).length} / ${lights.length} açık</small></div>
+          <div class="climate-light-controls">
+            <button type="button" class="secondary-button compact" data-lights-all="1">Hepsini Aç</button>
+            <button type="button" class="secondary-button compact" data-lights-all="0">Hepsini Kapat</button>
+          </div>
+        </div>
+        <div class="climate-lights-bulk">
+          <small>Toplu dim (%)</small>
+          <div class="climate-light-controls">
+            <input type="number" min="0" max="100" step="5" data-lights-bulk-bright value="${html(lights[0]?.readings["light:0.brightness"]?.value ?? 50)}" aria-label="Tüm ışıklar parlaklık">
+            <button type="button" class="primary-button compact" data-lights-bulk-apply>Hepsine Uygula</button>
+          </div>
         </div>
         <div class="climate-lights-list">${lights.map(({ device, readings }) => {
           const pwr = Boolean(readings["light:0"]?.value);
@@ -433,6 +444,22 @@ function renderCockpit() {
         brightness: Number(card.querySelector("[data-shelly-bright]").value),
       }, "Işık parlaklığı güncellendi.");
     };
+  });
+  const lightIds = cockpitDevicesByAdapter("shelly").filter((x) => x.readings["light:0"]).map((x) => x.device.id);
+  const sendBulkLights = async (btn, values, okMsg) => {
+    const orig = btn.textContent; btn.disabled = true; btn.textContent = "…";
+    try {
+      await Promise.all(lightIds.map((id) => api("/api/v1/devices/control", { method: "POST", body: JSON.stringify({ device_id: id, values }) })));
+      await refreshCockpit(); showToast(okMsg);
+    } catch (err) { showToast(err.message, true); }
+    finally { if (btn.isConnected) { btn.disabled = false; btn.textContent = orig; } }
+  };
+  viewContent.querySelectorAll("[data-lights-all]").forEach((btn) => {
+    btn.onclick = () => sendBulkLights(btn, { power: btn.dataset.lightsAll === "1" }, btn.dataset.lightsAll === "1" ? "Tüm ışıklar açıldı." : "Tüm ışıklar kapatıldı.");
+  });
+  viewContent.querySelector("[data-lights-bulk-apply]")?.addEventListener("click", (e) => {
+    const bright = Number(viewContent.querySelector("[data-lights-bulk-bright]")?.value ?? 50);
+    sendBulkLights(e.currentTarget, { brightness: bright }, `Tüm ışıklar %${bright} olarak ayarlandı.`);
   });
   bindMonitoringActions(viewContent);
 }

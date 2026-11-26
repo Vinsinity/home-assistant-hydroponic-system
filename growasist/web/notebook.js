@@ -243,7 +243,41 @@ function nbRenderCycle() {
   gaBeginWorkspace();const a=gaGrowingArea(), g=state.active_cultivation;
   const cycles=gaCultivations().filter(c=>!c.active).sort((x,y)=>y.start_date.localeCompare(x.start_date));
   const stage=g?.active_stage || state.active_stage;
-  viewContent.innerHTML=`<section class="cycle-page">${g?`<div class="cycle-banner"><div><span class="cycle-eyebrow">DEVAM EDİYOR</span><h2>${html(g.name)}</h2><p>${html(g.environment_snapshot?.name || gaTrackingRecords().circuits?.[g.environment_id]?.name || '')} · ${gaActualPlantCount(g.id)} bitki · ${html(nbDateLabel(g.start_date))} başlangıç</p></div><div class="cycle-day"><b>${nbDays(g.start_date)}</b><small>gün</small></div></div><div class="section-toolbar"><div><h2>${html(state.stage_labels?.[stage] || stage)}</h2><p>${html(g.grow_profile_snapshot?.name || 'Günlük takibi · Hedef profili yok')}</p></div><button class="secondary" data-nb-action="change-stage">Aşamayı değiştir</button></div><div class="nb-cycle-actions"><button class="primary" data-nb-cycle-history="${html(g.id)}">Döngü günlüğü ${nbIcon('arrow')}</button><button class="secondary" data-nb-action="add-plant">Bitki ekle</button><button class="text-button" data-nb-action="finish-cycle">Döngüyü tamamla</button></div><div class="cycle-history">${(g.transitions || []).map(t=>`<article><time>${html(t.local_date || String(t.occurred_at || t.created_at || '').slice(0,10))}</time><div><h3>${html(state.stage_labels?.[t.stage] || t.stage)}</h3><p>${html(t.note || '')}</p></div></article>`).join('')}</div><details class="nb-cycle-plan"><summary>Plan ve başlangıç bilgileri</summary><ol>${(g.plan || []).map(s=>`<li>${html(state.stage_labels?.[s.stage] || s.stage)}${s.planned_days?` · ${s.planned_days} gün planlandı`:''}</li>`).join('')}</ol><p>${html(g.identity?.notes || '')}</p></details>`:`<div class="section-toolbar"><div><h2>Aktif döngü yok</h2><p>Çadırındaki bitkiler için yeni bir yetiştirme dönemi başlat.</p></div><button class="primary" data-nb-action="start-cycle">${nbIcon('plus')}Döngü oluştur</button></div><p class="weatherless">Birlikte yetiştirdiğin bitkiler için bir dönem açabilirsin. Bitki kayıtların sonraki döngülerde de kalır.</p>`}<div class="nb-archive-cycles"><h2>Tamamlanan döngüler</h2>${cycles.length?cycles.map(c=>`<article class="ga-cycle-archive"><div><b>${html(c.name)}</b><small>${html(c.start_date)} → ${html(String(c.completed_at || '').slice(0,10))}</small></div><button class="text-button" data-nb-cycle-history="${html(c.id)}">Günlüğü aç ${nbIcon('arrow')}</button></article>`).join(''):'<p class="weatherless">Tamamlanan döngüler günlükleriyle birlikte burada kalır.</p>'}</div></section>`;
+  const allPlants=Object.values(gaTrackingRecords().plants || {}).filter(p=>p.status==='active');
+  const cyclePlants=g?allPlants.filter(p=>p.cultivation_id===g.id):[];
+  const unlinkedPlants=g?allPlants.filter(p=>!p.cultivation_id):[];
+  const stageTarget=g?.grow_profile_snapshot?.stages?.[stage];
+  const targetHtml=stageTarget?`<div class="cycle-targets">
+    <div><small>Sıcaklık</small><b>${html(stageTarget.day_temperature)} / ${html(stageTarget.night_temperature)} °C</b></div>
+    <div><small>Bağıl Nem</small><b>%${html(stageTarget.humidity)}</b></div>
+    <div><small>Fotoperiyot</small><b>${html(stageTarget.photoperiod)} sa · %${html(stageTarget.light_intensity)}</b></div>
+    <div><small>pH / EC</small><b>${html(stageTarget.ph_min)}–${html(stageTarget.ph_max)} · ${html(stageTarget.ec_min)}–${html(stageTarget.ec_max)}</b></div>
+  </div>`:'';
+  const plantsHtml=g?`<div class="cycle-plants-section">
+    <div class="section-toolbar"><div><h2>Döngüdeki bitkiler (${cyclePlants.length})</h2><p>Her bitkinin durumu, kovası ve hızlı bakım işlemleri</p></div><button class="secondary" data-nb-action="add-plant">+ Bitki ekle</button></div>
+    ${cyclePlants.length?`<div class="cycle-plant-grid">${cyclePlants.map(p=>`<article class="cycle-plant-card">
+      <div class="cycle-plant-head">
+        <div><b>${html(p.label)}</b><small>${html(p.cultivar || p.species || 'Cannabis')}</small></div>
+        <span class="pill">${html(p.slot || 'Kova belirtilmedi')}</span>
+      </div>
+      <div class="cycle-plant-actions">
+        <button type="button" class="text-button" data-nb-plant="${html(p.id)}">Detay</button>
+        <button type="button" class="text-button" data-nb-plant-action="observe" data-plant-id="${html(p.id)}">Gözlem</button>
+        <button type="button" class="text-button" data-nb-plant-action="photo" data-plant-id="${html(p.id)}">Fotoğraf</button>
+        <button type="button" class="text-button" data-nb-plant-action="move" data-plant-id="${html(p.id)}">Kova</button>
+      </div>
+    </article>`).join('')}</div>`:'<p class="weatherless">Bu döngüye henüz bitki bağlanmadı. Sağ üstten “+ Bitki ekle” ile ekleyebilirsin.</p>'}
+    ${unlinkedPlants.length?`<div class="cycle-unlinked"><b>Döngü dışı aktif bitkiler (${unlinkedPlants.length}):</b> ${unlinkedPlants.map(p=>`<button type="button" class="secondary-button compact" data-nb-link-plant="${html(p.id)}">+ ${html(p.label)} bağla</button>`).join(' ')}</div>`:''}
+  </div>`:'';
+  viewContent.innerHTML=`<section class="cycle-page">${g?`<div class="cycle-banner"><div><span class="cycle-eyebrow">DEVAM EDİYOR</span><h2>${html(g.name)}</h2><p>${html(g.environment_snapshot?.name || gaTrackingRecords().circuits?.[g.environment_id]?.name || '')} · ${gaActualPlantCount(g.id)} bitki · ${html(nbDateLabel(g.start_date))} başlangıç</p></div><div class="cycle-day"><b>${nbDays(g.start_date)}</b><small>gün</small></div></div><div class="section-toolbar"><div><h2>${html(state.stage_labels?.[stage] || stage)}</h2><p>${html(g.grow_profile_snapshot?.name || 'Günlük takibi · Hedef profili yok')}</p></div><button class="secondary" data-nb-action="change-stage">Aşamayı değiştir</button></div>${targetHtml}<div class="nb-cycle-actions"><button class="primary" data-nb-cycle-history="${html(g.id)}">Döngü günlüğü ${nbIcon('arrow')}</button><button class="secondary" data-nb-action="add-plant">Bitki ekle</button><button class="text-button" data-nb-action="finish-cycle">Döngüyü tamamla</button></div>${plantsHtml}<div class="cycle-history">${(g.transitions || []).map(t=>`<article><time>${html(t.local_date || String(t.occurred_at || t.created_at || '').slice(0,10))}</time><div><h3>${html(state.stage_labels?.[t.stage] || t.stage)}</h3><p>${html(t.note || '')}</p></div></article>`).join('')}</div><details class="nb-cycle-plan"><summary>Plan ve başlangıç bilgileri</summary><ol>${(g.plan || []).map(s=>`<li>${html(state.stage_labels?.[s.stage] || s.stage)}${s.planned_days?` · ${s.planned_days} gün planlandı`:''}</li>`).join('')}</ol><p>${html(g.identity?.notes || '')}</p></details>`:`<div class="section-toolbar"><div><h2>Aktif döngü yok</h2><p>Çadırındaki bitkiler için yeni bir yetiştirme dönemi başlat.</p></div><button class="primary" data-nb-action="start-cycle">${nbIcon('plus')}Döngü oluştur</button></div><p class="weatherless">Birlikte yetiştirdiğin bitkiler için bir dönem açabilirsin. Bitki kayıtların sonraki döngülerde de kalır.</p>`}<div class="nb-archive-cycles"><h2>Tamamlanan döngüler</h2>${cycles.length?cycles.map(c=>`<article class="ga-cycle-archive"><div><b>${html(c.name)}</b><small>${html(c.start_date)} → ${html(String(c.completed_at || '').slice(0,10))}</small></div><button class="text-button" data-nb-cycle-history="${html(c.id)}">Günlüğü aç ${nbIcon('arrow')}</button></article>`).join(''):'<p class="weatherless">Tamamlanan döngüler günlükleriyle birlikte burada kalır.</p>'}</div></section>`;
+  viewContent.querySelectorAll('[data-nb-link-plant]').forEach(btn=>btn.onclick=async()=>{
+    const p=gaTrackingRecords().plants?.[btn.dataset.nbLinkPlant];if(!p||!g)return;
+    btn.disabled=true;
+    try{
+      await api('/api/v1/tracking/plants/move',{method:'POST',body:JSON.stringify({plant_id:p.id,target_cultivation_id:g.id,circuit_id:p.circuit_id||gaGrowingSettings()?.id||'',slot:p.slot||'',occurred_at:new Date().toISOString()})});
+      await loadState();showToast(`${p.label} döngüye bağlandı.`);
+    }catch(err){showToast(err.message,true);btn.disabled=false;}
+  });
 }
 function nbRenderAreaSettings() {
   gaBeginWorkspace();const a=gaGrowingArea();
