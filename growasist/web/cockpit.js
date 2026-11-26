@@ -36,6 +36,94 @@ function controllableSwitches() {
     .filter((r) => r.device);
 }
 
+function cockpitDevicesByAdapter(adapter) {
+  const devices = Object.values(state.device_registry?.devices || {});
+  const readings = state.telemetry || [];
+  return devices
+    .filter((d) => d && d.status === "enrolled" && d.adapter === adapter)
+    .map((d) => {
+      const map = {};
+      readings.filter((r) => r.device_id === d.id).forEach((r) => { map[r.channel_id] = r; });
+      return { device: d, readings: map };
+    });
+}
+
+function renderClimateControlSection() {
+  const acs = cockpitDevicesByAdapter("acfreedom");
+  const dreos = cockpitDevicesByAdapter("dreo");
+  const lights = cockpitDevicesByAdapter("shelly").filter((x) => x.readings["light:0"]);
+  if (!acs.length && !dreos.length && !lights.length) return "";
+  const acModes = [[0, "Otomatik"], [1, "Soğutma"], [2, "Nem Alma"], [3, "Fan"], [4, "Isıtma"]];
+  const acFans = [[0, "Otomatik"], [1, "Düşük"], [2, "Orta"], [3, "Yüksek"], [4, "Turbo"], [5, "Sessiz"]];
+  return `<section aria-label="İklim ve aydınlatma kontrolü">
+    <div class="cockpit-section-head">
+      <h3>İklim &amp; Aydınlatma Kontrolü</h3>
+      <small>Klima, nemlendirici ve dimmer ayarlarını doğrudan uygula</small>
+    </div>
+    <div class="climate-control-grid">
+      ${acs.map(({ device, readings }) => {
+        const pwr = Boolean(readings.power?.value);
+        const temp = readings.target_temperature?.value ?? 23;
+        const envTemp = readings.temperature?.value;
+        const mode = Number(readings.mode?.value ?? 1);
+        const fan = Number(readings.fan_speed?.value ?? 0);
+        return `<article class="cockpit-panel climate-card" data-ctrl-card="${html(device.id)}">
+          <div class="cockpit-panel-head">
+            <div><b>${html(device.name || "Baymak Klima")}</b><small>${envTemp != null ? `Ortam: ${html(envTemp)} °C · ` : ""}Hedef: ${html(temp)} °C</small></div>
+            <button type="button" class="secondary-button compact" data-ctrl-power="${html(device.id)}" data-next-power="${pwr ? "0" : "1"}">${pwr ? "Kapat" : "Aç"}</button>
+          </div>
+          <div class="climate-fields">
+            <label><span>Hedef (°C)</span><input type="number" min="16" max="32" step="1" data-ac-temp value="${html(temp)}"></label>
+            <label><span>Mod</span><select data-ac-mode>${acModes.map(([v, l]) => `<option value="${v}" ${mode === v ? "selected" : ""}>${html(l)}</option>`).join("")}</select></label>
+            <label><span>Fan</span><select data-ac-fan>${acFans.map(([v, l]) => `<option value="${v}" ${fan === v ? "selected" : ""}>${html(l)}</option>`).join("")}</select></label>
+          </div>
+          <div class="climate-card-foot">
+            <span class="cockpit-pill ${pwr ? "ok" : ""}">${pwr ? "Açık" : "Kapalı"}</span>
+            <button type="button" class="primary-button compact" data-ac-apply="${html(device.id)}">Klimayı uygula</button>
+          </div>
+        </article>`;
+      }).join("")}
+      ${dreos.map(({ device, readings }) => {
+        const pwr = Boolean(readings.power?.value);
+        const rh = readings.humidity?.value;
+        const targetRh = readings.target_humidity?.value ?? 60;
+        const mist = Number(readings.mist_level?.value ?? 3);
+        return `<article class="cockpit-panel climate-card" data-ctrl-card="${html(device.id)}">
+          <div class="cockpit-panel-head">
+            <div><b>${html(device.name || "Dreo Nemlendirici")}</b><small>${rh != null ? `Ortam: %${html(rh)} · ` : ""}Hedef: %${html(targetRh)}</small></div>
+            <button type="button" class="secondary-button compact" data-ctrl-power="${html(device.id)}" data-next-power="${pwr ? "0" : "1"}">${pwr ? "Kapat" : "Aç"}</button>
+          </div>
+          <div class="climate-fields">
+            <label><span>Hedef Nem (%)</span><input type="number" min="30" max="90" step="1" data-dreo-rh value="${html(targetRh)}"></label>
+            <label><span>Buhar (1–6)</span><select data-dreo-fog>${[1,2,3,4,5,6].map((v) => `<option value="${v}" ${mist === v ? "selected" : ""}>Seviye ${v}</option>`).join("")}</select></label>
+          </div>
+          <div class="climate-card-foot">
+            <span class="cockpit-pill ${pwr ? "ok" : ""}">${pwr ? "Açık" : "Kapalı"}</span>
+            <button type="button" class="primary-button compact" data-dreo-apply="${html(device.id)}">Nem ayarını uygula</button>
+          </div>
+        </article>`;
+      }).join("")}
+      ${lights.length ? `<article class="cockpit-panel climate-card climate-lights-card">
+        <div class="cockpit-panel-head">
+          <div><b>Shelly 0-10V Işıklar</b><small>${lights.filter((x) => x.readings["light:0"]?.value).length} / ${lights.length} açık</small></div>
+        </div>
+        <div class="climate-lights-list">${lights.map(({ device, readings }) => {
+          const pwr = Boolean(readings["light:0"]?.value);
+          const bright = readings["light:0.brightness"]?.value ?? 0;
+          return `<div class="climate-light-row" data-ctrl-card="${html(device.id)}">
+            <div class="climate-light-info"><b>${html(device.name || device.id)}</b><small>${pwr ? "Açık" : "Kapalı"} · %${html(bright)}</small></div>
+            <div class="climate-light-controls">
+              <input type="number" min="0" max="100" step="5" data-shelly-bright value="${html(bright)}" aria-label="${html(device.name)} parlaklık">
+              <button type="button" class="secondary-button compact" data-shelly-apply="${html(device.id)}">%</button>
+              <button type="button" class="secondary-button compact" data-ctrl-power="${html(device.id)}" data-next-power="${pwr ? "0" : "1"}">${pwr ? "Kapat" : "Aç"}</button>
+            </div>
+          </div>`;
+        }).join("")}</div>
+      </article>` : ""}
+    </div>
+  </section>`;
+}
+
 const cockpitCameraBlobs = new Map();
 
 function cockpitCameras() {
@@ -214,6 +302,8 @@ function renderCockpit() {
       }).join("")}</div>
     </section>` : ""}
 
+    ${renderClimateControlSection()}
+
     <div class="cockpit-subsystems">
       <section class="cockpit-panel">
         <div class="cockpit-panel-head">
@@ -296,6 +386,47 @@ function renderCockpit() {
     const chId = card.dataset.camChannel || "rtsp";
     if (!cockpitCameraBlobs.has(devId)) loadCockpitCameraFrame(card, devId, chId);
     card.querySelector("[data-cam-refresh]")?.addEventListener("click", () => loadCockpitCameraFrame(card, devId, chId));
+  });
+  const sendControl = async (btn, deviceId, values, okMsg) => {
+    const orig = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = "…";
+    try {
+      await api("/api/v1/devices/control", { method: "POST", body: JSON.stringify({ device_id: deviceId, values }) });
+      await refreshCockpit();
+      showToast(okMsg);
+    } catch (err) { showToast(err.message, true); }
+    finally { if (btn.isConnected) { btn.disabled = false; btn.textContent = orig; } }
+  };
+  viewContent.querySelectorAll("[data-ctrl-power]").forEach((btn) => {
+    btn.onclick = () => sendControl(btn, btn.dataset.ctrlPower, { power: btn.dataset.nextPower === "1" }, "Cihaz gücü güncellendi.");
+  });
+  viewContent.querySelectorAll("[data-ac-apply]").forEach((btn) => {
+    btn.onclick = () => {
+      const card = btn.closest("[data-ctrl-card]");
+      sendControl(btn, btn.dataset.acApply, {
+        target_temperature: Number(card.querySelector("[data-ac-temp]").value),
+        mode: Number(card.querySelector("[data-ac-mode]").value),
+        fan_speed: Number(card.querySelector("[data-ac-fan]").value),
+      }, "Klima ayarları uygulandı.");
+    };
+  });
+  viewContent.querySelectorAll("[data-dreo-apply]").forEach((btn) => {
+    btn.onclick = () => {
+      const card = btn.closest("[data-ctrl-card]");
+      sendControl(btn, btn.dataset.dreoApply, {
+        target_humidity: Number(card.querySelector("[data-dreo-rh]").value),
+        mist_level: Number(card.querySelector("[data-dreo-fog]").value),
+      }, "Nemlendirici ayarları uygulandı.");
+    };
+  });
+  viewContent.querySelectorAll("[data-shelly-apply]").forEach((btn) => {
+    btn.onclick = () => {
+      const card = btn.closest("[data-ctrl-card]");
+      sendControl(btn, btn.dataset.shellyApply, {
+        brightness: Number(card.querySelector("[data-shelly-bright]").value),
+      }, "Işık parlaklığı güncellendi.");
+    };
   });
   bindMonitoringActions(viewContent);
 }

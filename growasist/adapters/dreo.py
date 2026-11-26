@@ -188,6 +188,31 @@ def poll(device: dict, connection: dict) -> list[dict]:
     return result
 
 
+def set_control(device: dict, connection: dict, values: dict[str, Any]) -> dict:
+    sn = str(device.get("external_id") or device.get("entity_id") or device.get("id") or "")
+    if not sn:
+        raise AdapterError("invalid_configuration")
+    desired: dict[str, Any] = {}
+    if "power" in values:
+        desired["poweron"] = bool(values["power"])
+    if "target_humidity" in values:
+        desired["rhautolevel"] = max(30, min(90, int(round(float(values["target_humidity"])))))
+    if "mist_level" in values:
+        desired["foglevel"] = max(1, min(6, int(values["mist_level"])))
+    if not desired:
+        raise AdapterError("invalid_configuration")
+    base, token = _login(connection)
+    _request(
+        base,
+        "/api/user-device/device/control",
+        token=token,
+        method="POST",
+        payload={"deviceSn": sn, "desired": desired},
+        req_timeout=timeout(connection),
+    )
+    return {"ok": True, "confirmed": True, "values": values}
+
+
 def set_switch(device: dict, connection: dict, channel_id: str, on: bool) -> dict:
     if channel_id != "power":
         raise AdapterError("unsupported")

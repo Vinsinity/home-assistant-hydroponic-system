@@ -274,6 +274,7 @@ def build_handler(
                     "/api/v1/connections/bind": application.bind_connection,
                     "/api/v1/connections/remove": application.remove_connection,
                     "/api/v1/devices/switch": application.switch_device,
+                    "/api/v1/devices/control": application.control_device,
                     "/api/v1/telemetry/refresh": lambda p: application.monitoring.poll_once(),
                     "/api/v1/telemetry/probe-setup": application.save_probe_setup,
                     "/api/v1/i2c/calibrate": application.calibrate_probe,

@@ -287,6 +287,27 @@ class GrowFeatures:
         record_manual_override(self, device_id, channel_id)
         return result
 
+    def control_device(self, payload: dict) -> dict:
+        from .iot import set_control
+        values = payload.get("values")
+        if not isinstance(values, dict) or not values:
+            raise ValueError("Kontrol değerleri geçersiz")
+        state = self.store.load_state()
+        device_id = str(payload.get("device_id") or "")
+        device = state.get("device_registry", {}).get("devices", {}).get(device_id)
+        if not device or not device.get("connection_id"):
+            raise ValueError("Bağlantısı yapılandırılmış cihaz seçin")
+        connection = self.connections.get(device["connection_id"])
+        context = self.monitoring._context({"device_id": device_id, "channel_id": "control"}, state, 30)
+        try:
+            result = set_control(device, connection, values)
+        except Exception as error:
+            raise ValueError(f"Cihaz komutu uygulanamadı ({type(error).__name__})") from None
+        self._audit_action("Cihaz ayarı güncellendi", {"device_id": device_id, "values": values}, context=context)
+        self.telemetry.record([self.monitoring._context(row, state, int(state.get("hardware", {}).get("poll_interval") or 30))
+                               for row in self.monitoring._poll_network(device)])
+        return result
+
     def cockpit_snapshot(self) -> dict:
         from .targets import evaluate_targets
         state = self.store.load_state()

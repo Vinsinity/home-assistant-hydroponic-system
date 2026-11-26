@@ -110,6 +110,21 @@ def set_switch(device: dict, connection: dict, channel_id: str, on: bool) -> dic
         raise AdapterError("command_unconfirmed") from None
 
 
+def set_control(device: dict, connection: dict, values: dict) -> dict:
+    """Called only after Core checks enrolment and payload."""
+    if not isinstance(values, dict) or not values:
+        raise AdapterError("invalid_configuration")
+    try:
+        adapter = _adapter(device, connection)
+        if not hasattr(adapter, "set_control"):
+            raise AdapterError("unsupported")
+        return adapter.set_control(device, connection, values)
+    except AdapterError:
+        raise
+    except Exception:
+        raise AdapterError("command_unconfirmed") from None
+
+
 def snapshot(device: dict, connection: dict, channel_id: str = "snapshot") -> tuple[bytes, str]:
     try:
         adapter = _adapter(device, connection)

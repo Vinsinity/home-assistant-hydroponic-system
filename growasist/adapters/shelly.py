@@ -102,3 +102,26 @@ def set_switch(device: dict, connection: dict, channel_id: str, on: bool) -> dic
     if not after or after["value"] is not on:
         raise AdapterError("command_unconfirmed")
     return {"ok": True, "confirmed": True, "channel_id": channel_id, "value": on}
+
+
+def set_control(device: dict, connection: dict, values: dict) -> dict:
+    base = endpoint(connection, device)
+    info = http_json(f"{base}/shelly", connection)
+    gen = int(info.get("gen") or 1)
+    if "brightness" in values:
+        brightness = max(0, min(100, int(round(float(values["brightness"])))))
+        if gen >= 2:
+            payload = {"id": 0, "brightness": brightness}
+            if "power" in values:
+                payload["on"] = bool(values["power"])
+            response = http_json(f"{base}/rpc/Light.Set", connection, method="POST", data=payload)
+        else:
+            turn = f"&turn={'on' if values['power'] else 'off'}" if "power" in values else ""
+            response = http_json(f"{base}/light/0?brightness={brightness}{turn}", connection)
+        if isinstance(response, dict) and "error" in response:
+            raise AdapterError("command_unconfirmed")
+    elif "power" in values:
+        return set_switch(device, connection, "light:0", bool(values["power"]))
+    else:
+        raise AdapterError("invalid_configuration")
+    return {"ok": True, "confirmed": True, "values": values}

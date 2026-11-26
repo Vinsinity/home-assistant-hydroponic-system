@@ -331,9 +331,42 @@ def poll(device: dict, connection: dict) -> list[dict]:
         result.append(reading(device, "temperature", "Ortam Sıcaklığı", round(float(params["envtemp"]) / 10.0, 1), unit="°C"))
     if isinstance(params.get("temp"), (int, float)) and params["temp"] > 0:
         result.append(reading(device, "target_temperature", "Hedef Sıcaklık", round(float(params["temp"]) / 10.0, 1), unit="°C"))
+    if isinstance(params.get("ac_mode"), (int, float)):
+        result.append(reading(device, "mode", "Klima Modu", int(params["ac_mode"]), unit=""))
+    if isinstance(params.get("ac_mark"), (int, float)):
+        result.append(reading(device, "fan_speed", "Fan Hızı", int(params["ac_mark"]), unit=""))
     if not result:
         raise AdapterError("unsupported")
     return result
+
+
+def set_control(device: dict, connection: dict, values: dict[str, Any]) -> dict:
+    did = str(device.get("external_id") or device.get("entity_id") or device.get("id") or "")
+    if not did:
+        raise AdapterError("invalid_configuration")
+    updates: dict[str, int] = {}
+    if "power" in values:
+        updates["pwr"] = 1 if bool(values["power"]) else 0
+    if "target_temperature" in values:
+        temp_c = max(16.0, min(32.0, float(values["target_temperature"])))
+        updates["temp"] = int(round(temp_c * 10))
+    if "mode" in values:
+        updates["ac_mode"] = max(0, min(4, int(values["mode"])))
+    if "fan_speed" in values:
+        updates["ac_mark"] = max(0, min(5, int(values["fan_speed"])))
+    if not updates:
+        raise AdapterError("invalid_configuration")
+    session = _login(connection)
+    dev = _ensure_cloud_device(did, session, connection)
+    _act_params(
+        session,
+        dev,
+        "set",
+        list(updates.keys()),
+        [[{"idx": 1, "val": v}] for v in updates.values()],
+        req_timeout=timeout(connection),
+    )
+    return {"ok": True, "confirmed": True, "values": values}
 
 
 def set_switch(device: dict, connection: dict, channel_id: str, on: bool) -> dict:
