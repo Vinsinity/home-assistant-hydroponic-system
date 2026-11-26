@@ -455,7 +455,7 @@ class TelemetryStore:
 class ConnectionStore:
     """Keep credentials out of application state, bootstrap payloads and logs."""
 
-    TYPES = {"shelly", "kasa", "home_assistant", "mqtt", "camera"}
+    TYPES = {"shelly", "kasa", "home_assistant", "mqtt", "camera", "dreo"}
     SECRET_FIELDS = {"password", "token", "snapshot_url", "rtsp_url", "onvif_url"}
 
     def __init__(self, telemetry: TelemetryStore) -> None:
@@ -488,7 +488,7 @@ class ConnectionStore:
             previous = self.get(connection_id)
         allowed = {
             "type", "name", "host", "port", "url", "timeout", "username", "password", "token",
-            "entity_ids", "tls", "channels", "snapshot_url", "rtsp_url", "onvif_url", "profile_token",
+            "entity_ids", "tls", "channels", "snapshot_url", "rtsp_url", "onvif_url", "profile_token", "region",
         }
         item = {**previous, **{k: v for k, v in value.items() if k in allowed}}
         for key in self.SECRET_FIELDS:

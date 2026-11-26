@@ -6,7 +6,7 @@ No discovery/enrolment/polling function sends an actuator command.
 """
 from __future__ import annotations
 
-from .adapters import camera, home_assistant, kasa, mqtt, shelly
+from .adapters import camera, dreo, home_assistant, kasa, mqtt, shelly
 from .adapters.common import AdapterError, reading
 
 
@@ -28,6 +28,10 @@ def connector_catalog() -> list[dict]:
          "fields": ["host", "onvif_url", "snapshot_url", "rtsp_url", "username", "password", "profile_token"],
          "credential_fields": ["password", "snapshot_url", "rtsp_url"],
          "qualification": "ONVIF Media1 GetSnapshotUri, HTTP JPEG/PNG/WebP veya süresi sınırlı RTSP kare alımı"},
+        {"type": "dreo", "name": "Dreo (Nemlendirici / Fan)", "kinds": ["sensor", "switch"], "local": False,
+         "fields": ["username", "password", "region"],
+         "credential_fields": ["password"],
+         "qualification": "Dreo bulut hesabı üzerinden nem okuma ve aç/kapa kontrolü"},
     ]
 
 
@@ -44,7 +48,7 @@ def _type(device: dict, connection: dict) -> str:
     return ""
 
 
-_ADAPTERS = {"shelly": shelly, "kasa": kasa, "home_assistant": home_assistant, "mqtt": mqtt, "camera": camera}
+_ADAPTERS = {"shelly": shelly, "kasa": kasa, "home_assistant": home_assistant, "mqtt": mqtt, "camera": camera, "dreo": dreo}
 
 
 def _adapter(device: dict, connection: dict):

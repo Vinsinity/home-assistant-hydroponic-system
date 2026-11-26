@@ -36,6 +36,54 @@ function controllableSwitches() {
     .filter((r) => r.device);
 }
 
+const cockpitCameraBlobs = new Map();
+
+function cockpitCameras() {
+  const devices = Object.values(state.device_registry?.devices || {});
+  return devices
+    .filter((d) => d && d.status === "enrolled" && (
+      d.adapter === "camera"
+      || (Array.isArray(d.capabilities) && d.capabilities.includes("camera"))
+      || (Array.isArray(d.channels) && d.channels.some((c) => c.kind === "camera"))
+    ))
+    .map((d) => ({
+      device: d,
+      channelId: d.channels?.find((c) => c.kind === "camera")?.id || d.channels?.[0]?.id || "rtsp",
+    }));
+}
+
+async function loadCockpitCameraFrame(card, deviceId, channelId) {
+  const frame = card?.querySelector("[data-cam-frame]");
+  const stamp = card?.querySelector("[data-cam-time]");
+  const btn = card?.querySelector("[data-cam-refresh]");
+  if (!frame || !token) return;
+  if (btn) { btn.disabled = true; btn.textContent = "Alınıyor…"; }
+  try {
+    const response = await fetch(
+      `/api/v1/camera/snapshot?${new URLSearchParams({ device_id: deviceId, channel_id: channelId })}`,
+      { headers: { Authorization: `Bearer ${token}` } },
+    );
+    if (!response.ok) throw new Error("Kare alınamadı");
+    const blob = await response.blob();
+    const prev = cockpitCameraBlobs.get(deviceId);
+    if (prev?.url) { URL.revokeObjectURL(prev.url); workspaceBlobs.delete(prev.url); }
+    const url = URL.createObjectURL(blob);
+    workspaceBlobs.add(url);
+    const timeLabel = new Date().toLocaleTimeString("tr-TR");
+    cockpitCameraBlobs.set(deviceId, { url, timeLabel });
+    if (frame.isConnected) {
+      frame.innerHTML = `<img class="cockpit-camera-img" src="${html(url)}" alt="${html(deviceId)}">`;
+    }
+    if (stamp?.isConnected) stamp.textContent = timeLabel;
+  } catch (err) {
+    if (frame.isConnected && !cockpitCameraBlobs.has(deviceId)) {
+      frame.innerHTML = `<p class="ga-muted">${html(err.message || "Görüntü alınamadı")}</p>`;
+    }
+  } finally {
+    if (btn?.isConnected) { btn.disabled = false; btn.textContent = "Yenile"; }
+  }
+}
+
 function sensorChannels() {
   return (state.telemetry || []).filter((r) => r.kind === "sensor");
 }
@@ -85,6 +133,7 @@ function renderCockpit() {
   const engineOn = Boolean(state.engine_enabled);
   const alarms = activeAlarmsList();
   const switches = controllableSwitches();
+  const cameras = cockpitCameras();
   const rules = auto.climate_rules || [];
   const drt = auto.dosing_runtime || {};
   const dc = auto.dosing_config || {};
@@ -142,6 +191,28 @@ function renderCockpit() {
       </div>
       ${(targets.metrics || []).length ? `<div class="target-grid">${targets.metrics.map(renderTargetCard).join("")}</div>` : `<div class="cockpit-panel"><p class="ga-muted">Henüz sensör ölçümü yok. Yerel donanım veya IoT cihazlarından sensör bağla.</p><div class="ga-actions"><button type="button" class="secondary-button" data-nb-view="setup/hardware">Yerel donanım</button><button type="button" class="secondary-button" data-nb-view="setup/iot">IoT cihazları</button></div></div>`}
     </section>
+
+    ${cameras.length ? `<section aria-label="Canlı kameralar">
+      <div class="cockpit-section-head">
+        <h3>Canlı Kameralar</h3>
+        <small>${cameras.length} aktif kamera</small>
+      </div>
+      <div class="cockpit-camera-grid">${cameras.map(({ device, channelId }) => {
+        const cached = cockpitCameraBlobs.get(device.id);
+        return `<article class="cockpit-camera-card" data-cam-card="${html(device.id)}" data-cam-channel="${html(channelId)}">
+          <div class="cockpit-camera-head">
+            <div><b>${html(device.name || device.id)}</b><small>${html(device.host || "")}${cached ? ` · <span data-cam-time>${html(cached.timeLabel)}</span>` : ` · <span data-cam-time>Yükleniyor…</span>`}</small></div>
+            <div class="cockpit-camera-actions">
+              <button type="button" class="secondary-button compact" data-cam-refresh="${html(device.id)}">Yenile</button>
+              <button type="button" class="secondary-button compact" data-camera="${html(device.id)}" data-channel="${html(channelId)}">Büyüt</button>
+            </div>
+          </div>
+          <div class="cockpit-camera-frame" data-cam-frame="${html(device.id)}">
+            ${cached ? `<img class="cockpit-camera-img" src="${html(cached.url)}" alt="${html(device.name || device.id)}">` : `<p class="ga-muted">Kare alınıyor…</p>`}
+          </div>
+        </article>`;
+      }).join("")}</div>
+    </section>` : ""}
 
     <div class="cockpit-subsystems">
       <section class="cockpit-panel">
@@ -219,6 +290,12 @@ function renderCockpit() {
     await api("/api/v1/alarms/silence", { method: "POST", body: JSON.stringify({ alarm_id: b.dataset.alarmSilence, minutes: 60 }) });
     await refreshCockpit();
     showToast("Alarm 1 saat susturuldu.");
+  });
+  viewContent.querySelectorAll("[data-cam-card]").forEach((card) => {
+    const devId = card.dataset.camCard;
+    const chId = card.dataset.camChannel || "rtsp";
+    if (!cockpitCameraBlobs.has(devId)) loadCockpitCameraFrame(card, devId, chId);
+    card.querySelector("[data-cam-refresh]")?.addEventListener("click", () => loadCockpitCameraFrame(card, devId, chId));
   });
   bindMonitoringActions(viewContent);
 }
