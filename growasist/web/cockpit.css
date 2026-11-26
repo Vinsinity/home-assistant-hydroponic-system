@@ -691,13 +691,15 @@
 
 .cockpit-plant-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
 }
 
 .cockpit-plant-card {
   display: grid;
   gap: 12px;
+  min-width: 0;
+  overflow: hidden;
   border-left: 3px solid #4c7c59;
 }
 
@@ -729,6 +731,7 @@
 
 .cockpit-plant-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   border-top: 1px solid var(--line);
@@ -819,9 +822,41 @@ body {
   color: var(--ink);
 }
 
+:root {
+  --bar: 0px;
+}
+
+.sidebar {
+  width: 236px;
+  top: 0;
+}
+
 main {
+  margin-left: 236px;
   max-width: none;
-  padding: 0 28px 40px;
+  padding: 0 28px 44px;
+}
+
+.view {
+  width: 100%;
+  max-width: none;
+  margin: 16px 0 0;
+}
+
+.area-header {
+  min-height: auto;
+  padding: 18px 0 14px;
+}
+
+@media (max-width: 1200px) {
+  .sidebar { width: 210px; }
+  main { margin-left: 210px; padding: 0 20px 36px; }
+}
+
+@media (max-width: 700px) {
+  .sidebar { width: 240px; top: 0; }
+  main { margin-left: 0; padding: 0 16px 30px; }
+  .cockpit-plant-grid { grid-template-columns: 1fr; }
 }
 
 body::before {
