@@ -654,6 +654,31 @@
   padding-top: 8px;
 }
 
+.cockpit-summary-rows {
+  display: grid;
+  gap: 8px;
+}
+
+.cockpit-summary-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  font-size: 13px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.cockpit-summary-row span {
+  color: var(--muted);
+}
+
+.cockpit-card-actions-end {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 10px;
+}
+
 @media (max-width: 960px) {
   .cockpit-subsystems {
     grid-template-columns: 1fr;

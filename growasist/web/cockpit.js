@@ -281,8 +281,12 @@ function renderCockpit() {
   const pumpChannels = (state.hardware?.device_assignments || [])
     .filter((d) => d.driver === "waveshare_motor_hat")
     .flatMap((d) => d.channels || []);
+  const onlineHats = (state.hardware?.device_assignments || [])
+    .filter((d) => d.driver === "waveshare_motor_hat" && (state.i2c_candidates || []).some((c) => Number(c.address) === Number(d.address) && c.online));
   const assignedPumps = pumpChannels.filter((c) => c.fluid_id && c.fluid_id !== "unassigned").length;
   const calibratedPumps = pumpChannels.filter((c) => c.calibration_status === "measured").length;
+  const showDosingMeters = Boolean(auto.dosing_enabled || onlineHats.length > 0 || (drt.daily_nutrient_ml || 0) > 0 || (drt.daily_ph_ml || 0) > 0);
+  const extraSwitches = switches.filter((sw) => !["acfreedom", "dreo"].includes(sw.device?.adapter) && !(sw.device?.adapter === "shelly" && sw.channel_id === "light:0"));
   const nutPct = dc.max_daily_nutrient_ml > 0 ? Math.min(100, ((drt.daily_nutrient_ml || 0) / dc.max_daily_nutrient_ml) * 100) : 0;
   const phPct = dc.max_daily_ph_ml > 0 ? Math.min(100, ((drt.daily_ph_ml || 0) / dc.max_daily_ph_ml) * 100) : 0;
 
@@ -367,38 +371,41 @@ function renderCockpit() {
     <div class="cockpit-subsystems">
       <section class="cockpit-panel">
         <div class="cockpit-panel-head">
-          <h3>Işık & IoT Anahtarlar</h3>
-          <span class="cockpit-pill ${engineOn && (auto.lighting_enabled || auto.climate_enabled) ? "ok" : ""}">${engineOn && auto.lighting_enabled ? "Işık oto" : "Işık manuel"} · ${engineOn && auto.climate_enabled ? "İklim oto" : "İklim manuel"}</span>
+          <h3>Son Hareketler &amp; Günlük</h3>
+          <div class="cockpit-camera-actions">
+            <button type="button" class="secondary-button compact" data-cockpit-note>+ Hızlı not</button>
+            <button type="button" class="text-button" data-nb-view="journal">Günlüğü aç →</button>
+          </div>
         </div>
-        ${switches.length ? `<div class="switch-list">${switches.map((sw) => `<div class="switch-row">
+        ${dayEvents.length ? dayEvents.map(eventRow).join("") : `<p class="ga-muted">Henüz kayıtlı hareket yok.</p>`}
+      </section>
+
+      <section class="cockpit-panel">
+        <div class="cockpit-panel-head">
+          <h3>Alarmlar &amp; Otomasyon Özeti</h3>
+          <span class="cockpit-pill ${state.alarms?.enabled !== false ? "ok" : "warn"}">${state.alarms?.enabled !== false ? "Alarmlar Aktif" : "Alarmlar Kapalı"}</span>
+        </div>
+        <div class="cockpit-summary-rows">
+          <div class="cockpit-summary-row"><span>Işık Zamanlaması</span><b>${engineOn && auto.lighting_enabled ? "Otomatik" : "Manuel"} · ${html(windowInfo.on_time || "06:00")}–${html(windowInfo.off_time || "00:00")}</b></div>
+          <div class="cockpit-summary-row"><span>İklim Kuralları</span><b>${rules.length ? `${rules.filter((r) => r.enabled).length} / ${rules.length} etkin` : "Kural eklenmedi"}</b></div>
+          <div class="cockpit-summary-row"><span>Alarm Gecikmesi</span><b>${html(state.alarms?.hold_seconds ?? 120)} sn eşik</b></div>
+        </div>
+        ${extraSwitches.length ? `<div class="switch-list" style="margin-top:8px;">${extraSwitches.map((sw) => `<div class="switch-row">
           <div>
             <b>${html(sw.device?.name || sw.device_id)} · ${html(sw.name)}</b>
             <small>${sw.quality === "valid" ? (sw.value ? "Açık" : "Kapalı") : qualityLabel(sw.quality)} · ${html(readingAge(sw))}</small>
           </div>
           <button type="button" class="secondary-button compact" data-switch="${html(sw.device_id)}" data-channel="${html(sw.channel_id)}" ${sw.quality === "valid" ? "" : "disabled"}>${sw.value ? "Kapat" : "Aç"}</button>
-        </div>`).join("")}</div>` : `<p class="ga-muted">Kontrol edilebilir Shelly, Tapo veya MQTT anahtarı bağlı değil.</p>`}
-        ${rules.length ? `<div class="rule-list">${rules.map((r) => `<div class="rule-row">
-          <div><b>${html(r.name)}</b><small>${html(metricLabels[r.source_metric] || r.sensor_channel_id)} · ${r.mode === "above_on" ? `≥ ${r.on_threshold} aç / ≤ ${r.off_threshold} kapat` : `≤ ${r.on_threshold} aç / ≥ ${r.off_threshold} kapat`}</small></div>
-          <span class="cockpit-pill ${r.enabled && engineOn && auto.climate_enabled ? "ok" : ""}">${r.enabled ? "Etkin" : "Pasif"}</span>
         </div>`).join("")}</div>` : ""}
-      </section>
-
-      <section class="cockpit-panel">
-        <div class="cockpit-panel-head">
-          <h3>Otonom Dozaj & Bakım</h3>
-          <span class="cockpit-pill ${auto.fault_locked ? "danger" : engineOn && auto.dosing_enabled ? "ok" : ""}">${auto.fault_locked ? "Kilitli" : engineOn && auto.dosing_enabled ? "Dozaj Aktif" : "Dozaj Manuel"}</span>
-        </div>
-        <p class="ga-muted">Durum: <b>${html(drt.last_decision || (engineOn && auto.dosing_enabled ? "İzleniyor" : "Manuel modda"))}</b>${assignedPumps ? ` · ${assignedPumps} pompa eşli (${calibratedPumps} kalibreli)` : ""}</p>
-        <div class="budget-meter">
+        ${showDosingMeters ? `<div class="budget-meter">
           <div class="budget-meter-head"><span>Günlük besin kotası</span><span>${html(drt.daily_nutrient_ml || 0)} / ${html(dc.max_daily_nutrient_ml || 50)} ml</span></div>
           <div class="budget-meter-track"><i style="width:${nutPct.toFixed(1)}%"></i></div>
         </div>
         <div class="budget-meter">
           <div class="budget-meter-head"><span>Günlük pH kotası</span><span>${html(drt.daily_ph_ml || 0)} / ${html(dc.max_daily_ph_ml || 10)} ml</span></div>
           <div class="budget-meter-track"><i style="width:${phPct.toFixed(1)}%"></i></div>
-        </div>
-        <div class="cockpit-panel-head"><h3>Son Hareketler</h3><button type="button" class="text-button" data-nb-view="journal">Günlüğü aç →</button></div>
-        ${dayEvents.length ? dayEvents.map(eventRow).join("") : `<p class="ga-muted">Henüz kayıtlı hareket yok.</p>`}
+        </div>` : `<p class="ga-muted" style="margin-top:6px;">Otonom dozaj donanımı bağlı değil — sistem şu an izleme, alarm ve uzaktan iklim/ışık kontrolü modunda.${assignedPumps ? ` (${assignedPumps} pompa profili kayıtlı, ${calibratedPumps} kalibreli.)` : ""}</p>`}
+        <div class="cockpit-card-actions-end"><button type="button" class="secondary-button compact" data-nb-view="automation">Alarm &amp; Otomasyon Ayarları →</button></div>
       </section>
     </div>
   </section>`;
@@ -510,6 +517,7 @@ function renderCockpit() {
     sendBulkLights(e.currentTarget, { brightness: bright }, `Tüm ışıklar %${bright} olarak ayarlandı.`);
   });
   viewContent.querySelector("[data-cockpit-assign-profile]")?.addEventListener("click", () => nbAssignProfileDialog());
+  viewContent.querySelector("[data-cockpit-note]")?.addEventListener("click", () => openJournalDialog("user_note"));
   viewContent.querySelector("[data-cockpit-add-plant]")?.addEventListener("click", () => gaOpenPlantDialog());
   viewContent.querySelectorAll("[data-cockpit-plant-obs]").forEach((btn) => {
     btn.onclick = () => {
