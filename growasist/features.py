@@ -293,7 +293,7 @@ class GrowFeatures:
                         {"id": "air_temperature", "name": "Ortam Sıcaklığı", "kind": "sensor", "state_topic": f"{prefix}/status/temperature:0", "value_path": "tC", "unit": "°C"},
                         {"id": "humidity", "name": "Bağıl Nem", "kind": "sensor", "state_topic": f"{prefix}/status/humidity:0", "value_path": "rh", "unit": "%"},
                     ]
-                    saved = self.save_connection({"type": "mqtt", "name": dev_name, "host": "127.0.0.1", "port": 1883, "channels": channels})
+                    saved = self.save_connection({"type": "mqtt", "name": dev_name, "host": "127.0.0.1", "device_host": host, "port": 1883, "channels": channels})
                     disc = self.discover_connection({"connection_id": saved["id"]})
                     ids = [d["id"] for d in disc["devices"]]
                     if ids:

@@ -487,7 +487,7 @@ class ConnectionStore:
         if value.get("id"):
             previous = self.get(connection_id)
         allowed = {
-            "type", "name", "host", "port", "url", "timeout", "username", "password", "token",
+            "type", "name", "host", "device_host", "port", "url", "timeout", "username", "password", "token",
             "entity_ids", "tls", "channels", "snapshot_url", "rtsp_url", "onvif_url", "profile_token", "region",
         }
         item = {**previous, **{k: v for k, v in value.items() if k in allowed}}

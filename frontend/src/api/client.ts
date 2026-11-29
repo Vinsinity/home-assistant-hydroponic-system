@@ -260,7 +260,7 @@ export function mapBackendToOsState(bootstrap: any, cockpit: any): GrowOsState {
     id: String(c.id),
     type: String(c.type || ""),
     name: String(c.name || c.host || c.id),
-    host: String(c.host || c.url || ""),
+    host: String(c.device_host || c.host || c.url || ""),
   }));
 
   const cameras = devicesList
