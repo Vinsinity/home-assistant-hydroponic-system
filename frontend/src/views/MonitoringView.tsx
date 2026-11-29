@@ -55,7 +55,7 @@ export function MonitoringView({
 
   const [editCorner, setEditCorner] = useState<CornerSlot | null>(null);
   const [devName, setDevName] = useState("Sensirion SCD41 Combo");
-  const [connType, setConnType] = useState<
+  const [connType] = useState<
     "Combo (T+RH+CO₂)" | "Ayrı Sensörler (T + RH + CO₂)" | "T+RH"
   >("Combo (T+RH+CO₂)");
 
@@ -340,13 +340,20 @@ export function MonitoringView({
                   </div>
                   <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
                     <span className={`pill ${c.quality === "valid" ? "ok" : "warn"}`}>
-                      {c.quality === "valid" ? "Çevrimiçi" : "Boş"}
+                      {c.quality === "valid"
+                        ? "Çevrimiçi"
+                        : c.deviceName !== "Atanmadı"
+                        ? "Veri Bekleniyor"
+                        : "Boş"}
                     </span>
                     <button
                       className="btn btn-sm"
                       onClick={() => {
+                        const current = data.envSensors.find(
+                          (s) => s.corner.toLowerCase() === c.corner || s.name === c.deviceName
+                        );
                         setEditCorner(c.corner);
-                        setDevName(c.quality === "valid" ? c.deviceName : `SCD41-${c.corner.toUpperCase()} Combo`);
+                        setDevName(current?.id || data.envSensors[0]?.id || "");
                       }}
                     >
                       <Plus size={12} /> Ata
@@ -362,31 +369,30 @@ export function MonitoringView({
       <ActionModal
         open={editCorner !== null}
         title={`Köşe Sensörü Ata · ${editCorner?.toUpperCase()}`}
-        subtitle="Harici Sıcaklık + Nem + CO₂ sensörü seçin."
+        subtitle="Kayıtlı harici ortam sensörlerinden birini seçin."
         onClose={() => setEditCorner(null)}
       >
         <label style={{ display: "grid", gap: 5, fontSize: 12 }}>
-          Cihaz / Sensör Adı
-          <input className="input" value={devName} onChange={(e) => setDevName(e.target.value)} />
-        </label>
-        <label style={{ display: "grid", gap: 5, fontSize: 12 }}>
-          Sensör Tipi
-          <select
-            className="input"
-            value={connType}
-            onChange={(e) =>
-              setConnType(e.target.value as "Combo (T+RH+CO₂)" | "Ayrı Sensörler (T + RH + CO₂)" | "T+RH")
-            }
-          >
-            <option>Combo (T+RH+CO₂)</option>
-            <option>Ayrı Sensörler (T + RH + CO₂)</option>
-            <option>T+RH</option>
-          </select>
+          Kayıtlı Ortam Sensörü
+          {data.envSensors.length === 0 ? (
+            <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
+              Henüz kayıtlı harici ortam sensörü yok. Önce sol taraftan sensör ekleyin.
+            </div>
+          ) : (
+            <select className="input" value={devName} onChange={(e) => setDevName(e.target.value)}>
+              {data.envSensors.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}{s.host ? ` (${s.host})` : ""}{s.corner ? ` · [${s.corner.toUpperCase()}]` : ""}
+                </option>
+              ))}
+            </select>
+          )}
         </label>
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
           <button className="btn" onClick={() => setEditCorner(null)}>İptal</button>
           <button
             className="btn btn-primary"
+            disabled={!devName.trim()}
             onClick={() => {
               if (editCorner && devName.trim()) {
                 onAssignCornerSensor(editCorner, devName.trim(), connType);

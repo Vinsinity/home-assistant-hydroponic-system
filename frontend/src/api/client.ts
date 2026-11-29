@@ -256,6 +256,20 @@ export function mapBackendToOsState(bootstrap: any, cockpit: any): GrowOsState {
       return score(a.vendor) - score(b.vendor) || a.host.localeCompare(b.host);
     });
 
+  const envSensors = devicesList
+    .filter((d: any) => {
+      const role = String(d.role || "");
+      if (role === "environment_sensor") return true;
+      if (["switch", "light_dimmer", "light_power", "humidifier", "outlet_bank", "camera", "ac"].includes(role)) return false;
+      return (d.channels || []).some((ch: any) => ["air_temperature", "temperature", "humidity", "co2"].includes(String(ch.id || "")));
+    })
+    .map((d: any) => ({
+      id: String(d.id),
+      name: String(d.name || d.id),
+      host: String(d.host || ""),
+      corner: String(d.corner || d.zone || ""),
+    }));
+
   const connections = (Array.isArray(bootstrap?.connections) ? bootstrap.connections : []).map((c: any) => ({
     id: String(c.id),
     type: String(c.type || ""),
@@ -443,6 +457,7 @@ export function mapBackendToOsState(bootstrap: any, cockpit: any): GrowOsState {
     switches,
     i2cDevices,
     iotCandidates,
+    envSensors,
     connections,
     cameras,
     pumps,

@@ -320,6 +320,29 @@ class GrowFeatures:
         status = getattr(self, "_shelly_watch", None) or {"active": False, "state": "idle", "message": ""}
         return {k: v for k, v in status.items() if k != "stop"}
 
+    def assign_device_corner(self, payload: dict) -> dict:
+        device_id = str(payload.get("device_id") or "").strip()
+        corner = str(payload.get("corner") or "").strip().lower()
+        if corner and corner not in {"nw", "ne", "sw", "se"}:
+            raise ValueError("Geçersiz köşe kodu (nw, ne, sw, se)")
+        with self._mutation_lock:
+            state = self.store.load_state()
+            devices = state.get("device_registry", {}).get("devices", {})
+            if corner:
+                for did, dev in devices.items():
+                    if did != device_id and str(dev.get("corner") or "").lower() == corner:
+                        dev.pop("corner", None)
+            if device_id:
+                dev = devices.get(device_id)
+                if not dev:
+                    raise ValueError("Cihaz bulunamadı")
+                if corner:
+                    dev["corner"] = corner
+                else:
+                    dev.pop("corner", None)
+            self.store.save_state(state)
+        return {"ok": True, "device_id": device_id, "corner": corner}
+
     def remove_connection(self, payload: dict) -> dict:
         connection_id = str(payload.get("connection_id") or "")
         with self._mutation_lock:
