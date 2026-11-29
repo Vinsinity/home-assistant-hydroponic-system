@@ -43,8 +43,9 @@ def build_handler(
     """Create a request handler bound to one store and token."""
     application = service or GrowAsistService(store)
     web_root = resources.files("growasist.web")
+    web_v2_root = resources.files("growasist.web_v2")
     assets = {
-        "/": (web_root / "index.html", "text/html; charset=utf-8"),
+        "/legacy": (web_root / "index.html", "text/html; charset=utf-8"),
         "/assets/app.css": (web_root / "app.css", "text/css; charset=utf-8"),
         "/assets/app.js": (web_root / "app.js", "text/javascript; charset=utf-8"),
         "/assets/icon.svg": (web_root / "icon.svg", "image/svg+xml"),
@@ -125,6 +126,24 @@ def build_handler(
             path = request_url.path
             query = {key: values[-1] for key, values in parse_qs(request_url.query).items()}
             try:
+                if path == "/" and (web_v2_root / "index.html").is_file():
+                    self._send_bytes(HTTPStatus.OK, (web_v2_root / "index.html").read_bytes(), "text/html; charset=utf-8")
+                    return
+                if (
+                    not path.startswith("/api/")
+                    and not path.startswith("/assets/")
+                    and path != "/legacy"
+                    and "." not in path.rsplit("/", 1)[-1]
+                    and (web_v2_root / "index.html").is_file()
+                ):
+                    self._send_bytes(HTTPStatus.OK, (web_v2_root / "index.html").read_bytes(), "text/html; charset=utf-8")
+                    return
+                if path.startswith("/assets/"):
+                    rel_name = path.removeprefix("/assets/")
+                    if "/" not in rel_name and (web_v2_root / "assets" / rel_name).is_file():
+                        ctype = "text/css; charset=utf-8" if rel_name.endswith(".css") else "text/javascript; charset=utf-8" if rel_name.endswith(".js") else "image/svg+xml" if rel_name.endswith(".svg") else "application/octet-stream"
+                        self._send_bytes(HTTPStatus.OK, (web_v2_root / "assets" / rel_name).read_bytes(), ctype)
+                        return
                 if path in assets:
                     asset, content_type = assets[path]
                     self._send_bytes(HTTPStatus.OK, asset.read_bytes(), content_type)
@@ -202,6 +221,9 @@ def build_handler(
                 if path == "/api/v1/connections":
                     self._send_json(HTTPStatus.OK, {"connections": application.connections.list()})
                     return
+                if path == "/api/v1/connections/shelly-watch":
+                    self._send_json(HTTPStatus.OK, application.shelly_ht_watch_status())
+                    return
                 if path == "/api/v1/notifications":
                     self._send_json(HTTPStatus.OK, {"notifications": application.notifications.list()})
                     return
@@ -220,6 +242,22 @@ def build_handler(
                 if path == "/api/v1/camera/snapshot":
                     data, mime = application.camera_snapshot(query.get("device_id", ""), query.get("channel_id", ""))
                     self._send_bytes(HTTPStatus.OK, data, mime)
+                    return
+                if path == "/api/v1/camera/stream":
+                    frames = application.camera_stream(query.get("device_id", ""), query.get("channel_id", ""))
+                    self.send_response(HTTPStatus.OK.value)
+                    self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=frame")
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_header("X-Content-Type-Options", "nosniff")
+                    self.end_headers()
+                    for frame in frames:
+                        header = (
+                            f"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: {len(frame)}\r\n\r\n"
+                        ).encode("ascii")
+                        self.wfile.write(header)
+                        self.wfile.write(frame)
+                        self.wfile.write(b"\r\n")
+                        self.wfile.flush()
                     return
                 self._send_json(HTTPStatus.NOT_FOUND, {"error": "Not found"})
             except (BrokenPipeError, ConnectionResetError):
@@ -274,6 +312,7 @@ def build_handler(
                     "/api/v1/connections/enroll": application.enroll_connection_devices,
                     "/api/v1/connections/bind": application.bind_connection,
                     "/api/v1/connections/remove": application.remove_connection,
+                    "/api/v1/connections/shelly-watch": application.start_shelly_ht_watch,
                     "/api/v1/devices/switch": application.switch_device,
                     "/api/v1/devices/control": application.control_device,
                     "/api/v1/telemetry/refresh": lambda p: application.monitoring.poll_once(),

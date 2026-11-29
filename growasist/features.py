@@ -243,6 +243,83 @@ class GrowFeatures:
             self.store.save_state(state)
             return deepcopy(device)
 
+    def start_shelly_ht_watch(self, payload: dict) -> dict:
+        import socket, threading, time, urllib.request
+        host = str(payload.get("host") or "").strip()
+        name = str(payload.get("name") or "").strip()[:80]
+        if not host or any(ch in host for ch in "/@?# "):
+            raise ValueError("Sensörün IP adresini girin (ör. 10.1.30.40)")
+        broker_host = str(payload.get("broker_host") or "").strip()
+        if not broker_host:
+            try:
+                s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+                s.connect((host, 80))
+                broker_host = s.getsockname()[0]
+                s.close()
+            except Exception:
+                broker_host = "127.0.0.1"
+        watch_state = getattr(self, "_shelly_watch", None)
+        if watch_state and watch_state.get("active"):
+            watch_state["stop"] = True
+        status = {"active": True, "host": host, "broker": f"{broker_host}:1883", "state": "waiting", "message": f"{host} uyanması bekleniyor (butona 1 kez basın)…", "stop": False}
+        self._shelly_watch = status
+
+        def _worker():
+            deadline = time.monotonic() + 180
+            while time.monotonic() < deadline and not status["stop"]:
+                try:
+                    with urllib.request.urlopen(f"http://{host}/shelly", timeout=1.5) as r:
+                        info = json.loads(r.read())
+                    if not isinstance(info, dict) or not info.get("id"):
+                        time.sleep(1.2)
+                        continue
+                    cfg_req = urllib.request.Request(f"http://{host}/rpc/MQTT.GetConfig", data=b"{}", headers={"Content-Type": "application/json"}, method="POST")
+                    with urllib.request.urlopen(cfg_req, timeout=3) as r:
+                        cfg = json.loads(r.read())
+                    prefix = str(cfg.get("topic_prefix") or info["id"])
+                    set_req = urllib.request.Request(
+                        f"http://{host}/rpc/MQTT.SetConfig",
+                        data=json.dumps({"config": {"enable": True, "server": f"{broker_host}:1883", "enable_rpc": False, "enable_control": False}}).encode(),
+                        headers={"Content-Type": "application/json"},
+                        method="POST",
+                    )
+                    urllib.request.urlopen(set_req, timeout=3).read()
+                    try:
+                        urllib.request.urlopen(urllib.request.Request(f"http://{host}/rpc/Shelly.Reboot", data=b"{}", headers={"Content-Type": "application/json"}, method="POST"), timeout=2)
+                    except Exception:
+                        pass
+                    dev_name = name or f"Shelly H&T ({host})"
+                    channels = [
+                        {"id": "air_temperature", "name": "Ortam Sıcaklığı", "kind": "sensor", "state_topic": f"{prefix}/status/temperature:0", "value_path": "tC", "unit": "°C"},
+                        {"id": "humidity", "name": "Bağıl Nem", "kind": "sensor", "state_topic": f"{prefix}/status/humidity:0", "value_path": "rh", "unit": "%"},
+                    ]
+                    saved = self.save_connection({"type": "mqtt", "name": dev_name, "host": "127.0.0.1", "port": 1883, "channels": channels})
+                    disc = self.discover_connection({"connection_id": saved["id"]})
+                    ids = [d["id"] for d in disc["devices"]]
+                    if ids:
+                        self.enroll_connection_devices({"connection_id": saved["id"], "device_ids": ids})
+                        with self._mutation_lock:
+                            st = self.store.load_state()
+                            dev = st.get("device_registry", {}).get("devices", {}).get(ids[0])
+                            if dev:
+                                dev["name"] = dev_name
+                                dev["role"] = "environment_sensor"
+                                dev["host"] = host
+                                self.store.save_state(st)
+                    status.update(active=False, state="connected", message=f"{dev_name} yakalandı ve MQTT ile bağlandı!")
+                    return
+                except Exception:
+                    time.sleep(1.2)
+            if status["active"]:
+                status.update(active=False, state="timeout", message=f"{host} 3 dakika içinde uyanmadı.")
+
+        threading.Thread(target=_worker, daemon=True, name="shelly-ht-watch").start()
+        return {k: v for k, v in status.items() if k != "stop"}
+
+    def shelly_ht_watch_status(self) -> dict:
+        status = getattr(self, "_shelly_watch", None) or {"active": False, "state": "idle", "message": ""}
+        return {k: v for k, v in status.items() if k != "stop"}
+
     def remove_connection(self, payload: dict) -> dict:
         connection_id = str(payload.get("connection_id") or "")
         with self._mutation_lock:
@@ -383,6 +460,13 @@ class GrowFeatures:
             return snapshot(device, self.connections.get(device["connection_id"]), channel_id)
         except Exception as error:
             raise ValueError(f"Kamera görüntüsü alınamadı ({type(error).__name__})") from None
+
+    def camera_stream(self, device_id: str, channel_id: str = ""):
+        from .adapters.camera import stream_camera_frames
+        device = self.store.load_state().get("device_registry", {}).get("devices", {}).get(device_id)
+        if not device or not device.get("connection_id"):
+            raise ValueError("Kamera bağlantısı bulunamadı")
+        return stream_camera_frames(device, self.connections.get(device["connection_id"]), channel_id)
 
     def run_atlas_pump_calibration(self, payload: dict) -> dict:
         assignment, bus = self._hardware_assignment(int(payload.get("address") or -1))

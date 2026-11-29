@@ -210,8 +210,32 @@ function connectionDescription(type) {
 function openIoTAddDialog() {
   const catalog = state.support_catalog?.iot || [];
   const choices = (types) => types.map((type) => catalog.find((c) => c.type === type)).filter(Boolean).map((c) => `<button type="button" class="connection-choice" data-add-connection="${html(c.type)}"><b>${html(c.name)}</b><small>${html(connectionDescription(c.type))}</small><span aria-hidden="true">→</span></button>`).join("");
-  openDialog({kicker:"IoT cihazları",title:"Cihaz ekle",submitLabel:"Kapat",body:`<p class="ga-muted">Cihazın türünü seç. Ağda bulunan bir cihazın adresi kendi satırından otomatik doldurulur.</p><div class="connection-choices">${choices(["shelly","kasa","camera","dreo","acfreedom"])}</div><details class="advanced-settings"><summary>Gelişmiş bağlantılar · isteğe bağlı</summary><div class="connection-choices">${choices(["home_assistant","mqtt"])}</div></details>`,onSubmit:async () => dialog.close()});
+  openDialog({kicker:"IoT cihazları",title:"Cihaz ekle",submitLabel:"Kapat",body:`<p class="ga-muted">Cihazın türünü seç. Ağda bulunan bir cihazın adresi kendi satırından otomatik doldurulur.</p><div class="connection-choices">${choices(["shelly","kasa","camera","dreo","acfreedom"])}<button type="button" class="connection-choice" data-add-shelly-watch><b>Shelly H&amp;T (Tek Tuşla Yakala)</b><small>Uyku modundaki Shelly H&amp;T Gen3 sensörünü IP ile bekler; butona bastığın an MQTT ayarını yazıp bağlar.</small><span aria-hidden="true">→</span></button></div><details class="advanced-settings"><summary>Gelişmiş bağlantılar · isteğe bağlı</summary><div class="connection-choices">${choices(["home_assistant","mqtt"])}</div></details>`,onSubmit:async () => dialog.close()});
   dialogBody.querySelectorAll("[data-add-connection]").forEach((b) => b.onclick = () => openConnectionDialog(b.dataset.addConnection));
+  dialogBody.querySelector("[data-add-shelly-watch]")?.addEventListener("click", () => openShellyWatchDialog());
+}
+
+function openShellyWatchDialog() {
+  let timer = null;
+  openDialog({kicker:"Tek Tuşla Ekle",title:"Shelly H&amp;T Sensörü Yakala",submitLabel:"Beklemeyi başlat",body:`<p class="ga-muted">Sensörün IP adresini yazıp beklemeyi başlat, ardından sensörün butonuna 1 kez bas (veya kendi uyanmasını bekle). Uyandığı an MQTT ayarı yazılıp otomatik bağlanır.</p><div class="dialog-grid"><label><span>Sensör IP adresi</span><input name="host" placeholder="10.1.30.40" required></label><label><span>Sensör adı · isteğe bağlı</span><input name="name" placeholder="Örn. Çadır Üst H&amp;T"></label><div class="full ga-field-note" data-watch-status>Hazır.</div></div>`,onSubmit:async (data) => {
+    const btn = dialog.querySelector('[type="submit"]');
+    btn.disabled = true;
+    await api("/api/v1/connections/shelly-watch", {method:"POST", body:JSON.stringify({host:data.get("host"), name:data.get("name")})});
+    const statusBox = dialogBody.querySelector("[data-watch-status]");
+    statusBox.textContent = "Sensörün uyanması bekleniyor… (3 dk)";
+    timer = setInterval(async () => {
+      try {
+        const st = await api("/api/v1/connections/shelly-watch");
+        if (statusBox.isConnected) statusBox.textContent = st.message || "";
+        if (!st.active) {
+          clearInterval(timer); timer = null;
+          if (st.state === "connected") { dialog.close(); await loadState(); showToast(st.message); }
+          else if (btn.isConnected) btn.disabled = false;
+        }
+      } catch (_) {}
+    }, 1500);
+  }});
+  dialog.addEventListener("close", () => { if (timer) clearInterval(timer); }, {once:true});
 }
 
 function connectionSettingsMarkup() {
