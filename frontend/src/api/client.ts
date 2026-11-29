@@ -1,0 +1,458 @@
+import type { GrowOsState } from "../types";
+
+const TOKEN_KEY = "growasist_api_token";
+
+export function getStoredToken(): string {
+  return sessionStorage.getItem(TOKEN_KEY) || "";
+}
+
+export function setStoredToken(token: string): void {
+  sessionStorage.setItem(TOKEN_KEY, token);
+}
+
+export function clearStoredToken(): void {
+  sessionStorage.removeItem(TOKEN_KEY);
+}
+
+export async function apiGet<T>(path: string, token: string): Promise<T> {
+  const res = await fetch(path, {
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+  });
+  if (!res.ok) {
+    throw new Error(`HTTP ${res.status}`);
+  }
+  return (await res.json()) as T;
+}
+
+export async function apiPost<T>(path: string, body: unknown, token: string): Promise<T> {
+  const res = await fetch(path, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.message || data.error || `HTTP ${res.status}`);
+  }
+  return data as T;
+}
+
+export interface ShellyWatchStatus {
+  active: boolean;
+  host?: string;
+  broker?: string;
+  state: "waiting" | "connected" | "timeout" | "idle" | string;
+  message?: string;
+}
+
+export async function startShellyWatch(
+  token: string,
+  payload: { host: string; name?: string }
+): Promise<{ ok: boolean; result: ShellyWatchStatus }> {
+  return apiPost("/api/v1/connections/shelly-watch", payload, token);
+}
+
+export async function getShellyWatchStatus(token: string): Promise<ShellyWatchStatus> {
+  return apiGet("/api/v1/connections/shelly-watch", token);
+}
+
+/**
+ * Maps live /api/v1/bootstrap + /api/v1/cockpit responses into the unified GrowOsState model.
+ */
+export function mapBackendToOsState(bootstrap: any, cockpit: any): GrowOsState {
+  const areaObj = bootstrap?.growing_area || {};
+  const areaMap = bootstrap?.tracking?.areas || {};
+  const areaId = bootstrap?.tracking?.single_area_id || Object.keys(areaMap)[0] || "";
+  const area = Object.keys(areaObj).length ? areaObj : areaMap[areaId] || {};
+  const growing = area.growing || {};
+  const dims = area.dimensions || {};
+  const active = bootstrap?.active_cultivation || null;
+  const targets = cockpit?.targets || {};
+  const coverage = targets?.environment_coverage || {
+    minimum_required: 1,
+    recommended_corners: 4,
+    external_device_count: 0,
+    has_minimum_external: false,
+    has_recommended_corners: false,
+    coverage_by_metric: { temperature: 0, humidity: 0, co2: 0 },
+    ignored_actuator_sources: [],
+    devices: [],
+  };
+
+  const slotLabels: Record<string, string> = {
+    nw: "Kuzey-Batı (KB)",
+    ne: "Kuzey-Doğu (KD)",
+    sw: "Güney-Batı (GB)",
+    se: "Güney-Doğu (GD)",
+  };
+  const slots: Array<"nw" | "ne" | "sw" | "se"> = ["nw", "ne", "sw", "se"];
+  const rawDevices: any[] = coverage.devices || [];
+
+  const corners = slots.map((slot, idx) => {
+    const matched =
+      rawDevices.find((d) => String(d.corner || "").toLowerCase() === slot) ||
+      (!rawDevices[idx]?.corner ? rawDevices[idx] : undefined);
+    if (!matched) {
+      return {
+        corner: slot,
+        cornerLabel: slotLabels[slot],
+        deviceName: "Atanmadı",
+        connectionType: "Combo (T+RH+CO₂)" as const,
+        temperature: null,
+        humidity: null,
+        co2: null,
+        quality: "missing" as const,
+      };
+    }
+    const m = matched.metrics || {};
+    return {
+      corner: slot,
+      cornerLabel: slotLabels[slot],
+      deviceName: matched.name || matched.device_id,
+      connectionType: m.co2 !== undefined ? ("Combo (T+RH+CO₂)" as const) : ("T+RH" as const),
+      temperature: m.temperature ?? null,
+      humidity: m.humidity ?? null,
+      co2: m.co2 ?? null,
+      quality: matched.quality === "valid" ? ("valid" as const) : ("missing" as const),
+    };
+  });
+
+  const activeAlarms = Object.values(cockpit?.alarms?.active || {}).map((a: any) => ({
+    id: String(a.id || Math.random()),
+    severity: (a.severity || "warning") as "critical" | "warning" | "info",
+    title: String(a.title || a.code || "Alarm"),
+    detail: String(a.message || ""),
+    since: String(a.triggered_at || ""),
+    acknowledged: Boolean(a.acknowledged_at),
+  }));
+
+  if (!coverage.has_minimum_external) {
+    activeAlarms.unshift({
+      id: "ext-env-missing",
+      severity: "critical",
+      title: "Minimum 1 harici ortam sensörü gerekli",
+      detail:
+        coverage.ignored_actuator_sources?.length > 0
+          ? `${coverage.ignored_actuator_sources.join(", ")} aktüatör kaynaklı olduğu için referans dışı bırakıldı. En az 1 harici Sıcaklık+Nem+CO₂ sensörü bağlayın.`
+          : "Çadır içi iklim/VPD ölçümü için en az 1 (önerilen 4 köşe) harici Sıcaklık+Nem+CO₂ sensörü bağlayın.",
+      since: "Canlı denetim",
+      acknowledged: false,
+    });
+  }
+
+  const devicesList: any[] = Object.values(bootstrap?.device_registry?.devices || {});
+  const telemetryList: any[] = Array.isArray(cockpit?.readings)
+    ? cockpit.readings
+    : Array.isArray(bootstrap?.telemetry)
+      ? bootstrap.telemetry
+      : [];
+
+  const isTruthyState = (val: unknown): boolean => {
+    if (val === true || val === 1) return true;
+    if (typeof val === "number") return val > 0;
+    const s = String(val ?? "").trim().toLowerCase();
+    return s === "on" || s === "true" || s === "1" || s === "open" || s === "active";
+  };
+
+  const switches = devicesList
+    .filter(
+      (d: any) =>
+        d.kind === "switch" ||
+        d.role === "switch" ||
+        d.role === "light_dimmer" ||
+        d.role === "light_power" ||
+        d.role === "humidifier" ||
+        d.role === "outlet_bank" ||
+        (d.channels || []).some((c: any) => c.kind === "switch" || c.kind === "light")
+    )
+    .map((d: any) => {
+      const devReadings = telemetryList.filter((r: any) => r.device_id === d.id);
+      const switchReading = devReadings.find(
+        (r: any) =>
+          r.kind === "switch" ||
+          ["switch", "state", "power", "on", "output"].includes(String(r.channel_id || "").toLowerCase()) ||
+          String(r.channel_id || "").endsWith(".output")
+      );
+      const dimmerReading = devReadings.find((r: any) =>
+        ["brightness", "dimmer", "level"].includes(String(r.channel_id || "").toLowerCase())
+      );
+      const powerReading = devReadings.find(
+        (r: any) => String(r.unit || "").toUpperCase() === "W" || String(r.channel_id || "").includes("apower")
+      );
+      const swCh = (d.channels || []).find((c: any) => c.kind === "switch" || c.kind === "light");
+      const rawVal = switchReading?.value ?? dimmerReading?.value ?? d.state;
+      return {
+        id: String(d.id),
+        channelId: String(switchReading?.channel_id || swCh?.id || "switch"),
+        name: String(d.name || d.id),
+        adapter: String(d.adapter || d.type || "IoT"),
+        role: String(d.role || "Anahtar"),
+        state: isTruthyState(rawVal),
+        level: typeof dimmerReading?.value === "number" ? dimmerReading.value : undefined,
+        powerWatts: typeof powerReading?.value === "number" ? Math.round(powerReading.value) : undefined,
+      };
+    });
+
+  const i2cEnrolledMap = bootstrap?.i2c_registry?.devices || {};
+  const i2cCandidatesMap = bootstrap?.i2c_registry?.candidates || {};
+  const hwAssigns: any[] = Array.isArray(bootstrap?.hardware?.device_assignments)
+    ? bootstrap.hardware.device_assignments
+    : [];
+  const i2cDevices = [
+    ...Object.values(i2cEnrolledMap).map((d: any) => ({
+      id: String(d.id || `i2c_${d.address}`),
+      address: Number(d.address ?? 0),
+      hexAddress: String(d.hex_address || `0x${Number(d.address ?? 0).toString(16).padStart(2, "0")}`),
+      model: String(d.model || d.driver || "I²C Cihaz"),
+      driver: String(d.driver || d.suggested_driver || ""),
+      status: "enrolled" as const,
+      online: Boolean(d.online ?? true),
+      supported: Boolean(d.supported ?? true),
+    })),
+    ...hwAssigns
+      .filter((a: any) => !Object.values(i2cEnrolledMap).some((e: any) => Number(e.address) === Number(a.address)))
+      .map((a: any) => ({
+        id: `hw_${a.address}`,
+        address: Number(a.address ?? 0),
+        hexAddress: `0x${Number(a.address ?? 0).toString(16).padStart(2, "0")}`,
+        model: String(a.model || a.driver || a.label || "Atanmış I²C"),
+        driver: String(a.driver || ""),
+        status: "enrolled" as const,
+        online: true,
+        supported: true,
+      })),
+    ...Object.values(i2cCandidatesMap)
+      .filter((c: any) => !Object.values(i2cEnrolledMap).some((e: any) => Number(e.address) === Number(c.address)))
+      .map((c: any) => ({
+        id: String(c.id || `cand_${c.address}`),
+        address: Number(c.address ?? 0),
+        hexAddress: String(c.hex_address || `0x${Number(c.address ?? 0).toString(16).padStart(2, "0")}`),
+        model: String(c.model || c.suggested_driver || "Bulunan I²C Adayı"),
+        driver: String(c.suggested_driver || ""),
+        status: "candidate" as const,
+        online: Boolean(c.online ?? true),
+        supported: Boolean(c.supported ?? true),
+      })),
+  ];
+
+  const iotCandidates = Object.values(bootstrap?.device_registry?.candidates || {})
+    .map((c: any) => ({
+      id: String(c.id),
+      name: String(c.name || c.host || c.id),
+      vendor: String(c.vendor || "Bilinmeyen"),
+      model: String(c.model || ""),
+      host: String(c.host || c.ip || ""),
+      role: String(c.suggested_role || c.role || "unassigned"),
+      protocols: Array.isArray(c.protocols) ? c.protocols.map(String) : [],
+    }))
+    .sort((a, b) => {
+      const score = (v: string) =>
+        v === "Shelly" ? 0 : v.includes("TP-Link") || v === "Dreo" || v === "ONVIF" || v === "Camera" ? 1 : v === "Unknown" ? 3 : 2;
+      return score(a.vendor) - score(b.vendor) || a.host.localeCompare(b.host);
+    });
+
+  const connections = (Array.isArray(bootstrap?.connections) ? bootstrap.connections : []).map((c: any) => ({
+    id: String(c.id),
+    type: String(c.type || ""),
+    name: String(c.name || c.host || c.id),
+    host: String(c.host || c.url || ""),
+  }));
+
+  const cameras = devicesList
+    .filter(
+      (d: any) =>
+        d.kind === "camera" ||
+        d.role === "camera" ||
+        d.adapter === "camera" ||
+        (d.channels || []).some((c: any) => c.kind === "camera")
+    )
+    .map((d: any) => {
+      const camCh = (d.channels || []).find((c: any) => c.kind === "camera") || d.channels?.[0] || {};
+      return {
+        id: String(d.id),
+        name: String(d.name || camCh.name || "Kamera"),
+        channelId: String(camCh.id || "snapshot"),
+        adapter: String(d.protocol || d.adapter || "ONVIF/HTTP"),
+        online: Boolean(d.online ?? d.verified ?? true),
+      };
+    });
+
+  const i2cEnrolledList: any[] = Object.values(bootstrap?.i2c_registry?.devices || {});
+  const hwAssignments: any[] = Array.isArray(bootstrap?.hardware?.device_assignments)
+    ? bootstrap.hardware.device_assignments
+    : [];
+  const pumps = [...i2cEnrolledList, ...hwAssignments]
+    .filter((d: any) => String(d.kind || d.role || d.type || "").toLowerCase().includes("pump") || String(d.model || "").toLowerCase().includes("pmp"))
+    .map((d: any, idx: number) => ({
+      id: String(d.id || `pmp-${idx}`),
+      name: String(d.name || d.model || `Pompa ${idx + 1}`),
+      nutrientName: String(d.nutrient_name || d.label || "Atanmış Besin"),
+      dailyUsedMl: Number(d.daily_used_ml || 0),
+      dailyLimitMl: Number(d.daily_limit_ml || 50),
+      calibrated: Boolean(d.calibrated ?? true),
+      locked: Boolean(d.locked),
+    }));
+
+  let computedDay = 0;
+  const startDateStr = active?.start_date || active?.started_at?.slice(0, 10) || "";
+  if (startDateStr) {
+    const startMs = Date.parse(`${startDateStr}T00:00:00`);
+    if (!Number.isNaN(startMs)) {
+      computedDay = Math.max(1, Math.floor((Date.now() - startMs) / 86400000) + 1);
+    }
+  }
+
+  const cultivarLabel = active
+    ? String(
+        active.genetics?.strain_name ||
+          active.plant_snapshot?.name ||
+          active.plant_species ||
+          active.plant_name ||
+          "Tür belirtilmedi"
+      )
+    : "Henüz döngü başlatılmadı";
+
+  const stageCode = active?.active_stage || bootstrap?.active_stage || "";
+  const resolvedStageLabel = active
+    ? active.tracking_mode === "journal" && !stageCode
+      ? "Günlük Modu (Aktif)"
+      : String(bootstrap?.stage_labels?.[stageCode] || stageCode || "Aktif Döngü")
+    : "Hazır · Döngü Bekleniyor";
+
+  const events: any[] = Array.isArray(bootstrap?.events) ? bootstrap.events : [];
+  const journal = events
+    .slice(-15)
+    .reverse()
+    .map((e: any) => ({
+      id: String(e.id || Math.random()),
+      date: String(e.date || e.timestamp || ""),
+      type: "note" as const,
+      title: String(e.type || "Kayıt"),
+      detail: String(e.note || e.summary || ""),
+      author: "Kayıt",
+    }));
+
+  const plantsObj = bootstrap?.tracking?.plants || {};
+  const plants = Object.values(plantsObj).map((p: any) => ({
+    id: String(p.id),
+    name: String(p.name || p.label || p.id),
+    cultivar: String(p.cultivar || p.species || "Belirtilmedi"),
+    slot: String(p.slot || "Alan"),
+    stage: String(p.stage || active?.active_stage || "—"),
+    health: "optimal" as const,
+  }));
+
+  const activeProfileId =
+    active?.identity?.grow_profile_id || active?.grow_profile_snapshot?.id || "";
+  const activeProfileName = active?.grow_profile_snapshot?.name || "";
+  const activePlanStages: Array<{ stage: string; label: string }> = Array.isArray(active?.plan)
+    ? active.plan
+        .filter((s: any) => s && s.stage)
+        .map((s: any) => ({
+          stage: String(s.stage),
+          label: String(bootstrap?.stage_labels?.[s.stage] || s.stage),
+        }))
+    : [];
+
+  const plantRecords = Object.values(bootstrap?.plant_catalog?.records || {}) as any[];
+  const genetics = plantRecords.map((p: any) => ({
+    id: String(p.id),
+    name: String(p.name || p.english_name || p.id),
+    breeder: String(p.botanical_name || "GrowAsist Katalog"),
+    type: (p.default_growth_type === "autoflower"
+      ? "Autoflower"
+      : p.id === "cannabis"
+        ? "Photoperiod"
+        : "Sebze") as "Autoflower" | "Photoperiod" | "Sebze",
+    duration: "Standart",
+    inUse: Boolean(active && (active.plant_snapshot?.id === p.id || active.identity?.plant_id === p.id)),
+  }));
+
+  const invRecords = bootstrap?.nutrient_inventory?.records || {};
+  const catRecords = Object.values(bootstrap?.nutrient_catalog?.products || {}) as any[];
+  const nutrients = catRecords.slice(0, 60).map((n: any) => ({
+    id: String(n.id),
+    brand: String(n.brand || n.manufacturer || "Üretici"),
+    name: String(n.name || n.id),
+    category: String(n.category || n.role || "Besin"),
+    inInventory: Boolean(invRecords[n.id]),
+  }));
+
+  const profileRecords = Object.values(bootstrap?.grow_profiles?.records || {}) as any[];
+  const profiles = profileRecords.map((pr: any) => {
+    const stages = pr.stages || {};
+    const sampleStage = stages[stageCode] || stages.bloom || stages.veg || Object.values(stages)[0] || {};
+    return {
+      id: String(pr.id),
+      name: String(pr.name || pr.id),
+      method: String(pr.description || "Bağımsız Profil"),
+      vpdTarget: sampleStage.vpd !== undefined ? `${sampleStage.vpd} kPa` : "—",
+      tempTarget:
+        sampleStage.day_temperature !== undefined ? `${sampleStage.day_temperature} °C` : "—",
+      rhTarget: sampleStage.humidity !== undefined ? `%${sampleStage.humidity}` : "—",
+      phTarget:
+        sampleStage.ph_min !== undefined ? `${sampleStage.ph_min}–${sampleStage.ph_max}` : "—",
+      ecTarget:
+        sampleStage.ec_min !== undefined ? `${sampleStage.ec_min}–${sampleStage.ec_max}` : "—",
+      stages,
+      raw: pr,
+      inUse: Boolean(activeProfileId && activeProfileId === pr.id),
+    };
+  });
+
+  return {
+    areaName: String(area.name || "Yetiştirme Alanı"),
+    dimensions: dims.width_cm
+      ? `${dims.width_cm} × ${dims.depth_cm} × ${dims.height_cm} cm`
+      : area.width_cm
+        ? `${area.width_cm} × ${area.depth_cm} × ${area.height_cm} cm`
+        : "Alan tanımlı",
+    method: growing.growing_method
+      ? `${growing.growing_method}${growing.working_volume_l ? ` · ${growing.working_volume_l} L` : ""}`
+      : String(area.method || bootstrap?.system_profile?.system?.growing_method || "Standalone"),
+    hasActiveCycle: Boolean(active),
+    cycleId: active?.id ? String(active.id) : undefined,
+    cycleName: active ? String(active.title || active.name || startDateStr || active.id) : "Aktif döngü yok",
+    cycleStartDate: startDateStr || undefined,
+    trackingMode: active?.tracking_mode,
+    activeStageCode: stageCode || undefined,
+    activeProfileId: activeProfileId || undefined,
+    activeProfileName: activeProfileName || undefined,
+    activePlanStages,
+    cultivar: cultivarLabel,
+    stageLabel: resolvedStageLabel,
+    dayNumber: Number(active?.day || computedDay),
+    totalDays: Number(active?.planned_days || 70),
+    engineEnabled: Boolean(cockpit?.engine_enabled),
+    estopActive: Boolean(cockpit?.automation?.estop_active),
+    isDay: Boolean(targets?.photoperiod?.is_day ?? true),
+    photoperiodText: targets?.photoperiod
+      ? `${targets.photoperiod.photoperiod_hours}s · ${targets.photoperiod.on_time} – ${targets.photoperiod.off_time}`
+      : "—",
+    metrics: Array.isArray(targets?.metrics) ? targets.metrics : [],
+    coverage: {
+      ...coverage,
+      corners,
+    },
+    alarms: activeAlarms,
+    switches,
+    i2cDevices,
+    iotCandidates,
+    connections,
+    cameras,
+    pumps,
+    rules: [],
+    journal,
+    plants,
+    photos: [],
+    genetics,
+    nutrients,
+    profiles,
+    chart24h: [],
+  };
+}
