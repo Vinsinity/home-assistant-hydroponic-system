@@ -69,12 +69,21 @@ def build_handler(
         server_version = "GrowAsistCore"
 
         def _send_bytes(
-            self, status: HTTPStatus, body: bytes, content_type: str
+            self, status: HTTPStatus, body: bytes, content_type: str, cache_control: str = "no-store"
         ) -> None:
+            accept_enc = self.headers.get("Accept-Encoding", "")
+            compressible = content_type.startswith(("text/", "application/javascript", "application/json", "image/svg+xml"))
+            use_gzip = compressible and len(body) > 1024 and "gzip" in accept_enc
+            if use_gzip:
+                import gzip
+                body = gzip.compress(body, compresslevel=6)
             self.send_response(status.value)
             self.send_header("Content-Type", content_type)
+            if use_gzip:
+                self.send_header("Content-Encoding", "gzip")
+                self.send_header("Vary", "Accept-Encoding")
             self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-store")
+            self.send_header("Cache-Control", cache_control)
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("X-Frame-Options", "DENY")
             self.send_header("Referrer-Policy", "no-referrer")
@@ -121,7 +130,7 @@ def build_handler(
             return False
 
         def do_GET(self) -> None:  # noqa: N802 - stdlib handler API
-            self.connection.settimeout(20)
+            self.connection.settimeout(60)
             request_url = urlsplit(self.path)
             path = request_url.path
             query = {key: values[-1] for key, values in parse_qs(request_url.query).items()}
@@ -142,7 +151,8 @@ def build_handler(
                     rel_name = path.removeprefix("/assets/")
                     if "/" not in rel_name and (web_v2_root / "assets" / rel_name).is_file():
                         ctype = "text/css; charset=utf-8" if rel_name.endswith(".css") else "text/javascript; charset=utf-8" if rel_name.endswith(".js") else "image/svg+xml" if rel_name.endswith(".svg") else "application/octet-stream"
-                        self._send_bytes(HTTPStatus.OK, (web_v2_root / "assets" / rel_name).read_bytes(), ctype)
+                        cache = "public, max-age=31536000, immutable" if rel_name.startswith("index-") else "no-store"
+                        self._send_bytes(HTTPStatus.OK, (web_v2_root / "assets" / rel_name).read_bytes(), ctype, cache_control=cache)
                         return
                 if path in assets:
                     asset, content_type = assets[path]
@@ -271,7 +281,7 @@ def build_handler(
                 )
 
         def do_POST(self) -> None:  # noqa: N802 - stdlib handler API
-            self.connection.settimeout(20)
+            self.connection.settimeout(60)
             path = urlsplit(self.path).path
             if not self._require_authorization():
                 return
