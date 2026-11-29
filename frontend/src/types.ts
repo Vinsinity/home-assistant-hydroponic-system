@@ -3,6 +3,7 @@ export type NavSection =
   | "grow"
   | "automation"
   | "monitoring"
+  | "local"
   | "iot"
   | "library";
 

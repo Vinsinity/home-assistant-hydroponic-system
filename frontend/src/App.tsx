@@ -4,6 +4,7 @@ import {
   AlertOctagon,
   BookOpen,
   CheckCircle2,
+  Cpu,
   FlaskConical,
   Gauge,
   Leaf,
@@ -26,6 +27,7 @@ import { CockpitView } from "./views/CockpitView";
 import { GrowView } from "./views/GrowView";
 import { AutomationView } from "./views/AutomationView";
 import { MonitoringView } from "./views/MonitoringView";
+import { LocalDevicesView } from "./views/LocalDevicesView";
 import { IoTDevicesView } from "./views/IoTDevicesView";
 import { LibraryView } from "./views/LibraryView";
 import { OnboardingModal } from "./components/OnboardingModal";
@@ -34,7 +36,8 @@ const NAV_ITEMS: Array<{ id: NavSection; label: string; icon: typeof Gauge }> = 
   { id: "cockpit", label: "Kokpit", icon: Gauge },
   { id: "grow", label: "Yetiştirme", icon: BookOpen },
   { id: "automation", label: "Otomasyon & Dozaj", icon: FlaskConical },
-  { id: "monitoring", label: "İzleme & Donanım", icon: Activity },
+  { id: "monitoring", label: "İzleme", icon: Activity },
+  { id: "local", label: "Yerel Cihazlar", icon: Cpu },
   { id: "iot", label: "IoT Cihazları", icon: Wifi },
   { id: "library", label: "Kütüphane & Ayarlar", icon: Sliders },
 ];
@@ -101,7 +104,7 @@ function parseRoute(pathname: string): AppRoute {
   const second = parts[1] || "";
 
   const section: NavSection =
-    first === "grow" || first === "automation" || first === "monitoring" || first === "iot" || first === "library"
+    first === "grow" || first === "automation" || first === "monitoring" || first === "local" || first === "iot" || first === "library"
       ? first
       : "cockpit";
 
@@ -115,7 +118,7 @@ function parseRoute(pathname: string): AppRoute {
 }
 
 function buildPath(section: NavSection, subtab?: string): string {
-  if (section === "cockpit" || section === "automation" || section === "iot") return `/${section}`;
+  if (section === "cockpit" || section === "automation" || section === "local" || section === "iot") return `/${section}`;
   if (subtab) return `/${section}/${subtab}`;
   if (section === "grow") return "/grow/journal";
   if (section === "monitoring") return "/monitoring/telemetry";
@@ -349,8 +352,12 @@ export function App() {
       subtitle: "Işık takvimi, VPD kuralları ve EZO-PMP günlük dozaj bütçesi",
     },
     monitoring: {
-      title: "İzleme & Yerel I²C Donanımı",
-      subtitle: "Canlı telemetri, ONVIF kameralar ve Pi'ye bağlı yerel I²C sensör/pompalar",
+      title: "İzleme & Kameralar",
+      subtitle: "Canlı telemetri grafikleri, köşe kapsama durumu ve ONVIF kameralar",
+    },
+    local: {
+      title: "Yerel I²C Cihazları",
+      subtitle: "Pi I²C veri yoluna doğrudan bağlı problar, pompalar ve yerel sensörler",
     },
     iot: {
       title: "Wi-Fi & Ağ IoT Cihazları",
@@ -383,9 +390,11 @@ export function App() {
                 ? state.alarms.length
                 : item.id === "monitoring"
                   ? `${state.coverage.external_device_count}/4`
-                  : item.id === "iot"
-                    ? state.iotDevices.length
-                    : null;
+                  : item.id === "local"
+                    ? state.i2cDevices.filter((d) => d.status === "enrolled").length
+                    : item.id === "iot"
+                      ? state.iotDevices.length
+                      : null;
             return (
               <button
                 key={item.id}
@@ -630,6 +639,47 @@ export function App() {
                   showToast("Bağlantı silindi.");
                 } catch (err: any) {
                   showToast(err?.message || "Bağlantı silinemedi.");
+                }
+              }}
+            />
+          )}
+          {section === "local" && (
+            <LocalDevicesView
+              data={state}
+              onDiscoverI2C={async () => {
+                try {
+                  await apiPost("/api/v1/i2c/discover", { automatic: false }, token);
+                  await refreshLive(token);
+                  showToast("I²C veri yolu tarandı.");
+                } catch (err: any) {
+                  showToast(err?.message || "I²C taraması başarısız.");
+                }
+              }}
+              onEnrollI2C={async (candidateId, driver) => {
+                try {
+                  await apiPost("/api/v1/i2c/enroll", { candidate_id: candidateId, driver }, token);
+                  await refreshLive(token);
+                  showToast("I²C cihazı sisteme eklendi.");
+                } catch (err: any) {
+                  showToast(err?.message || "I²C cihazı eklenemedi.");
+                }
+              }}
+              onRemoveI2C={async (address) => {
+                try {
+                  await apiPost("/api/v1/i2c/remove", { address }, token);
+                  await refreshLive(token);
+                  showToast("I²C cihazı kaldırıldı.");
+                } catch (err: any) {
+                  showToast(err?.message || "I²C cihazı kaldırılamadı.");
+                }
+              }}
+              onCalibrateI2C={async (address) => {
+                try {
+                  await apiPost("/api/v1/i2c/calibrate", { address, command: "status" }, token);
+                  await refreshLive(token);
+                  showToast("I²C kalibrasyon komutu gönderildi.");
+                } catch (err: any) {
+                  showToast(err?.message || "Kalibrasyon başarısız.");
                 }
               }}
             />
