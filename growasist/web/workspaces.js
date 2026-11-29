@@ -204,13 +204,13 @@ async function openCameraSnapshot(deviceId, channelId) {
 }
 
 function connectionDescription(type) {
-  return ({shelly:"Shelly cihazına yerel ağdan doğrudan bağlanır.",shelly_cloud:"Shelly H&T Gen3 gibi uyku modundaki sensörleri butona basmadan Shelly Cloud üzerinden okur.",kasa:"Tapo ve Kasa cihazlarına yerel ağdan bağlanır. Bazı modeller hesap bilgisi ister.",camera:"ONVIF destekli kamerayı veya adresini bildiğin kamera yayınını bağlar.",dreo:"Dreo bulut hesabınla nemlendirici ve fanları bağlar (bölge: US veya EU).",acfreedom:"AC Freedom (Baymak / AUX) bulut hesabınla klimanı bağlar (bölge: EU veya USA).",home_assistant:"Zaten kullandığın başka bir Home Assistant sunucusundaki cihazları buraya aktarır. GrowAsist için gerekli değildir; cihazın bulut bağımlılığını değiştirmez.",mqtt:"MQTT ile veri gönderen cihazları bir mesaj sunucusu üzerinden bağlar. Sunucu ve kanal bilgilerini biliyorsan kullan."})[type] || "";
+  return ({shelly:"Shelly cihazına yerel ağdan doğrudan bağlanır.",kasa:"Tapo ve Kasa cihazlarına yerel ağdan bağlanır. Bazı modeller hesap bilgisi ister.",camera:"ONVIF destekli kamerayı veya adresini bildiğin kamera yayınını bağlar.",dreo:"Dreo bulut hesabınla nemlendirici ve fanları bağlar (bölge: US veya EU).",acfreedom:"AC Freedom (Baymak / AUX) bulut hesabınla klimanı bağlar (bölge: EU veya USA).",home_assistant:"Zaten kullandığın başka bir Home Assistant sunucusundaki cihazları buraya aktarır. GrowAsist için gerekli değildir; cihazın bulut bağımlılığını değiştirmez.",mqtt:"MQTT ile veri gönderen cihazları bir mesaj sunucusu üzerinden bağlar. Sunucu ve kanal bilgilerini biliyorsan kullan."})[type] || "";
 }
 
 function openIoTAddDialog() {
   const catalog = state.support_catalog?.iot || [];
   const choices = (types) => types.map((type) => catalog.find((c) => c.type === type)).filter(Boolean).map((c) => `<button type="button" class="connection-choice" data-add-connection="${html(c.type)}"><b>${html(c.name)}</b><small>${html(connectionDescription(c.type))}</small><span aria-hidden="true">→</span></button>`).join("");
-  openDialog({kicker:"IoT cihazları",title:"Cihaz ekle",submitLabel:"Kapat",body:`<p class="ga-muted">Cihazın türünü seç. Ağda bulunan bir cihazın adresi kendi satırından otomatik doldurulur.</p><div class="connection-choices">${choices(["shelly","shelly_cloud","kasa","camera","dreo","acfreedom"])}</div><details class="advanced-settings"><summary>Gelişmiş bağlantılar · isteğe bağlı</summary><div class="connection-choices">${choices(["home_assistant","mqtt"])}</div></details>`,onSubmit:async () => dialog.close()});
+  openDialog({kicker:"IoT cihazları",title:"Cihaz ekle",submitLabel:"Kapat",body:`<p class="ga-muted">Cihazın türünü seç. Ağda bulunan bir cihazın adresi kendi satırından otomatik doldurulur.</p><div class="connection-choices">${choices(["shelly","kasa","camera","dreo","acfreedom"])}</div><details class="advanced-settings"><summary>Gelişmiş bağlantılar · isteğe bağlı</summary><div class="connection-choices">${choices(["home_assistant","mqtt"])}</div></details>`,onSubmit:async () => dialog.close()});
   dialogBody.querySelectorAll("[data-add-connection]").forEach((b) => b.onclick = () => openConnectionDialog(b.dataset.addConnection));
 }
 
@@ -234,7 +234,7 @@ function bindConnectionSettings(panel) {
 function openConnectionDialog(type, existing = {}) {
   const catalog = state.support_catalog.iot.find((item) => item.type === type);
   if (!catalog) return;
-  const labels = {name:"Bağlantı adı",host:"Cihaz / sunucu IP adresi",port:"Bağlantı noktası",username:["kasa","dreo","acfreedom"].includes(type) ? "Hesap e-postası" : "Kullanıcı adı",password:"Parola",region:"Bölge (EU / US)",url:type === "shelly_cloud" ? "Shelly Cloud Sunucusu (ör. https://shelly-103-eu.shelly.cloud)" : "Home Assistant adresi",token:type === "shelly_cloud" ? "Authorization Cloud Key" : "Uzun ömürlü erişim anahtarı",snapshot_url:"Anlık görüntü adresi",onvif_url:"ONVIF servis adresi",rtsp_url:"RTSP yayın adresi",profile_token:"Kamera profil kimliği"};
+  const labels = {name:"Bağlantı adı",host:"Cihaz / sunucu IP adresi",port:"Bağlantı noktası",username:["kasa","dreo","acfreedom"].includes(type) ? "Hesap e-postası" : "Kullanıcı adı",password:"Parola",region:"Bölge (EU / US)",url:"Home Assistant adresi",token:"Uzun ömürlü erişim anahtarı",snapshot_url:"Anlık görüntü adresi",onvif_url:"ONVIF servis adresi",rtsp_url:"RTSP yayın adresi",profile_token:"Kamera profil kimliği"};
   const fields = ["name", ...catalog.fields];
   openDialog({kicker:"Cihaz bağlantısı",title:catalog.name,submitLabel:"Bağlantıyı kaydet",body:`<p class="ga-muted">${html(connectionDescription(type))}</p><div class="dialog-grid">${fields.map((key) => {
     if (key === "tls") return `<label class="ga-checkbox"><input type="checkbox" name="tls" ${existing.tls ? "checked" : ""}><span>Şifreli MQTT bağlantısı (TLS)</span></label>`;
