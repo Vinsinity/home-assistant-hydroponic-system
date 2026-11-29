@@ -270,6 +270,37 @@ export function mapBackendToOsState(bootstrap: any, cockpit: any): GrowOsState {
       corner: String(d.corner || d.zone || ""),
     }));
 
+  const iotDevices = devicesList
+    .filter((d: any) => String(d.adapter || d.transport || "").toLowerCase() !== "i2c")
+    .map((d: any) => {
+      const devReadings = telemetryList
+        .filter((r: any) => r.device_id === d.id)
+        .map((r: any) => ({
+          channelId: String(r.channel_id || ""),
+          name: String(r.name || r.channel_id || ""),
+          value: r.value,
+          unit: String(r.unit || ""),
+          kind: String(r.kind || "sensor"),
+          controllable: Boolean(r.controllable),
+          quality: String(r.quality || "unavailable"),
+        }));
+      const conn = (Array.isArray(bootstrap?.connections) ? bootstrap.connections : []).find(
+        (c: any) => String(c.id) === String(d.connection_id || "")
+      );
+      return {
+        id: String(d.id),
+        name: String(d.name || d.id),
+        adapter: String(d.adapter || conn?.type || "iot"),
+        model: String(d.model || ""),
+        host: String(d.host || conn?.device_host || conn?.host || ""),
+        role: String(d.role || "unassigned"),
+        corner: String(d.corner || d.zone || ""),
+        connectionId: String(d.connection_id || ""),
+        online: devReadings.some((r) => r.quality === "valid") || Boolean(d.verified),
+        readings: devReadings,
+      };
+    });
+
   const connections = (Array.isArray(bootstrap?.connections) ? bootstrap.connections : []).map((c: any) => ({
     id: String(c.id),
     type: String(c.type || ""),
@@ -457,6 +488,7 @@ export function mapBackendToOsState(bootstrap: any, cockpit: any): GrowOsState {
     switches,
     i2cDevices,
     iotCandidates,
+    iotDevices,
     envSensors,
     connections,
     cameras,

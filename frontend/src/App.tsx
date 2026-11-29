@@ -11,6 +11,7 @@ import {
   Menu,
   Sliders,
   Sparkles,
+  Wifi,
 } from "lucide-react";
 import {
   apiGet,
@@ -25,6 +26,7 @@ import { CockpitView } from "./views/CockpitView";
 import { GrowView } from "./views/GrowView";
 import { AutomationView } from "./views/AutomationView";
 import { MonitoringView } from "./views/MonitoringView";
+import { IoTDevicesView } from "./views/IoTDevicesView";
 import { LibraryView } from "./views/LibraryView";
 import { OnboardingModal } from "./components/OnboardingModal";
 
@@ -33,6 +35,7 @@ const NAV_ITEMS: Array<{ id: NavSection; label: string; icon: typeof Gauge }> = 
   { id: "grow", label: "Yetiştirme", icon: BookOpen },
   { id: "automation", label: "Otomasyon & Dozaj", icon: FlaskConical },
   { id: "monitoring", label: "İzleme & Donanım", icon: Activity },
+  { id: "iot", label: "IoT Cihazları", icon: Wifi },
   { id: "library", label: "Kütüphane & Ayarlar", icon: Sliders },
 ];
 
@@ -70,6 +73,7 @@ const INITIAL_EMPTY_STATE: GrowOsState = {
   switches: [],
   i2cDevices: [],
   iotCandidates: [],
+  iotDevices: [],
   envSensors: [],
   connections: [],
   cameras: [],
@@ -97,7 +101,7 @@ function parseRoute(pathname: string): AppRoute {
   const second = parts[1] || "";
 
   const section: NavSection =
-    first === "grow" || first === "automation" || first === "monitoring" || first === "library"
+    first === "grow" || first === "automation" || first === "monitoring" || first === "iot" || first === "library"
       ? first
       : "cockpit";
 
@@ -111,7 +115,7 @@ function parseRoute(pathname: string): AppRoute {
 }
 
 function buildPath(section: NavSection, subtab?: string): string {
-  if (section === "cockpit" || section === "automation") return `/${section}`;
+  if (section === "cockpit" || section === "automation" || section === "iot") return `/${section}`;
   if (subtab) return `/${section}/${subtab}`;
   if (section === "grow") return "/grow/journal";
   if (section === "monitoring") return "/monitoring/telemetry";
@@ -283,11 +287,11 @@ export function App() {
     }
   };
 
-  const handleAssignCornerSensor = async (corner: CornerSlot, deviceId: string) => {
+  const handleAssignCornerSensor = async (corner: CornerSlot | "", deviceId: string) => {
     try {
       await apiPost("/api/v1/devices/corner", { device_id: deviceId, corner }, token);
       await refreshLive(token);
-      showToast(`${corner.toUpperCase()} köşesi güncellendi.`);
+      showToast(corner ? `${corner.toUpperCase()} köşesi güncellendi.` : "Köşe ataması kaldırıldı.");
     } catch (err: any) {
       showToast(err?.message || "Köşe ataması kaydedilemedi.");
     }
@@ -345,8 +349,12 @@ export function App() {
       subtitle: "Işık takvimi, VPD kuralları ve EZO-PMP günlük dozaj bütçesi",
     },
     monitoring: {
-      title: "İzleme & Donanım Kapsaması",
-      subtitle: "Canlı ONVIF kameralar ve minimum 1 / önerilen 4 köşe harici ortam sensör ağı",
+      title: "İzleme & Yerel I²C Donanımı",
+      subtitle: "Canlı telemetri, ONVIF kameralar ve Pi'ye bağlı yerel I²C sensör/pompalar",
+    },
+    iot: {
+      title: "Wi-Fi & Ağ IoT Cihazları",
+      subtitle: "Shelly, Dreo, ACFreedom (Baymak), Tapo ve kameralar için tek merkezden ekleme ve entity kontrolü",
     },
     library: {
       title: "Kütüphane & Sistem Ayarları",
@@ -375,7 +383,9 @@ export function App() {
                 ? state.alarms.length
                 : item.id === "monitoring"
                   ? `${state.coverage.external_device_count}/4`
-                  : null;
+                  : item.id === "iot"
+                    ? state.iotDevices.length
+                    : null;
             return (
               <button
                 key={item.id}
@@ -615,12 +625,98 @@ export function App() {
               }}
               onRemoveConnection={async (connectionId) => {
                 try {
-                  await apiPost("/api/v1/connections/remove", { id: connectionId }, token);
+                  await apiPost("/api/v1/connections/remove", { connection_id: connectionId, id: connectionId }, token);
                   await refreshLive(token);
                   showToast("Bağlantı silindi.");
                 } catch (err: any) {
                   showToast(err?.message || "Bağlantı silinemedi.");
                 }
+              }}
+            />
+          )}
+          {section === "iot" && (
+            <IoTDevicesView
+              data={state}
+              token={token}
+              onDiscoverNetwork={async () => {
+                try {
+                  await apiPost("/api/v1/network/discover", { timeout: 4, mode: "iot" }, token);
+                  await refreshLive(token);
+                  showToast("Yerel ağ tarandı.");
+                } catch (err: any) {
+                  showToast(err?.message || "Ağ taraması başarısız.");
+                }
+              }}
+              onEnrollNetwork={async (candidateId, role) => {
+                try {
+                  await apiPost("/api/v1/network/enroll", { candidate_id: candidateId, role, confirm_identity: true }, token);
+                  await refreshLive(token);
+                  showToast("IoT cihazı sisteme eklendi.");
+                } catch (err: any) {
+                  showToast(err?.message || "IoT cihazı eklenemedi.");
+                }
+              }}
+              onRemoveDevice={async (deviceId, connectionId) => {
+                try {
+                  await apiPost("/api/v1/network/remove", { device_id: deviceId }, token);
+                  if (connectionId) {
+                    await apiPost("/api/v1/connections/remove", { connection_id: connectionId, id: connectionId }, token).catch(() => {});
+                  }
+                  await refreshLive(token);
+                  showToast("IoT cihazı kaldırıldı.");
+                } catch (err: any) {
+                  showToast(err?.message || "IoT cihazı kaldırılamadı.");
+                }
+              }}
+              onSaveConnection={async (payload) => {
+                try {
+                  const saved = await apiPost<any>("/api/v1/connections/save", payload, token);
+                  const connId = saved?.id || saved?.connection?.id;
+                  if (connId) {
+                    const disc = await apiPost<any>("/api/v1/connections/discover", { connection_id: connId }, token).catch(() => null);
+                    const ids = Array.isArray(disc?.devices) ? disc.devices.map((d: any) => d.id).filter(Boolean) : [];
+                    if (ids.length > 0) {
+                      await apiPost("/api/v1/connections/enroll", { connection_id: connId, device_ids: ids }, token);
+                    }
+                  }
+                  await refreshLive(token);
+                  showToast("IoT cihazı eklendi ve entityleri tarandı.");
+                } catch (err: any) {
+                  showToast(err?.message || "IoT cihazı eklenemedi.");
+                }
+              }}
+              onDiscoverConnection={async (connectionId) => {
+                try {
+                  const disc = await apiPost<any>("/api/v1/connections/discover", { connection_id: connectionId }, token);
+                  const ids = Array.isArray(disc?.devices) ? disc.devices.map((d: any) => d.id).filter(Boolean) : [];
+                  if (ids.length > 0) {
+                    await apiPost("/api/v1/connections/enroll", { connection_id: connectionId, device_ids: ids }, token);
+                  }
+                  await refreshLive(token);
+                  showToast("Cihaz entityleri güncellendi.");
+                } catch (err: any) {
+                  showToast(err?.message || "Cihaz taranamadı.");
+                }
+              }}
+              onSwitchDevice={async (deviceId, channelId, on) => {
+                try {
+                  await apiPost("/api/v1/devices/switch", { device_id: deviceId, channel_id: channelId, on, confirmed: true }, token);
+                  await refreshLive(token);
+                } catch (err: any) {
+                  showToast(err?.message || "Anahtar komutu uygulanamadı.");
+                }
+              }}
+              onControlDevice={async (deviceId, values) => {
+                try {
+                  await apiPost("/api/v1/devices/control", { device_id: deviceId, values }, token);
+                  await refreshLive(token);
+                  showToast("Cihaz ayarı uygulandı.");
+                } catch (err: any) {
+                  showToast(err?.message || "Cihaz ayarı uygulanamadı.");
+                }
+              }}
+              onAssignCorner={async (deviceId, corner) => {
+                await handleAssignCornerSensor(corner, deviceId);
               }}
             />
           )}

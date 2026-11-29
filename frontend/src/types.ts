@@ -3,6 +3,7 @@ export type NavSection =
   | "grow"
   | "automation"
   | "monitoring"
+  | "iot"
   | "library";
 
 export type CornerSlot = "nw" | "ne" | "sw" | "se";
@@ -191,6 +192,29 @@ export interface ChartPoint {
   ec: number;
 }
 
+export interface IoTDeviceReading {
+  channelId: string;
+  name: string;
+  value: unknown;
+  unit: string;
+  kind: string;
+  controllable: boolean;
+  quality: string;
+}
+
+export interface IoTDeviceItem {
+  id: string;
+  name: string;
+  adapter: string;
+  model: string;
+  host: string;
+  role: string;
+  corner: string;
+  connectionId: string;
+  online: boolean;
+  readings: IoTDeviceReading[];
+}
+
 export interface GrowOsState {
   areaName: string;
   dimensions: string;
@@ -218,6 +242,7 @@ export interface GrowOsState {
   switches: SwitchDevice[];
   i2cDevices: I2CDeviceItem[];
   iotCandidates: IoTCandidateItem[];
+  iotDevices: IoTDeviceItem[];
   envSensors: Array<{ id: string; name: string; host: string; corner: string }>;
   connections: ConnectionItem[];
   cameras: CameraDevice[];

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Activity, Cpu, Link2, Plus, RefreshCw, Sliders, Trash2, Wifi } from "lucide-react";
+import { Activity, Cpu, Plus, RefreshCw, Sliders, Trash2 } from "lucide-react";
 import type { CornerSlot, GrowOsState } from "../types";
 import { CornerCoverageCard } from "../components/CornerCoverageCard";
 import { TelemetryChart } from "../components/TelemetryChart";
@@ -36,22 +36,16 @@ export function MonitoringView({
   activeTab,
   onTabChange,
   onAssignCornerSensor,
-  onToggleSwitch,
   onDiscoverI2C,
   onEnrollI2C,
   onRemoveI2C,
   onCalibrateI2C,
   onDiscoverNetwork,
-  onEnrollNetwork,
-  onRemoveNetwork,
   onSaveConnection,
-  onDiscoverConnection,
-  onRemoveConnection,
 }: Props) {
   const tab = activeTab;
   const setTab = onTabChange;
   const [scanningI2c, setScanningI2c] = useState(false);
-  const [scanningNet, setScanningNet] = useState(false);
 
   const [editCorner, setEditCorner] = useState<CornerSlot | null>(null);
   const [devName, setDevName] = useState("Sensirion SCD41 Combo");
@@ -59,7 +53,6 @@ export function MonitoringView({
     "Combo (T+RH+CO₂)" | "Ayrı Sensörler (T + RH + CO₂)" | "T+RH"
   >("Combo (T+RH+CO₂)");
 
-  const [roleDrafts, setRoleDrafts] = useState<Record<string, string>>({});
   const [connOpen, setConnOpen] = useState(false);
   const [connAdapter, setConnAdapter] = useState("shelly");
   const [connName, setConnName] = useState("");
@@ -105,15 +98,6 @@ export function MonitoringView({
     }
   };
 
-  const runNetScan = async () => {
-    setScanningNet(true);
-    try {
-      await onDiscoverNetwork();
-    } finally {
-      setScanningNet(false);
-    }
-  };
-
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
       <div className="subtabs">
@@ -135,7 +119,7 @@ export function MonitoringView({
         </div>
       ) : (
         <div style={{ display: "grid", gap: 18 }}>
-          <div className="grid-equal-2">
+          <div>
             {/* Local I2C Hardware Management */}
             <div className="card">
               <div className="card-head">
@@ -191,176 +175,6 @@ export function MonitoringView({
                   </div>
                 ))
               )}
-            </div>
-
-            {/* IoT Discovery & Enrolled Network Devices */}
-            <div className="card">
-              <div className="card-head" style={{ flexWrap: "wrap" }}>
-                <h3>
-                  <Wifi size={16} />
-                  IoT Cihazları &amp; Ağ Keşfi
-                </h3>
-                <div style={{ display: "flex", gap: 6 }}>
-                  <button className="btn btn-sm" onClick={() => setConnOpen(true)}>
-                    <Plus size={12} /> Bağlantı Ekle
-                  </button>
-                  <button className="btn btn-sm btn-primary" onClick={runNetScan} disabled={scanningNet}>
-                    <RefreshCw size={12} /> {scanningNet ? "Taranıyor..." : "Ağı Keşfet"}
-                  </button>
-                </div>
-              </div>
-
-              {data.iotCandidates.length > 0 && (
-                <div style={{ marginBottom: 14 }}>
-                  <div style={{ fontSize: 11.5, color: "var(--accent-cyan)", fontWeight: 600, marginBottom: 6 }}>
-                    Keşfedilen Adaylar ({data.iotCandidates.length}) · Pilli Shelly H&amp;T uykudaysa düğmesine 1 kez basıp tarayın
-                  </div>
-                  {data.iotCandidates.map((cand) => (
-                    <div key={cand.id} className="list-row">
-                      <div>
-                        <strong style={{ fontSize: 13 }}>{cand.name}</strong>
-                        <div style={{ fontSize: 11.5, color: "var(--text-muted)" }}>
-                          {cand.vendor} {cand.model} · {cand.host}
-                        </div>
-                      </div>
-                      <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                        <select
-                          className="input"
-                          style={{ width: "auto", padding: "4px 6px", fontSize: 11.5 }}
-                          value={roleDrafts[cand.id] || cand.role || "switch"}
-                          onChange={(e) => setRoleDrafts((p) => ({ ...p, [cand.id]: e.target.value }))}
-                        >
-                          <option value="switch">Anahtar / Priz</option>
-                          <option value="light_dimmer">Işık / Dimmer</option>
-                          <option value="environment_sensor">Harici Ortam Sensörü</option>
-                          <option value="co2_sensor">CO₂ Sensörü</option>
-                          <option value="humidifier">Nemlendirici</option>
-                          <option value="camera">Kamera</option>
-                        </select>
-                        <button
-                          className="btn btn-sm btn-primary"
-                          onClick={() => onEnrollNetwork(cand.id, roleDrafts[cand.id] || cand.role || "switch")}
-                        >
-                          Ekle
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              {data.switches.map((sw) => (
-                <div key={sw.id} className="list-row">
-                  <div>
-                    <strong style={{ fontSize: 13.5 }}>{sw.name}</strong>
-                    <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
-                      {sw.adapter} · {sw.role}
-                      {sw.level !== undefined ? ` · %${sw.level}` : ""}
-                      {sw.powerWatts !== undefined ? ` · ${sw.powerWatts} W` : ""}
-                      {sw.adapter.toLowerCase().includes("dreo") ? " · Dahili nem referans dışı" : ""}
-                    </div>
-                  </div>
-                  <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                    <button
-                      className={`btn btn-sm ${sw.state ? "btn-primary" : ""}`}
-                      onClick={() => onToggleSwitch(sw.id)}
-                    >
-                      {sw.state ? "Açık" : "Kapalı"}
-                    </button>
-                    <button
-                      className="btn btn-sm"
-                      style={{ color: "var(--accent-red)" }}
-                      onClick={() => onRemoveNetwork(sw.id)}
-                      aria-label="Cihazı Kaldır"
-                    >
-                      <Trash2 size={12} />
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Saved Connections & Corner Sensor Mapping */}
-          <div className="grid-equal-2">
-            <div className="card">
-              <div className="card-head">
-                <h3>
-                  <Link2 size={16} />
-                  Kayıtlı Bağlantılar ({data.connections.length})
-                </h3>
-                <button className="btn btn-sm btn-primary" onClick={() => setConnOpen(true)}>
-                  <Plus size={12} /> Yeni Bağlantı
-                </button>
-              </div>
-              {data.connections.length === 0 ? (
-                <p style={{ color: "var(--text-muted)", fontSize: 13 }}>
-                  Henüz manuel bağlantı eklenmedi (Shelly, Tapo, Dreo, ONVIF, MQTT).
-                </p>
-              ) : (
-                data.connections.map((c) => (
-                  <div key={c.id} className="list-row">
-                    <div>
-                      <strong style={{ fontSize: 13 }}>{c.name}</strong>
-                      <div style={{ fontSize: 11.5, color: "var(--text-muted)" }}>
-                        {c.type} · {c.host}
-                      </div>
-                    </div>
-                    <div style={{ display: "flex", gap: 6 }}>
-                      <button className="btn btn-sm" onClick={() => onDiscoverConnection(c.id)}>
-                        Cihazları Bul
-                      </button>
-                      <button
-                        className="btn btn-sm"
-                        style={{ color: "var(--accent-red)" }}
-                        onClick={() => onRemoveConnection(c.id)}
-                      >
-                        <Trash2 size={12} />
-                      </button>
-                    </div>
-                  </div>
-                ))
-              )}
-            </div>
-
-            <div className="card">
-              <div className="card-head">
-                <h3>
-                  <Cpu size={16} />
-                  4 Köşe Harici Ortam Sensör Atamaları
-                </h3>
-              </div>
-              {data.coverage.corners.map((c) => (
-                <div key={c.corner} className="list-row">
-                  <div>
-                    <strong style={{ fontSize: 13 }}>{c.cornerLabel}</strong>
-                    <div style={{ fontSize: 11.5, color: "var(--text-muted)" }}>
-                      {c.deviceName} · {c.connectionType}
-                    </div>
-                  </div>
-                  <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                    <span className={`pill ${c.quality === "valid" ? "ok" : "warn"}`}>
-                      {c.quality === "valid"
-                        ? "Çevrimiçi"
-                        : c.deviceName !== "Atanmadı"
-                        ? "Veri Bekleniyor"
-                        : "Boş"}
-                    </span>
-                    <button
-                      className="btn btn-sm"
-                      onClick={() => {
-                        const current = data.envSensors.find(
-                          (s) => s.corner.toLowerCase() === c.corner || s.name === c.deviceName
-                        );
-                        setEditCorner(c.corner);
-                        setDevName(current?.id || data.envSensors[0]?.id || "");
-                      }}
-                    >
-                      <Plus size={12} /> Ata
-                    </button>
-                  </div>
-                </div>
-              ))}
             </div>
           </div>
         </div>
