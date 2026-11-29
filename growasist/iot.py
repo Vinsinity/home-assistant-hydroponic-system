@@ -6,7 +6,7 @@ No discovery/enrolment/polling function sends an actuator command.
 """
 from __future__ import annotations
 
-from .adapters import acfreedom, camera, dreo, home_assistant, kasa, mqtt, shelly
+from .adapters import acfreedom, camera, dreo, home_assistant, kasa, mqtt, shelly, shelly_cloud
 from .adapters.common import AdapterError, reading
 
 
@@ -15,6 +15,9 @@ def connector_catalog() -> list[dict]:
         {"type": "shelly", "name": "Shelly yerel", "kinds": ["sensor", "switch"], "local": True,
          "fields": ["host", "port", "username", "password"], "credential_fields": ["password"],
          "qualification": "Gen1 HTTP ve Gen2+ RPC; cihazın döndürdüğü kanallar"},
+        {"type": "shelly_cloud", "name": "Shelly Cloud (H&T Gen3 / Pilli Sensörler)", "kinds": ["sensor"], "local": False,
+         "fields": ["url", "token"], "credential_fields": ["token"],
+         "qualification": "Butona basmadan Shelly Cloud Auth Key üzerinden H&T Gen3 sıcaklık ve nem verisi çeker"},
         {"type": "kasa", "name": "TP-Link / Tapo / Kasa", "kinds": ["sensor", "switch"], "local": True,
          "fields": ["host", "username", "password"], "credential_fields": ["username", "password"],
          "qualification": "python-kasa tarafından tanınan model ve firmware; bazı cihazlarda hesap bilgisi gerekir"},
@@ -52,7 +55,7 @@ def _type(device: dict, connection: dict) -> str:
     return ""
 
 
-_ADAPTERS = {"shelly": shelly, "kasa": kasa, "home_assistant": home_assistant, "mqtt": mqtt, "camera": camera, "dreo": dreo, "acfreedom": acfreedom}
+_ADAPTERS = {"shelly": shelly, "shelly_cloud": shelly_cloud, "kasa": kasa, "home_assistant": home_assistant, "mqtt": mqtt, "camera": camera, "dreo": dreo, "acfreedom": acfreedom}
 
 
 def _adapter(device: dict, connection: dict):

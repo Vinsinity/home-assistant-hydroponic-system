@@ -455,7 +455,7 @@ class TelemetryStore:
 class ConnectionStore:
     """Keep credentials out of application state, bootstrap payloads and logs."""
 
-    TYPES = {"shelly", "kasa", "home_assistant", "mqtt", "camera", "dreo", "acfreedom"}
+    TYPES = {"shelly", "shelly_cloud", "kasa", "home_assistant", "mqtt", "camera", "dreo", "acfreedom"}
     SECRET_FIELDS = {"password", "token", "snapshot_url", "rtsp_url", "onvif_url"}
 
     def __init__(self, telemetry: TelemetryStore) -> None:
