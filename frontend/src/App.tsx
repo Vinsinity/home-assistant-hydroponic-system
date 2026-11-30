@@ -618,100 +618,7 @@ export function App() {
             <MonitoringView
               data={state}
               token={token}
-              activeTab={route.monitoringTab}
-              onTabChange={(t) => navigate("monitoring", t)}
-              onAssignCornerSensor={handleAssignCornerSensor}
-              onToggleSwitch={handleToggleSwitch}
-              onDiscoverI2C={async () => {
-                try {
-                  await apiPost("/api/v1/i2c/discover", { automatic: false }, token);
-                  await refreshLive(token);
-                  showToast("I²C veri yolu tarandı.");
-                } catch (err: any) {
-                  showToast(err?.message || "I²C taraması başarısız.");
-                }
-              }}
-              onEnrollI2C={async (candidateId, driver) => {
-                try {
-                  await apiPost("/api/v1/i2c/enroll", { candidate_id: candidateId, driver }, token);
-                  await refreshLive(token);
-                  showToast("I²C cihazı sisteme eklendi.");
-                } catch (err: any) {
-                  showToast(err?.message || "I²C cihazı eklenemedi.");
-                }
-              }}
-              onRemoveI2C={async (address) => {
-                try {
-                  await apiPost("/api/v1/i2c/remove", { address }, token);
-                  await refreshLive(token);
-                  showToast("I²C cihazı kaldırıldı.");
-                } catch (err: any) {
-                  showToast(err?.message || "I²C cihazı kaldırılamadı.");
-                }
-              }}
-              onCalibrateI2C={async (address) => {
-                try {
-                  await apiPost("/api/v1/i2c/calibrate", { address, command: "status" }, token);
-                  await refreshLive(token);
-                  showToast("I²C kalibrasyon komutu gönderildi.");
-                } catch (err: any) {
-                  showToast(err?.message || "Kalibrasyon başarısız.");
-                }
-              }}
-              onDiscoverNetwork={async () => {
-                try {
-                  await apiPost("/api/v1/network/discover", { timeout: 4, mode: "iot" }, token);
-                  await refreshLive(token);
-                  showToast("Yerel ağ tarandı.");
-                } catch (err: any) {
-                  showToast(err?.message || "Ağ taraması başarısız.");
-                }
-              }}
-              onEnrollNetwork={async (candidateId, role) => {
-                try {
-                  await apiPost("/api/v1/network/enroll", { candidate_id: candidateId, role, confirm_identity: true }, token);
-                  await refreshLive(token);
-                  showToast("IoT cihazı sisteme eklendi.");
-                } catch (err: any) {
-                  showToast(err?.message || "IoT cihazı eklenemedi.");
-                }
-              }}
-              onRemoveNetwork={async (deviceId) => {
-                try {
-                  await apiPost("/api/v1/network/remove", { device_id: deviceId }, token);
-                  await refreshLive(token);
-                  showToast("IoT cihazı kaldırıldı.");
-                } catch (err: any) {
-                  showToast(err?.message || "IoT cihazı kaldırılamadı.");
-                }
-              }}
-              onSaveConnection={async (payload) => {
-                try {
-                  await apiPost("/api/v1/connections/save", payload, token);
-                  await refreshLive(token);
-                  showToast("Bağlantı kaydedildi.");
-                } catch (err: any) {
-                  showToast(err?.message || "Bağlantı kaydedilemedi.");
-                }
-              }}
-              onDiscoverConnection={async (connectionId) => {
-                try {
-                  await apiPost("/api/v1/connections/discover", { connection_id: connectionId }, token);
-                  await refreshLive(token);
-                  showToast("Bağlantı cihazları tarandı.");
-                } catch (err: any) {
-                  showToast(err?.message || "Bağlantı taranamadı.");
-                }
-              }}
-              onRemoveConnection={async (connectionId) => {
-                try {
-                  await apiPost("/api/v1/connections/remove", { connection_id: connectionId, id: connectionId }, token);
-                  await refreshLive(token);
-                  showToast("Bağlantı silindi.");
-                } catch (err: any) {
-                  showToast(err?.message || "Bağlantı silinemedi.");
-                }
-              }}
+              onNavigate={(sec) => navigate(sec)}
             />
           )}
           {section === "local" && (
@@ -792,10 +699,11 @@ export function App() {
               onSaveConnection={async (payload) => {
                 try {
                   const saved = await apiPost<any>("/api/v1/connections/save", payload, token);
-                  const connId = saved?.id || saved?.connection?.id;
+                  const connId = saved?.result?.id || saved?.id || saved?.connection?.id;
                   if (connId) {
                     const disc = await apiPost<any>("/api/v1/connections/discover", { connection_id: connId }, token).catch(() => null);
-                    const ids = Array.isArray(disc?.devices) ? disc.devices.map((d: any) => d.id).filter(Boolean) : [];
+                    const list = disc?.result?.devices || disc?.devices;
+                    const ids = Array.isArray(list) ? list.map((d: any) => d.id).filter(Boolean) : [];
                     if (ids.length > 0) {
                       await apiPost("/api/v1/connections/enroll", { connection_id: connId, device_ids: ids }, token);
                     }
@@ -809,7 +717,8 @@ export function App() {
               onDiscoverConnection={async (connectionId) => {
                 try {
                   const disc = await apiPost<any>("/api/v1/connections/discover", { connection_id: connectionId }, token);
-                  const ids = Array.isArray(disc?.devices) ? disc.devices.map((d: any) => d.id).filter(Boolean) : [];
+                  const list = disc?.result?.devices || disc?.devices;
+                  const ids = Array.isArray(list) ? list.map((d: any) => d.id).filter(Boolean) : [];
                   if (ids.length > 0) {
                     await apiPost("/api/v1/connections/enroll", { connection_id: connectionId, device_ids: ids }, token);
                   }
