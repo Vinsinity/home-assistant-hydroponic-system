@@ -176,12 +176,20 @@ export function App() {
   const refreshLive = useCallback(async (authToken: string) => {
     setBusyCount((c) => c + 1);
     try {
-      const [bootstrap, cockpit, historyRes] = await Promise.all([
+      const [bootstrap, cockpit, hTemp, hRh, hPh, hEc] = await Promise.all([
         apiGet<any>("/api/v1/bootstrap", authToken),
         apiGet<any>("/api/v1/cockpit", authToken),
-        apiGet<any>("/api/v1/telemetry/history?hours=24&limit=800", authToken).catch(() => ({ samples: [] })),
+        apiGet<any>("/api/v1/telemetry/history?hours=24&channel_id=air_temperature&limit=600", authToken).catch(() => ({ samples: [] })),
+        apiGet<any>("/api/v1/telemetry/history?hours=24&channel_id=humidity&limit=600", authToken).catch(() => ({ samples: [] })),
+        apiGet<any>("/api/v1/telemetry/history?hours=24&channel_id=ph&limit=600", authToken).catch(() => ({ samples: [] })),
+        apiGet<any>("/api/v1/telemetry/history?hours=24&channel_id=ec&limit=600", authToken).catch(() => ({ samples: [] })),
       ]);
-      const samples = Array.isArray(historyRes?.samples) ? historyRes.samples : [];
+      const samples = [
+        ...(Array.isArray(hTemp?.samples) ? hTemp.samples : []),
+        ...(Array.isArray(hRh?.samples) ? hRh.samples : []),
+        ...(Array.isArray(hPh?.samples) ? hPh.samples : []),
+        ...(Array.isArray(hEc?.samples) ? hEc.samples : []),
+      ];
       bootstrapRef.current = bootstrap;
       historyRef.current = samples;
       setState(mapBackendToOsState(bootstrap, cockpit, samples));

@@ -113,7 +113,7 @@ export function MonitoringView({
 
       {tab === "telemetry" ? (
         <div style={{ display: "grid", gap: 18 }}>
-          <TelemetryChart data={data.chart24h} />
+          <TelemetryChart data={data.chart24h} metrics={data.metrics} />
           <CornerCoverageCard coverage={data.coverage} onOpenDevices={() => setTab("devices")} />
           <CameraGridCard cameras={data.cameras} token={token} onOpenNetworkDiscover={() => setTab("devices")} />
         </div>

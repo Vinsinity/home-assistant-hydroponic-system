@@ -250,7 +250,7 @@ export function CockpitView({ data, token, onNavigate, onToggleSwitch, onQuickNo
           {/* 2-Column Core: Corner Coverage + 24h Trend */}
           <div className="grid-2">
             <CornerCoverageCard coverage={data.coverage} onOpenDevices={() => onNavigate("iot")} />
-            <TelemetryChart data={data.chart24h} />
+            <TelemetryChart data={data.chart24h} metrics={data.metrics} />
           </div>
         </>
       )}
