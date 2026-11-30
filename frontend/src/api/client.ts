@@ -64,7 +64,7 @@ export async function getShellyWatchStatus(token: string): Promise<ShellyWatchSt
 /**
  * Maps live /api/v1/bootstrap + /api/v1/cockpit responses into the unified GrowOsState model.
  */
-export function mapBackendToOsState(bootstrap: any, cockpit: any): GrowOsState {
+export function mapBackendToOsState(bootstrap: any, cockpit: any, historySamples: any[] = []): GrowOsState {
   const areaObj = bootstrap?.growing_area || {};
   const areaMap = bootstrap?.tracking?.areas || {};
   const areaId = bootstrap?.tracking?.single_area_id || Object.keys(areaMap)[0] || "";
@@ -466,6 +466,51 @@ export function mapBackendToOsState(bootstrap: any, cockpit: any): GrowOsState {
     };
   });
 
+  const buildChart24h = (samples: any[]) => {
+    if (!Array.isArray(samples) || samples.length === 0) return [];
+    const buckets = new Map<
+      string,
+      { ts: number; label: string; temp: number[]; rh: number[]; co2: number[]; ph: number[]; ec: number[] }
+    >();
+    for (const s of samples) {
+      if (s?.quality !== "valid" || typeof s?.value !== "number") continue;
+      const tMs = Date.parse(String(s.observed_at || s.received_at || ""));
+      if (!Number.isFinite(tMs)) continue;
+      const bucketMs = Math.floor(tMs / (30 * 60 * 1000)) * (30 * 60 * 1000);
+      const d = new Date(bucketMs);
+      const label = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+      const key = String(bucketMs);
+      const entry = buckets.get(key) || { ts: bucketMs, label, temp: [], rh: [], co2: [], ph: [], ec: [] };
+      const ch = String(s.channel_id || "").toLowerCase();
+      if (ch === "air_temperature" || ch === "temperature") entry.temp.push(s.value);
+      else if (ch === "humidity" || ch === "rh") entry.rh.push(s.value);
+      else if (ch === "co2") entry.co2.push(s.value);
+      else if (ch === "ph") entry.ph.push(s.value);
+      else if (ch === "ec") entry.ec.push(s.value);
+      buckets.set(key, entry);
+    }
+    const avg = (arr: number[], fallback: number) =>
+      arr.length ? Number((arr.reduce((a, b) => a + b, 0) / arr.length).toFixed(2)) : fallback;
+    return Array.from(buckets.values())
+      .sort((a, b) => a.ts - b.ts)
+      .slice(-48)
+      .map((b) => {
+        const temp = avg(b.temp, 24);
+        const rh = avg(b.rh, 55);
+        const svp = 0.6108 * Math.exp((17.27 * temp) / (temp + 237.3));
+        const vpd = Number((svp * (1 - rh / 100)).toFixed(2));
+        return {
+          time: b.label,
+          temp,
+          rh,
+          vpd,
+          co2: avg(b.co2, 0),
+          ph: avg(b.ph, 0),
+          ec: avg(b.ec, 0),
+        };
+      });
+  };
+
   return {
     areaName: String(area.name || "Yetiştirme Alanı"),
     dimensions: dims.width_cm
@@ -516,6 +561,6 @@ export function mapBackendToOsState(bootstrap: any, cockpit: any): GrowOsState {
     genetics,
     nutrients,
     profiles,
-    chart24h: [],
+    chart24h: buildChart24h(historySamples),
   };
 }

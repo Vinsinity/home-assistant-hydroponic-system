@@ -171,16 +171,20 @@ export function App() {
   };
 
   const bootstrapRef = useRef<any>(null);
+  const historyRef = useRef<any[]>([]);
 
   const refreshLive = useCallback(async (authToken: string) => {
     setBusyCount((c) => c + 1);
     try {
-      const [bootstrap, cockpit] = await Promise.all([
+      const [bootstrap, cockpit, historyRes] = await Promise.all([
         apiGet<any>("/api/v1/bootstrap", authToken),
         apiGet<any>("/api/v1/cockpit", authToken),
+        apiGet<any>("/api/v1/telemetry/history?hours=24&limit=800", authToken).catch(() => ({ samples: [] })),
       ]);
+      const samples = Array.isArray(historyRes?.samples) ? historyRes.samples : [];
       bootstrapRef.current = bootstrap;
-      setState(mapBackendToOsState(bootstrap, cockpit));
+      historyRef.current = samples;
+      setState(mapBackendToOsState(bootstrap, cockpit, samples));
       setAuthError("");
     } finally {
       setBusyCount((c) => Math.max(0, c - 1));
@@ -219,7 +223,7 @@ export function App() {
             if (!dataLine || !bootstrapRef.current) continue;
             try {
               const cockpit = JSON.parse(dataLine.slice(5).trim());
-              setState(mapBackendToOsState(bootstrapRef.current, cockpit));
+              setState(mapBackendToOsState(bootstrapRef.current, cockpit, historyRef.current));
             } catch {
               // ignore malformed SSE frame
             }
