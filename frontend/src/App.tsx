@@ -812,55 +812,6 @@ export function App() {
                   showToast(err?.message || "Profil güncellenemedi.");
                 }
               }}
-              onSeedCannabisProfiles={async () => {
-                try {
-                  const presets = [
-                    {
-                      profile_id: "cannabis_photo_rdwc",
-                      values: {
-                        name: "Cannabis · Photoperiod (RDWC)",
-                        stages: {
-                          germination: { enabled: true, days: 7, day_temperature: 25.0, night_temperature: 22.0, humidity: 72, vpd: 0.75, ph_min: 5.6, ph_max: 6.0, ec_min: 0.4, ec_max: 0.7, water_temperature: 20.0, photoperiod: 18 },
-                          early_veg: { enabled: true, days: 14, day_temperature: 25.5, night_temperature: 21.0, humidity: 65, vpd: 0.95, ph_min: 5.6, ph_max: 6.0, ec_min: 1.0, ec_max: 1.4, water_temperature: 19.5, photoperiod: 18 },
-                          veg: { enabled: true, days: 21, day_temperature: 25.5, night_temperature: 21.0, humidity: 60, vpd: 1.10, ph_min: 5.7, ph_max: 6.1, ec_min: 1.5, ec_max: 1.9, water_temperature: 19.5, photoperiod: 18 },
-                          bloom: { enabled: true, days: 56, day_temperature: 24.0, night_temperature: 19.5, humidity: 50, vpd: 1.35, ph_min: 5.8, ph_max: 6.2, ec_min: 1.8, ec_max: 2.3, water_temperature: 19.0, photoperiod: 12 },
-                        },
-                      },
-                    },
-                    {
-                      profile_id: "cannabis_auto_rdwc",
-                      values: {
-                        name: "Cannabis · Autoflower (RDWC)",
-                        stages: {
-                          germination: { enabled: true, days: 7, day_temperature: 25.0, night_temperature: 22.0, humidity: 70, vpd: 0.80, ph_min: 5.6, ph_max: 6.0, ec_min: 0.3, ec_max: 0.6, water_temperature: 20.0, photoperiod: 20 },
-                          early_veg: { enabled: true, days: 12, day_temperature: 25.0, night_temperature: 21.0, humidity: 65, vpd: 0.95, ph_min: 5.6, ph_max: 6.0, ec_min: 0.8, ec_max: 1.2, water_temperature: 19.5, photoperiod: 20 },
-                          veg: { enabled: true, days: 16, day_temperature: 25.0, night_temperature: 21.0, humidity: 58, vpd: 1.15, ph_min: 5.7, ph_max: 6.1, ec_min: 1.2, ec_max: 1.6, water_temperature: 19.5, photoperiod: 20 },
-                          bloom: { enabled: true, days: 45, day_temperature: 24.0, night_temperature: 20.0, humidity: 50, vpd: 1.35, ph_min: 5.8, ph_max: 6.2, ec_min: 1.4, ec_max: 1.8, water_temperature: 19.0, photoperiod: 20 },
-                        },
-                      },
-                    },
-                    {
-                      profile_id: "cannabis_late_bloom_flush",
-                      values: {
-                        name: "Cannabis · Geç Bloom & Flush",
-                        stages: {
-                          germination: { enabled: true, days: 7, day_temperature: 24.5, night_temperature: 21.0, humidity: 70, vpd: 0.80, ph_min: 5.6, ph_max: 6.0, ec_min: 0.4, ec_max: 0.6, water_temperature: 19.5, photoperiod: 18 },
-                          early_veg: { enabled: true, days: 14, day_temperature: 25.0, night_temperature: 20.5, humidity: 62, vpd: 1.00, ph_min: 5.6, ph_max: 6.0, ec_min: 1.0, ec_max: 1.4, water_temperature: 19.5, photoperiod: 18 },
-                          veg: { enabled: true, days: 21, day_temperature: 25.0, night_temperature: 20.5, humidity: 58, vpd: 1.15, ph_min: 5.7, ph_max: 6.1, ec_min: 1.5, ec_max: 1.9, water_temperature: 19.0, photoperiod: 18 },
-                          bloom: { enabled: true, days: 14, day_temperature: 22.5, night_temperature: 18.5, humidity: 45, vpd: 1.45, ph_min: 5.8, ph_max: 6.2, ec_min: 0.2, ec_max: 0.5, water_temperature: 18.5, photoperiod: 12 },
-                        },
-                      },
-                    },
-                  ];
-                  for (const item of presets) {
-                    await apiPost("/api/v1/grow-profiles", item, token);
-                  }
-                  await refreshLive(token);
-                  showToast("Cannabis'e özel RDWC profilleri eklendi.");
-                } catch (err: any) {
-                  showToast(err?.message || "Cannabis profilleri eklenemedi.");
-                }
-              }}
               onDuplicateProfile={async (id) => {
                 try {
                   const src = state.profiles.find((pr) => pr.id === id);

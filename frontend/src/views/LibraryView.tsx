@@ -28,7 +28,6 @@ interface Props {
     ec_max: number;
   }) => void;
   onUpdateProfile: (profileId: string, values: Record<string, any>) => void;
-  onSeedCannabisProfiles: () => void;
   onDuplicateProfile: (id: string) => void;
   onDeleteProfile: (id: string) => void;
   onApplyProfileToCycle: (id: string) => void;
@@ -44,7 +43,6 @@ export function LibraryView({
   onToggleNutrientInventory,
   onCreateProfile,
   onUpdateProfile,
-  onSeedCannabisProfiles,
   onDuplicateProfile,
   onDeleteProfile,
   onApplyProfileToCycle,
@@ -215,15 +213,10 @@ export function LibraryView({
       {tab === "profiles" && (
         <div className="card">
           <div className="card-head" style={{ flexWrap: "wrap", gap: 8 }}>
-            <h3>Cannabis &amp; Bağımsız Hedef Profilleri</h3>
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-              <button className="btn btn-sm" onClick={onSeedCannabisProfiles}>
-                <Leaf size={13} /> Cannabis Hazır Profilleri Ekle
-              </button>
-              <button className="btn btn-sm btn-primary" onClick={() => setNewProfOpen(true)}>
-                <Plus size={13} /> Yeni Profil Oluştur
-              </button>
-            </div>
+            <h3>Cannabis Yetiştirme Profilleri</h3>
+            <button className="btn btn-sm btn-primary" onClick={() => setNewProfOpen(true)}>
+              <Plus size={13} /> Yeni Profil Oluştur
+            </button>
           </div>
           {data.profiles.length === 0 ? (
             <p style={{ color: "var(--text-muted)", fontSize: 13 }}>Henüz kayıtlı profil yok.</p>
