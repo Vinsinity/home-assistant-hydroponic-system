@@ -383,12 +383,12 @@ export function IoTDevicesView({
   const brandOrder = ["Shelly", "Dreo", "ACFreedom (Baymak)", "TP-Link / Tapo", "Home Assistant", "Diğer / MQTT"];
   const categoryOrder = ["Dimmer & Işıklar", "Ortam Sensörleri", "Nemlendirici", "Klima", "Priz & Anahtarlar", "Kameralar"];
 
-  const byBrand = new Map<string, Map<string, IoTDeviceItem[]>>();
+  const byCategory = new Map<string, Map<string, IoTDeviceItem[]>>();
   for (const dev of data.iotDevices) {
     const { brand, category } = classifyDevice(dev);
-    if (!byBrand.has(brand)) byBrand.set(brand, new Map());
-    const catMap = byBrand.get(brand)!;
-    catMap.set(category, [...(catMap.get(category) || []), dev]);
+    if (!byCategory.has(category)) byCategory.set(category, new Map());
+    const brandMap = byCategory.get(category)!;
+    brandMap.set(brand, [...(brandMap.get(brand) || []), dev]);
   }
 
   return (
@@ -478,53 +478,54 @@ export function IoTDevicesView({
           </p>
         </div>
       ) : (
-        brandOrder
-          .filter((brand) => byBrand.has(brand))
-          .map((brand) => {
-            const catMap = byBrand.get(brand)!;
-            const total = Array.from(catMap.values()).reduce((sum, arr) => sum + arr.length, 0);
-            const orderedCats = [
-              ...categoryOrder.filter((c) => catMap.has(c)),
-              ...Array.from(catMap.keys()).filter((c) => !categoryOrder.includes(c)),
-            ];
-            return (
-              <div key={brand} className="card" style={{ display: "grid", gap: 14 }}>
-                <div className="card-head" style={{ marginBottom: 0 }}>
-                  <h3 style={{ fontSize: 14 }}>
-                    {brand} <span style={{ color: "var(--text-muted)", fontWeight: 400 }}>({total})</span>
-                  </h3>
-                </div>
-                {orderedCats.map((cat) => (
-                  <div key={cat} style={{ display: "grid", gap: 6 }}>
-                    <div
-                      style={{
-                        fontSize: 11,
-                        fontWeight: 600,
-                        textTransform: "uppercase",
-                        letterSpacing: "0.05em",
-                        color: "var(--text-muted)",
-                        paddingLeft: 2,
-                      }}
-                    >
-                      {cat} ({catMap.get(cat)!.length})
-                    </div>
-                    {catMap.get(cat)!.map((dev) => (
-                      <CompactDeviceRow
-                        key={dev.id}
-                        device={dev}
-                        category={cat}
-                        onDiscoverConnection={onDiscoverConnection}
-                        onRemoveDevice={onRemoveDevice}
-                        onSwitchDevice={onSwitchDevice}
-                        onControlDevice={onControlDevice}
-                        onAssignCorner={onAssignCorner}
-                      />
-                    ))}
-                  </div>
-                ))}
+        [
+          ...categoryOrder.filter((c) => byCategory.has(c)),
+          ...Array.from(byCategory.keys()).filter((c) => !categoryOrder.includes(c)),
+        ].map((cat) => {
+          const brandMap = byCategory.get(cat)!;
+          const total = Array.from(brandMap.values()).reduce((sum, arr) => sum + arr.length, 0);
+          const orderedBrands = [
+            ...brandOrder.filter((b) => brandMap.has(b)),
+            ...Array.from(brandMap.keys()).filter((b) => !brandOrder.includes(b)),
+          ];
+          return (
+            <div key={cat} className="card" style={{ display: "grid", gap: 14 }}>
+              <div className="card-head" style={{ marginBottom: 0 }}>
+                <h3 style={{ fontSize: 14 }}>
+                  {cat} <span style={{ color: "var(--text-muted)", fontWeight: 400 }}>({total})</span>
+                </h3>
               </div>
-            );
-          })
+              {orderedBrands.map((brand) => (
+                <div key={brand} style={{ display: "grid", gap: 6 }}>
+                  <div
+                    style={{
+                      fontSize: 11,
+                      fontWeight: 600,
+                      textTransform: "uppercase",
+                      letterSpacing: "0.05em",
+                      color: "var(--text-muted)",
+                      paddingLeft: 2,
+                    }}
+                  >
+                    {brand} ({brandMap.get(brand)!.length})
+                  </div>
+                  {brandMap.get(brand)!.map((dev) => (
+                    <CompactDeviceRow
+                      key={dev.id}
+                      device={dev}
+                      category={cat}
+                      onDiscoverConnection={onDiscoverConnection}
+                      onRemoveDevice={onRemoveDevice}
+                      onSwitchDevice={onSwitchDevice}
+                      onControlDevice={onControlDevice}
+                      onAssignCorner={onAssignCorner}
+                    />
+                  ))}
+                </div>
+              ))}
+            </div>
+          );
+        })
       )}
 
       <ActionModal
