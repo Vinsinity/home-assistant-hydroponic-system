@@ -203,37 +203,53 @@ export function mapBackendToOsState(bootstrap: any, cockpit: any): GrowOsState {
   const hwAssigns: any[] = Array.isArray(bootstrap?.hardware?.device_assignments)
     ? bootstrap.hardware.device_assignments
     : [];
+  const candByAddr = new Map<number, any>(
+    Object.values(i2cCandidatesMap).map((c: any) => [Number(c.address ?? 0), c])
+  );
+  const enrolledByAddr = new Map<number, any>();
+  for (const d of Object.values(i2cEnrolledMap) as any[]) {
+    enrolledByAddr.set(Number(d.address ?? 0), d);
+  }
+  for (const a of hwAssigns) {
+    const addr = Number(a.address ?? 0);
+    if (!enrolledByAddr.has(addr)) {
+      const cand = candByAddr.get(addr);
+      enrolledByAddr.set(addr, {
+        id: cand?.id || `hw_${addr}`,
+        address: addr,
+        hex_address: cand?.address_hex || `0x${addr.toString(16).padStart(2, "0")}`,
+        model: a.name || a.model || cand?.model || a.driver || "Atanmış I²C",
+        driver: a.driver || cand?.driver || "",
+        online: cand ? Boolean(cand.online) : true,
+        supported: cand ? Boolean(cand.supported ?? true) : true,
+      });
+    }
+  }
+  for (const c of Object.values(i2cCandidatesMap) as any[]) {
+    const addr = Number(c.address ?? 0);
+    if (c.enrolled && !enrolledByAddr.has(addr)) {
+      enrolledByAddr.set(addr, c);
+    }
+  }
   const i2cDevices = [
-    ...Object.values(i2cEnrolledMap).map((d: any) => ({
+    ...Array.from(enrolledByAddr.values()).map((d: any) => ({
       id: String(d.id || `i2c_${d.address}`),
       address: Number(d.address ?? 0),
-      hexAddress: String(d.hex_address || `0x${Number(d.address ?? 0).toString(16).padStart(2, "0")}`),
-      model: String(d.model || d.driver || "I²C Cihaz"),
+      hexAddress: String(d.address_hex || d.hex_address || `0x${Number(d.address ?? 0).toString(16).padStart(2, "0")}`),
+      model: String(d.name || d.model || d.driver || "I²C Cihaz"),
       driver: String(d.driver || d.suggested_driver || ""),
       status: "enrolled" as const,
       online: Boolean(d.online ?? true),
       supported: Boolean(d.supported ?? true),
     })),
-    ...hwAssigns
-      .filter((a: any) => !Object.values(i2cEnrolledMap).some((e: any) => Number(e.address) === Number(a.address)))
-      .map((a: any) => ({
-        id: `hw_${a.address}`,
-        address: Number(a.address ?? 0),
-        hexAddress: `0x${Number(a.address ?? 0).toString(16).padStart(2, "0")}`,
-        model: String(a.model || a.driver || a.label || "Atanmış I²C"),
-        driver: String(a.driver || ""),
-        status: "enrolled" as const,
-        online: true,
-        supported: true,
-      })),
-    ...Object.values(i2cCandidatesMap)
-      .filter((c: any) => !Object.values(i2cEnrolledMap).some((e: any) => Number(e.address) === Number(c.address)))
+    ...(Object.values(i2cCandidatesMap) as any[])
+      .filter((c: any) => !c.enrolled && !enrolledByAddr.has(Number(c.address ?? 0)))
       .map((c: any) => ({
         id: String(c.id || `cand_${c.address}`),
         address: Number(c.address ?? 0),
-        hexAddress: String(c.hex_address || `0x${Number(c.address ?? 0).toString(16).padStart(2, "0")}`),
-        model: String(c.model || c.suggested_driver || "Bulunan I²C Adayı"),
-        driver: String(c.suggested_driver || ""),
+        hexAddress: String(c.address_hex || c.hex_address || `0x${Number(c.address ?? 0).toString(16).padStart(2, "0")}`),
+        model: String(c.name || c.model || c.suggested_driver || "Bulunan I²C Adayı"),
+        driver: String(c.suggested_driver || c.driver || ""),
         status: "candidate" as const,
         online: Boolean(c.online ?? true),
         supported: Boolean(c.supported ?? true),
