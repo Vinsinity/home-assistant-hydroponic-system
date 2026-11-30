@@ -326,8 +326,6 @@ def poll(device: dict, connection: dict) -> list[dict]:
     result = []
     if "pwr" in params:
         result.append(reading(device, "power", "Klima Gücü", bool(params["pwr"]), kind="switch", controllable=True))
-    if isinstance(params.get("envtemp"), (int, float)) and params["envtemp"] > 0:
-        result.append(reading(device, "temperature", "Ortam Sıcaklığı", round(float(params["envtemp"]) / 10.0, 1), unit="°C"))
     if isinstance(params.get("temp"), (int, float)) and params["temp"] > 0:
         result.append(reading(device, "target_temperature", "Hedef Sıcaklık", round(float(params["temp"]) / 10.0, 1), unit="°C"))
     if isinstance(params.get("ac_mode"), (int, float)):
