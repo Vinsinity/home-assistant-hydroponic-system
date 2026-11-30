@@ -8,6 +8,7 @@ import {
   FlaskConical,
   Gauge,
   Leaf,
+  Loader2,
   Lock,
   Menu,
   Sliders,
@@ -135,6 +136,8 @@ export function App() {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [onboardingOpen, setOnboardingOpen] = useState(false);
   const [toastMsg, setToastMsg] = useState<string>("");
+  const [initialLoading, setInitialLoading] = useState<boolean>(() => Boolean(getStoredToken()));
+  const [busyCount, setBusyCount] = useState(0);
   const [state, setState] = useState<GrowOsState>(INITIAL_EMPTY_STATE);
 
   const navigate = useCallback((nextSection: NavSection, subtab?: string, replace = false) => {
@@ -170,13 +173,19 @@ export function App() {
   const bootstrapRef = useRef<any>(null);
 
   const refreshLive = useCallback(async (authToken: string) => {
-    const [bootstrap, cockpit] = await Promise.all([
-      apiGet<any>("/api/v1/bootstrap", authToken),
-      apiGet<any>("/api/v1/cockpit", authToken),
-    ]);
-    bootstrapRef.current = bootstrap;
-    setState(mapBackendToOsState(bootstrap, cockpit));
-    setAuthError("");
+    setBusyCount((c) => c + 1);
+    try {
+      const [bootstrap, cockpit] = await Promise.all([
+        apiGet<any>("/api/v1/bootstrap", authToken),
+        apiGet<any>("/api/v1/cockpit", authToken),
+      ]);
+      bootstrapRef.current = bootstrap;
+      setState(mapBackendToOsState(bootstrap, cockpit));
+      setAuthError("");
+    } finally {
+      setBusyCount((c) => Math.max(0, c - 1));
+      setInitialLoading(false);
+    }
   }, []);
 
   useEffect(() => {
@@ -416,8 +425,20 @@ export function App() {
     },
   };
 
+  if (initialLoading && !bootstrapRef.current) {
+    return (
+      <div className="os-loading-screen">
+        <div style={{ display: "grid", justifyItems: "center", gap: 12 }}>
+          <Loader2 size={28} className="spin" style={{ color: "var(--accent-green)" }} />
+          <div style={{ fontSize: 13.5, color: "var(--text-secondary)" }}>GrowAsist OS yükleniyor...</div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="os-shell">
+      {busyCount > 0 && <div className="os-top-progress" aria-label="İşlem sürüyor" />}
       <aside className={`os-sidebar ${mobileNavOpen ? "open" : ""}`}>
         <div className="os-brand">
           <div className="os-brand-mark">

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Plus, Power, RefreshCw, Trash2, Wifi } from "lucide-react";
+import { Loader2, Plus, Power, RefreshCw, Trash2, Wifi } from "lucide-react";
 import type { CornerSlot, GrowOsState, IoTDeviceItem } from "../types";
 import { ActionModal } from "../components/ActionModal";
 import { getShellyWatchStatus, startShellyWatch, type ShellyWatchStatus } from "../api/client";
@@ -101,6 +101,16 @@ function CompactDeviceRow({
   const [targetHum, setTargetHum] = useState<number>(
     typeof targetHumReading?.value === "number" ? targetHumReading.value : 60
   );
+  const [busy, setBusy] = useState(false);
+
+  const runAction = async (fn: () => Promise<void> | void) => {
+    setBusy(true);
+    try {
+      await fn();
+    } finally {
+      setBusy(false);
+    }
+  };
 
   useEffect(() => {
     if (typeof brightnessReading?.value === "number") setBrightness(brightnessReading.value);
@@ -307,21 +317,24 @@ function CompactDeviceRow({
       </div>
 
       {/* Right: Actions */}
-      <div style={{ display: "flex", gap: 4 }}>
+      <div style={{ display: "flex", gap: 4, alignItems: "center" }}>
+        {busy && <Loader2 size={13} className="spin" style={{ color: "var(--accent-green)", marginRight: 2 }} />}
         {device.connectionId && (
           <button
             className="btn btn-sm"
+            disabled={busy}
             title="Entityleri Yeniden Tara"
-            onClick={() => onDiscoverConnection(device.connectionId)}
+            onClick={() => runAction(() => onDiscoverConnection(device.connectionId))}
           >
-            <RefreshCw size={12} />
+            <RefreshCw size={12} className={busy ? "spin" : ""} />
           </button>
         )}
         <button
           className="btn btn-sm"
+          disabled={busy}
           style={{ color: "var(--accent-red)" }}
           title="Cihazı Kaldır"
-          onClick={() => onRemoveDevice(device.id, device.connectionId)}
+          onClick={() => runAction(() => onRemoveDevice(device.id, device.connectionId))}
         >
           <Trash2 size={12} />
         </button>
