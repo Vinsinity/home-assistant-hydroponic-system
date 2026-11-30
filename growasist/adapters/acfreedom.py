@@ -308,7 +308,6 @@ def list_devices(connection: dict) -> list[dict]:
             "capabilities": ["switch", "sensor"],
             "channels": [
                 {"id": "power", "name": "Klima Gücü", "kind": "switch", "controllable": True},
-                {"id": "temperature", "name": "Ortam Sıcaklığı", "kind": "sensor", "unit": "°C", "controllable": False},
                 {"id": "target_temperature", "name": "Hedef Sıcaklık", "kind": "sensor", "unit": "°C", "controllable": False},
             ],
         })
