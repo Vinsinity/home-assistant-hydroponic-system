@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Plus, Power, RefreshCw, Sliders, Trash2, Wifi } from "lucide-react";
+import { Plus, Power, RefreshCw, Trash2, Wifi } from "lucide-react";
 import type { CornerSlot, GrowOsState, IoTDeviceItem } from "../types";
 import { ActionModal } from "../components/ActionModal";
 import { getShellyWatchStatus, startShellyWatch, type ShellyWatchStatus } from "../api/client";
@@ -24,8 +24,39 @@ const isTruthy = (val: unknown): boolean => {
   return s === "on" || s === "true" || s === "1" || s === "open" || s === "active";
 };
 
-function DeviceCard({
+function classifyDevice(device: IoTDeviceItem): { brand: string; category: string } {
+  const a = device.adapter.toLowerCase();
+  const n = `${device.name} ${device.model}`.toLowerCase();
+
+  let brand = "Diğer / MQTT";
+  if (a === "shelly" || n.includes("shelly") || n.includes("s3sn-")) brand = "Shelly";
+  else if (a === "dreo" || n.includes("dreo")) brand = "Dreo";
+  else if (a === "acfreedom" || n.includes("baymak") || n.includes("ac freedom")) brand = "ACFreedom (Baymak)";
+  else if (a === "kasa" || a === "camera" || n.includes("tapo") || n.includes("kasa")) brand = "TP-Link / Tapo";
+  else if (a === "home_assistant") brand = "Home Assistant";
+
+  const hasBrightness = device.readings.some((r) => {
+    const ch = r.channelId.toLowerCase();
+    return ["brightness", "dimmer", "level"].some((k) => ch === k || ch.endsWith(`.${k}`));
+  });
+  let category = "Priz & Anahtarlar";
+  if (a === "camera" || device.role === "camera") category = "Kameralar";
+  else if (a === "acfreedom" || device.readings.some((r) => r.channelId === "target_temperature")) category = "Klima";
+  else if (a === "dreo" || device.role === "humidifier" || device.readings.some((r) => r.channelId === "target_humidity")) category = "Nemlendirici";
+  else if (device.role === "light_dimmer" || hasBrightness || n.includes("0-10v") || n.includes("dimmer")) category = "Dimmer & Işıklar";
+  else if (
+    device.role === "environment_sensor" ||
+    device.readings.some((r) => ["air_temperature", "temperature", "humidity", "co2"].includes(r.channelId))
+  ) {
+    category = "Ortam Sensörleri";
+  }
+
+  return { brand, category };
+}
+
+function CompactDeviceRow({
   device,
+  category,
   onDiscoverConnection,
   onRemoveDevice,
   onSwitchDevice,
@@ -33,6 +64,7 @@ function DeviceCard({
   onAssignCorner,
 }: {
   device: IoTDeviceItem;
+  category: string;
   onDiscoverConnection: (connectionId: string) => Promise<void> | void;
   onRemoveDevice: (deviceId: string, connectionId?: string) => Promise<void> | void;
   onSwitchDevice: (deviceId: string, channelId: string, on: boolean) => Promise<void> | void;
@@ -49,21 +81,10 @@ function DeviceCard({
   const fanReading = device.readings.find((r) => r.channelId === "fan_speed");
   const targetHumReading = device.readings.find((r) => r.channelId === "target_humidity");
 
-  const isLightDimmer =
-    device.role === "light_dimmer" ||
-    brightnessReading !== undefined ||
-    device.model.toLowerCase().includes("0-10v") ||
-    device.model.toLowerCase().includes("dimmer");
-  const isAC = device.adapter === "acfreedom" || targetTempReading !== undefined || modeReading !== undefined;
-  const isDreo = device.adapter === "dreo" || targetHumReading !== undefined;
-  const isEnvSensor =
-    !isAC &&
-    !isDreo &&
-    !isLightDimmer &&
-    device.adapter !== "camera" &&
-    !["switch", "light_power", "outlet_bank", "humidifier", "ac", "camera"].includes(device.role) &&
-    (device.role === "environment_sensor" ||
-      device.readings.some((r) => ["air_temperature", "temperature", "humidity", "co2"].includes(r.channelId)));
+  const isDimmer = category === "Dimmer & Işıklar";
+  const isAC = category === "Klima";
+  const isDreo = category === "Nemlendirici";
+  const isEnvSensor = category === "Ortam Sensörleri";
 
   const [brightness, setBrightness] = useState<number>(
     typeof brightnessReading?.value === "number" ? brightnessReading.value : 50
@@ -97,77 +118,71 @@ function DeviceCard({
     if (typeof targetHumReading?.value === "number") setTargetHum(targetHumReading.value);
   }, [targetHumReading?.value]);
 
-  const sensorReadings = device.readings.filter(
-    (r) =>
+  const sensorReadings = device.readings.filter((r) => {
+    const ch = r.channelId.toLowerCase();
+    const isBright = ["brightness", "dimmer", "level"].some((k) => ch === k || ch.endsWith(`.${k}`));
+    return (
       r.kind !== "switch" &&
-      !["brightness", "dimmer", "level", "target_temperature", "mode", "fan_speed", "target_humidity"].includes(
-        r.channelId.toLowerCase()
-      )
-  );
+      !isBright &&
+      !["target_temperature", "mode", "fan_speed", "target_humidity"].includes(ch)
+    );
+  });
 
   return (
-    <div className="card" style={{ display: "grid", gap: 12 }}>
-      <div className="card-head" style={{ marginBottom: 0 }}>
+    <div
+      style={{
+        display: "flex",
+        flexWrap: "wrap",
+        alignItems: "center",
+        justifyContent: "space-between",
+        gap: 12,
+        padding: "10px 12px",
+        borderRadius: 10,
+        background: "rgba(255,255,255,0.025)",
+        border: "1px solid rgba(255,255,255,0.06)",
+      }}
+    >
+      {/* Left: Identity + status dot */}
+      <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 200 }}>
+        <span
+          title={device.online ? "Çevrimiçi" : "Bekleniyor"}
+          style={{
+            width: 8,
+            height: 8,
+            borderRadius: "50%",
+            flexShrink: 0,
+            background: device.online ? "#34d399" : "#fbbf24",
+            boxShadow: device.online ? "0 0 8px rgba(52,211,153,0.6)" : "none",
+          }}
+        />
         <div>
-          <strong style={{ fontSize: 14 }}>{device.name}</strong>
-          <div style={{ fontSize: 11.5, color: "var(--text-muted)" }}>
-            {device.adapter}
+          <div style={{ fontSize: 13, fontWeight: 600 }}>{device.name}</div>
+          <div style={{ fontSize: 11, color: "var(--text-muted)" }}>
+            {device.host || device.adapter}
             {device.model ? ` · ${device.model}` : ""}
-            {device.host ? ` · ${device.host}` : ""}
           </div>
-        </div>
-        <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-          <span className={`pill ${device.online ? "ok" : "warn"}`}>
-            {device.online ? "Çevrimiçi" : "Bekleniyor"}
-          </span>
-          {device.connectionId && (
-            <button
-              className="btn btn-sm"
-              title="Cihaz Entitylerini Yeniden Tara"
-              onClick={() => onDiscoverConnection(device.connectionId)}
-            >
-              <RefreshCw size={12} />
-            </button>
-          )}
-          <button
-            className="btn btn-sm"
-            style={{ color: "var(--accent-red)" }}
-            title="Cihazı Kaldır"
-            onClick={() => onRemoveDevice(device.id, device.connectionId)}
-          >
-            <Trash2 size={12} />
-          </button>
         </div>
       </div>
 
-      {switchReadings.length > 0 && (
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-          {switchReadings.map((sw) => {
-            const on = isTruthy(sw.value);
-            return (
-              <button
-                key={sw.channelId}
-                className={`btn btn-sm ${on ? "btn-primary" : ""}`}
-                onClick={() => onSwitchDevice(device.id, sw.channelId, !on)}
-              >
-                <Power size={12} />
-                {sw.name || sw.channelId}: {on ? "Açık" : "Kapalı"}
-              </button>
-            );
-          })}
-        </div>
-      )}
+      {/* Middle: Compact inline entity controls */}
+      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, flex: 1, justifyContent: "flex-end" }}>
+        {switchReadings.map((sw) => {
+          const on = isTruthy(sw.value);
+          return (
+            <button
+              key={sw.channelId}
+              className={`btn btn-sm ${on ? "btn-primary" : ""}`}
+              onClick={() => onSwitchDevice(device.id, sw.channelId, !on)}
+            >
+              <Power size={11} />
+              {switchReadings.length > 1 ? `${sw.name}: ` : ""}
+              {on ? "Açık" : "Kapalı"}
+            </button>
+          );
+        })}
 
-      {isLightDimmer && (
-        <div style={{ display: "grid", gap: 6, padding: "10px 12px", borderRadius: 8, background: "rgba(255,255,255,0.03)" }}>
-          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12 }}>
-            <span>
-              <Sliders size={12} style={{ verticalAlign: "-2px", marginRight: 5 }} />
-              Parlaklık / Dimmer
-            </span>
-            <strong>%{Math.round(brightness)}</strong>
-          </div>
-          <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+        {isDimmer && (
+          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
             <input
               type="range"
               min={0}
@@ -175,58 +190,82 @@ function DeviceCard({
               step={1}
               value={brightness}
               onChange={(e) => setBrightness(Number(e.target.value))}
-              style={{ flex: 1 }}
+              style={{ width: 110 }}
             />
+            <span style={{ fontSize: 12, fontWeight: 600, minWidth: 34, textAlign: "right" }}>
+              %{Math.round(brightness)}
+            </span>
             <button
-              className="btn btn-sm btn-primary"
+              className="btn btn-sm"
               onClick={() => onControlDevice(device.id, { brightness })}
             >
               Uygula
             </button>
           </div>
-        </div>
-      )}
+        )}
 
-      {isAC && (
-        <div style={{ display: "grid", gap: 8, padding: "10px 12px", borderRadius: 8, background: "rgba(255,255,255,0.03)" }}>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8 }}>
-            <label style={{ display: "grid", gap: 4, fontSize: 11.5 }}>
-              Hedef (°C)
-              <input
-                className="input"
-                type="number"
-                min={16}
-                max={32}
-                step={0.5}
-                value={targetTemp}
-                onChange={(e) => setTargetTemp(Number(e.target.value))}
-              />
-            </label>
-            <label style={{ display: "grid", gap: 4, fontSize: 11.5 }}>
-              Mod
-              <select className="input" value={acMode} onChange={(e) => setAcMode(Number(e.target.value))}>
-                <option value={0}>Auto</option>
-                <option value={1}>Soğutma</option>
-                <option value={2}>Nem Alma</option>
-                <option value={3}>Fan</option>
-                <option value={4}>Isıtma</option>
-              </select>
-            </label>
-            <label style={{ display: "grid", gap: 4, fontSize: 11.5 }}>
-              Fan Hızı
-              <select className="input" value={fanSpeed} onChange={(e) => setFanSpeed(Number(e.target.value))}>
-                <option value={0}>Auto</option>
-                <option value={1}>Düşük</option>
-                <option value={2}>Orta</option>
-                <option value={3}>Yüksek</option>
-                <option value={4}>Turbo</option>
-                <option value={5}>Sessiz</option>
-              </select>
-            </label>
-          </div>
-          <div style={{ display: "flex", justifyContent: "flex-end" }}>
+        {isDreo && (
+          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            <span style={{ fontSize: 11.5, color: "var(--text-muted)" }}>Hedef Nem</span>
+            <input
+              type="range"
+              min={30}
+              max={90}
+              step={1}
+              value={targetHum}
+              onChange={(e) => setTargetHum(Number(e.target.value))}
+              style={{ width: 95 }}
+            />
+            <span style={{ fontSize: 12, fontWeight: 600, minWidth: 32 }}>%{Math.round(targetHum)}</span>
             <button
-              className="btn btn-sm btn-primary"
+              className="btn btn-sm"
+              onClick={() => onControlDevice(device.id, { target_humidity: targetHum })}
+            >
+              Uygula
+            </button>
+          </div>
+        )}
+
+        {isAC && (
+          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
+            <input
+              className="input"
+              type="number"
+              min={16}
+              max={32}
+              step={0.5}
+              value={targetTemp}
+              onChange={(e) => setTargetTemp(Number(e.target.value))}
+              style={{ width: 64, padding: "4px 6px", fontSize: 12 }}
+              title="Hedef Sıcaklık (°C)"
+            />
+            <select
+              className="input"
+              value={acMode}
+              onChange={(e) => setAcMode(Number(e.target.value))}
+              style={{ width: 96, padding: "4px 6px", fontSize: 12 }}
+            >
+              <option value={0}>Auto</option>
+              <option value={1}>Soğutma</option>
+              <option value={2}>Nem Alma</option>
+              <option value={3}>Fan</option>
+              <option value={4}>Isıtma</option>
+            </select>
+            <select
+              className="input"
+              value={fanSpeed}
+              onChange={(e) => setFanSpeed(Number(e.target.value))}
+              style={{ width: 82, padding: "4px 6px", fontSize: 12 }}
+            >
+              <option value={0}>Fan Auto</option>
+              <option value={1}>Düşük</option>
+              <option value={2}>Orta</option>
+              <option value={3}>Yüksek</option>
+              <option value={4}>Turbo</option>
+              <option value={5}>Sessiz</option>
+            </select>
+            <button
+              className="btn btn-sm"
               onClick={() =>
                 onControlDevice(device.id, {
                   target_temperature: targetTemp,
@@ -235,73 +274,58 @@ function DeviceCard({
                 })
               }
             >
-              Klima Ayarını Uygula
-            </button>
-          </div>
-        </div>
-      )}
-
-      {isDreo && (
-        <div style={{ display: "grid", gap: 6, padding: "10px 12px", borderRadius: 8, background: "rgba(255,255,255,0.03)" }}>
-          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12 }}>
-            <span>Hedef Nem</span>
-            <strong>%{Math.round(targetHum)}</strong>
-          </div>
-          <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-            <input
-              type="range"
-              min={30}
-              max={90}
-              step={1}
-              value={targetHum}
-              onChange={(e) => setTargetHum(Number(e.target.value))}
-              style={{ flex: 1 }}
-            />
-            <button
-              className="btn btn-sm btn-primary"
-              onClick={() => onControlDevice(device.id, { target_humidity: targetHum })}
-            >
               Uygula
             </button>
           </div>
-        </div>
-      )}
+        )}
 
-      {isEnvSensor && (
-        <label style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, fontSize: 12 }}>
-          <span style={{ color: "var(--text-secondary)" }}>Kabin Köşe Ataması</span>
+        {sensorReadings.map((r) => (
+          <span
+            key={r.channelId}
+            className="pill"
+            style={{ fontSize: 11.5, padding: "3px 8px", background: "rgba(255,255,255,0.05)" }}
+          >
+            {r.value === null || r.value === undefined ? `${r.name}: —` : `${r.value}${r.unit ? ` ${r.unit}` : ""}`}
+          </span>
+        ))}
+
+        {isEnvSensor && (
           <select
             className="input"
-            style={{ width: 170 }}
+            style={{ width: 130, padding: "4px 8px", fontSize: 11.5 }}
             value={device.corner.toLowerCase()}
             onChange={(e) => onAssignCorner(device.id, e.target.value as CornerSlot | "")}
+            title="Kabin Köşe Ataması"
           >
-            <option value="">Atanmadı</option>
+            <option value="">Köşe: Atanmadı</option>
             <option value="nw">Kuzey-Batı (KB)</option>
             <option value="ne">Kuzey-Doğu (KD)</option>
             <option value="sw">Güney-Batı (GB)</option>
             <option value="se">Güney-Doğu (GD)</option>
           </select>
-        </label>
-      )}
+        )}
+      </div>
 
-      {sensorReadings.length > 0 && (
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-          {sensorReadings.map((r) => (
-            <span
-              key={r.channelId}
-              className="pill"
-              style={{ fontSize: 11.5, background: "rgba(255,255,255,0.05)" }}
-            >
-              {r.name}:{" "}
-              <strong style={{ marginLeft: 4 }}>
-                {r.value === null || r.value === undefined ? "—" : String(r.value)}
-                {r.unit ? ` ${r.unit}` : ""}
-              </strong>
-            </span>
-          ))}
-        </div>
-      )}
+      {/* Right: Actions */}
+      <div style={{ display: "flex", gap: 4 }}>
+        {device.connectionId && (
+          <button
+            className="btn btn-sm"
+            title="Entityleri Yeniden Tara"
+            onClick={() => onDiscoverConnection(device.connectionId)}
+          >
+            <RefreshCw size={12} />
+          </button>
+        )}
+        <button
+          className="btn btn-sm"
+          style={{ color: "var(--accent-red)" }}
+          title="Cihazı Kaldır"
+          onClick={() => onRemoveDevice(device.id, device.connectionId)}
+        >
+          <Trash2 size={12} />
+        </button>
+      </div>
     </div>
   );
 }
@@ -356,6 +380,17 @@ export function IoTDevicesView({
     };
   }, [connOpen, connAdapter, watchStatus?.active, token, onDiscoverNetwork]);
 
+  const brandOrder = ["Shelly", "Dreo", "ACFreedom (Baymak)", "TP-Link / Tapo", "Home Assistant", "Diğer / MQTT"];
+  const categoryOrder = ["Dimmer & Işıklar", "Ortam Sensörleri", "Nemlendirici", "Klima", "Priz & Anahtarlar", "Kameralar"];
+
+  const byBrand = new Map<string, Map<string, IoTDeviceItem[]>>();
+  for (const dev of data.iotDevices) {
+    const { brand, category } = classifyDevice(dev);
+    if (!byBrand.has(brand)) byBrand.set(brand, new Map());
+    const catMap = byBrand.get(brand)!;
+    catMap.set(category, [...(catMap.get(category) || []), dev]);
+  }
+
   return (
     <div style={{ display: "grid", gap: 16 }}>
       <div className="card">
@@ -363,15 +398,15 @@ export function IoTDevicesView({
           <div>
             <h3>
               <Wifi size={16} />
-              Wi-Fi &amp; Ağ IoT Cihazları ({data.iotDevices.length})
+              Ekli Cihazlar ({data.iotDevices.length})
             </h3>
-            <p style={{ margin: "4px 0 0", fontSize: 12.5, color: "var(--text-muted)" }}>
-              Shelly ışık/priz/sensör, Baymak (ACFreedom), Dreo, Tapo ve kameraları buradan ekleyin ve tüm entitylerini yönetin.
+            <p style={{ margin: "4px 0 0", fontSize: 12, color: "var(--text-muted)" }}>
+              Marka ve cihaz tipine göre gruplanmış Wi-Fi / Ağ IoT cihazları.
             </p>
           </div>
           <div style={{ display: "flex", gap: 8 }}>
             <button
-              className="btn"
+              className="btn btn-sm"
               disabled={scanningNet}
               onClick={async () => {
                 setScanningNet(true);
@@ -382,11 +417,11 @@ export function IoTDevicesView({
                 }
               }}
             >
-              <RefreshCw size={13} className={scanningNet ? "spin" : ""} />
-              {scanningNet ? "Ağ Taranıyor..." : "Ağı Tara"}
+              <RefreshCw size={12} className={scanningNet ? "spin" : ""} />
+              {scanningNet ? "Taranıyor..." : "Ağı Tara"}
             </button>
-            <button className="btn btn-primary" onClick={() => setConnOpen(true)}>
-              <Plus size={13} /> Yeni IoT Cihazı Ekle
+            <button className="btn btn-sm btn-primary" onClick={() => setConnOpen(true)}>
+              <Plus size={12} /> Yeni IoT Cihazı Ekle
             </button>
           </div>
         </div>
@@ -395,7 +430,7 @@ export function IoTDevicesView({
       {data.iotCandidates.length > 0 && (
         <div className="card">
           <div className="card-head">
-            <h3>Ağda Bulunan Adaylar ({data.iotCandidates.length})</h3>
+            <h3>Ağda Bulunan Adaylar · Henüz Eklenmedi ({data.iotCandidates.length})</h3>
           </div>
           {data.iotCandidates.map((cand) => (
             <div key={cand.id} className="list-row">
@@ -439,42 +474,45 @@ export function IoTDevicesView({
       {data.iotDevices.length === 0 ? (
         <div className="card">
           <p style={{ color: "var(--text-muted)", fontSize: 13, margin: 0 }}>
-            Henüz kayıtlı IoT cihazı yok. Yukarıdan "Ağı Tara" veya "Yeni IoT Cihazı Ekle" ile başlayın.
+            Henüz ekli IoT cihazı yok. Yukarıdan "Ağı Tara" veya "Yeni IoT Cihazı Ekle" ile başlayın.
           </p>
         </div>
       ) : (
-        (() => {
-          const brandOf = (d: IoTDeviceItem): string => {
-            const a = d.adapter.toLowerCase();
-            const n = `${d.name} ${d.model}`.toLowerCase();
-            if (a === "shelly" || n.includes("shelly") || n.includes("s3sn-")) return "Shelly";
-            if (a === "dreo" || n.includes("dreo")) return "Dreo";
-            if (a === "acfreedom" || n.includes("baymak") || n.includes("ac freedom")) return "ACFreedom (Baymak)";
-            if (a === "kasa" || a === "camera" || n.includes("tapo") || n.includes("kasa")) return "TP-Link / Tapo";
-            if (a === "home_assistant") return "Home Assistant";
-            return "Diğer / MQTT";
-          };
-          const order = ["Shelly", "Dreo", "ACFreedom (Baymak)", "TP-Link / Tapo", "Home Assistant", "Diğer / MQTT"];
-          const grouped = new Map<string, IoTDeviceItem[]>();
-          for (const d of data.iotDevices) {
-            const b = brandOf(d);
-            grouped.set(b, [...(grouped.get(b) || []), d]);
-          }
-          const groups = order
-            .filter((b) => (grouped.get(b)?.length || 0) > 0)
-            .map((b) => [b, grouped.get(b)!] as const);
-          return (
-            <div style={{ display: "grid", gap: 18 }}>
-              {groups.map(([brand, items]) => (
-                <div key={brand} style={{ display: "grid", gap: 10 }}>
-                  <div style={{ fontSize: 12.5, fontWeight: 600, color: "var(--text-secondary)", paddingLeft: 2 }}>
-                    {brand} ({items.length})
-                  </div>
-                  <div className="grid-equal-2">
-                    {items.map((dev) => (
-                      <DeviceCard
+        brandOrder
+          .filter((brand) => byBrand.has(brand))
+          .map((brand) => {
+            const catMap = byBrand.get(brand)!;
+            const total = Array.from(catMap.values()).reduce((sum, arr) => sum + arr.length, 0);
+            const orderedCats = [
+              ...categoryOrder.filter((c) => catMap.has(c)),
+              ...Array.from(catMap.keys()).filter((c) => !categoryOrder.includes(c)),
+            ];
+            return (
+              <div key={brand} className="card" style={{ display: "grid", gap: 14 }}>
+                <div className="card-head" style={{ marginBottom: 0 }}>
+                  <h3 style={{ fontSize: 14 }}>
+                    {brand} <span style={{ color: "var(--text-muted)", fontWeight: 400 }}>({total})</span>
+                  </h3>
+                </div>
+                {orderedCats.map((cat) => (
+                  <div key={cat} style={{ display: "grid", gap: 6 }}>
+                    <div
+                      style={{
+                        fontSize: 11,
+                        fontWeight: 600,
+                        textTransform: "uppercase",
+                        letterSpacing: "0.05em",
+                        color: "var(--text-muted)",
+                        paddingLeft: 2,
+                      }}
+                    >
+                      {cat} ({catMap.get(cat)!.length})
+                    </div>
+                    {catMap.get(cat)!.map((dev) => (
+                      <CompactDeviceRow
                         key={dev.id}
                         device={dev}
+                        category={cat}
                         onDiscoverConnection={onDiscoverConnection}
                         onRemoveDevice={onRemoveDevice}
                         onSwitchDevice={onSwitchDevice}
@@ -483,11 +521,10 @@ export function IoTDevicesView({
                       />
                     ))}
                   </div>
-                </div>
-              ))}
-            </div>
-          );
-        })()
+                ))}
+              </div>
+            );
+          })
       )}
 
       <ActionModal
