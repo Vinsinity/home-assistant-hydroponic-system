@@ -6,7 +6,7 @@ No discovery/enrolment/polling function sends an actuator command.
 """
 from __future__ import annotations
 
-from .adapters import acfreedom, camera, dreo, home_assistant, kasa, mqtt, shelly
+from .adapters import acfreedom, camera, dreo, home_assistant, kasa, mqtt, shelly, tuya
 from .adapters.common import AdapterError, reading
 
 
@@ -36,6 +36,10 @@ def connector_catalog() -> list[dict]:
          "fields": ["username", "password", "region"],
          "credential_fields": ["password"],
          "qualification": "AC Freedom bulut hesabı üzerinden klima sıcaklık okuma ve aç/kapa kontrolü"},
+        {"type": "tuya", "name": "Tuya (Yerel Wi-Fi)", "kinds": ["sensor"], "local": True,
+         "fields": ["host", "port", "username", "password"],
+         "credential_fields": ["password"],
+         "qualification": "Yerel Tuya v3.3 TCP 6668 üzerinden CO₂ / sıcaklık / nem okuma"},
     ]
 
 
@@ -52,7 +56,7 @@ def _type(device: dict, connection: dict) -> str:
     return ""
 
 
-_ADAPTERS = {"shelly": shelly, "kasa": kasa, "home_assistant": home_assistant, "mqtt": mqtt, "camera": camera, "dreo": dreo, "acfreedom": acfreedom}
+_ADAPTERS = {"shelly": shelly, "kasa": kasa, "home_assistant": home_assistant, "mqtt": mqtt, "camera": camera, "dreo": dreo, "acfreedom": acfreedom, "tuya": tuya}
 
 
 def _adapter(device: dict, connection: dict):

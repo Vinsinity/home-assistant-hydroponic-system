@@ -30,6 +30,7 @@ function classifyDevice(device: IoTDeviceItem): { brand: string; category: strin
 
   let brand = "Diğer / MQTT";
   if (a === "shelly" || n.includes("shelly") || n.includes("s3sn-")) brand = "Shelly";
+  else if (a === "tuya" || n.includes("tuya")) brand = "Tuya";
   else if (a === "dreo" || n.includes("dreo")) brand = "Dreo";
   else if (a === "acfreedom" || n.includes("baymak") || n.includes("ac freedom")) brand = "ACFreedom (Baymak)";
   else if (a === "kasa" || a === "camera" || n.includes("tapo") || n.includes("kasa")) brand = "TP-Link / Tapo";
@@ -393,7 +394,7 @@ export function IoTDevicesView({
     };
   }, [connOpen, connAdapter, watchStatus?.active, token, onDiscoverNetwork]);
 
-  const brandOrder = ["Shelly", "Dreo", "ACFreedom (Baymak)", "TP-Link / Tapo", "Home Assistant", "Diğer / MQTT"];
+  const brandOrder = ["Shelly", "Tuya", "Dreo", "ACFreedom (Baymak)", "TP-Link / Tapo", "Home Assistant", "Diğer / MQTT"];
   const categoryOrder = ["Dimmer & Işıklar", "Ortam Sensörleri", "Nemlendirici", "Klima", "Priz & Anahtarlar", "Kameralar"];
 
   const byCategory = new Map<string, Map<string, IoTDeviceItem[]>>();
@@ -559,6 +560,7 @@ export function IoTDevicesView({
           >
             <option value="shelly">Shelly (Gen1 / Gen2+)</option>
             <option value="shelly_watch">Shelly H&amp;T Gen3 (Tek Tuşla Yakala)</option>
+            <option value="tuya">Tuya (Yerel Wi-Fi)</option>
             <option value="dreo">Dreo (Nemlendirici / Fan)</option>
             <option value="acfreedom">ACFreedom (Baymak Klima)</option>
             <option value="kasa">TP-Link / Tapo / Kasa</option>
@@ -628,11 +630,11 @@ export function IoTDevicesView({
         ) : (
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
             <label style={{ display: "grid", gap: 5, fontSize: 12 }}>
-              Kullanıcı Adı / E-posta (Opsiyonel)
+              {connAdapter === "tuya" ? "Device ID" : "Kullanıcı Adı / E-posta (Opsiyonel)"}
               <input className="input" value={connUser} onChange={(e) => setConnUser(e.target.value)} />
             </label>
             <label style={{ display: "grid", gap: 5, fontSize: 12 }}>
-              Parola / Token (Opsiyonel)
+              {connAdapter === "tuya" ? "Local Key (16 karakter)" : "Parola / Token (Opsiyonel)"}
               <input className="input" type="password" value={connPass} onChange={(e) => setConnPass(e.target.value)} />
             </label>
           </div>
