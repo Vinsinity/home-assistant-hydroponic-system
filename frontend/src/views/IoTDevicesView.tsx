@@ -40,9 +40,10 @@ function DeviceCard({
   onAssignCorner: (deviceId: string, corner: CornerSlot | "") => Promise<void> | void;
 }) {
   const switchReadings = device.readings.filter((r) => r.kind === "switch" && r.controllable);
-  const brightnessReading = device.readings.find((r) =>
-    ["brightness", "dimmer", "level"].includes(r.channelId.toLowerCase())
-  );
+  const brightnessReading = device.readings.find((r) => {
+    const ch = r.channelId.toLowerCase();
+    return ["brightness", "dimmer", "level"].some((k) => ch === k || ch.endsWith(`.${k}`));
+  });
   const targetTempReading = device.readings.find((r) => r.channelId === "target_temperature");
   const modeReading = device.readings.find((r) => r.channelId === "mode");
   const fanReading = device.readings.find((r) => r.channelId === "fan_speed");
@@ -56,8 +57,13 @@ function DeviceCard({
   const isAC = device.adapter === "acfreedom" || targetTempReading !== undefined || modeReading !== undefined;
   const isDreo = device.adapter === "dreo" || targetHumReading !== undefined;
   const isEnvSensor =
-    device.role === "environment_sensor" ||
-    device.readings.some((r) => ["air_temperature", "temperature", "humidity", "co2"].includes(r.channelId));
+    !isAC &&
+    !isDreo &&
+    !isLightDimmer &&
+    device.adapter !== "camera" &&
+    !["switch", "light_power", "outlet_bank", "humidifier", "ac", "camera"].includes(device.role) &&
+    (device.role === "environment_sensor" ||
+      device.readings.some((r) => ["air_temperature", "temperature", "humidity", "co2"].includes(r.channelId)));
 
   const [brightness, setBrightness] = useState<number>(
     typeof brightnessReading?.value === "number" ? brightnessReading.value : 50
@@ -437,19 +443,51 @@ export function IoTDevicesView({
           </p>
         </div>
       ) : (
-        <div className="grid-equal-2">
-          {data.iotDevices.map((dev) => (
-            <DeviceCard
-              key={dev.id}
-              device={dev}
-              onDiscoverConnection={onDiscoverConnection}
-              onRemoveDevice={onRemoveDevice}
-              onSwitchDevice={onSwitchDevice}
-              onControlDevice={onControlDevice}
-              onAssignCorner={onAssignCorner}
-            />
-          ))}
-        </div>
+        (() => {
+          const brandOf = (d: IoTDeviceItem): string => {
+            const a = d.adapter.toLowerCase();
+            const n = `${d.name} ${d.model}`.toLowerCase();
+            if (a === "shelly" || n.includes("shelly") || n.includes("s3sn-")) return "Shelly";
+            if (a === "dreo" || n.includes("dreo")) return "Dreo";
+            if (a === "acfreedom" || n.includes("baymak") || n.includes("ac freedom")) return "ACFreedom (Baymak)";
+            if (a === "kasa" || a === "camera" || n.includes("tapo") || n.includes("kasa")) return "TP-Link / Tapo";
+            if (a === "home_assistant") return "Home Assistant";
+            return "Diğer / MQTT";
+          };
+          const order = ["Shelly", "Dreo", "ACFreedom (Baymak)", "TP-Link / Tapo", "Home Assistant", "Diğer / MQTT"];
+          const grouped = new Map<string, IoTDeviceItem[]>();
+          for (const d of data.iotDevices) {
+            const b = brandOf(d);
+            grouped.set(b, [...(grouped.get(b) || []), d]);
+          }
+          const groups = order
+            .filter((b) => (grouped.get(b)?.length || 0) > 0)
+            .map((b) => [b, grouped.get(b)!] as const);
+          return (
+            <div style={{ display: "grid", gap: 18 }}>
+              {groups.map(([brand, items]) => (
+                <div key={brand} style={{ display: "grid", gap: 10 }}>
+                  <div style={{ fontSize: 12.5, fontWeight: 600, color: "var(--text-secondary)", paddingLeft: 2 }}>
+                    {brand} ({items.length})
+                  </div>
+                  <div className="grid-equal-2">
+                    {items.map((dev) => (
+                      <DeviceCard
+                        key={dev.id}
+                        device={dev}
+                        onDiscoverConnection={onDiscoverConnection}
+                        onRemoveDevice={onRemoveDevice}
+                        onSwitchDevice={onSwitchDevice}
+                        onControlDevice={onControlDevice}
+                        onAssignCorner={onAssignCorner}
+                      />
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          );
+        })()
       )}
 
       <ActionModal

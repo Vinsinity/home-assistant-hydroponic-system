@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Activity,
   AlertOctagon,
@@ -167,11 +167,14 @@ export function App() {
     }, 3200);
   };
 
+  const bootstrapRef = useRef<any>(null);
+
   const refreshLive = useCallback(async (authToken: string) => {
     const [bootstrap, cockpit] = await Promise.all([
       apiGet<any>("/api/v1/bootstrap", authToken),
       apiGet<any>("/api/v1/cockpit", authToken),
     ]);
+    bootstrapRef.current = bootstrap;
     setState(mapBackendToOsState(bootstrap, cockpit));
     setAuthError("");
   }, []);
@@ -179,10 +182,54 @@ export function App() {
   useEffect(() => {
     if (!token) return;
     let cancelled = false;
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    const controller = new AbortController();
 
-    async function load() {
+    async function connectSse() {
+      try {
+        const res = await fetch("/api/v1/events", {
+          headers: { Authorization: `Bearer ${token}` },
+          signal: controller.signal,
+        });
+        if (!res.ok || !res.body) {
+          throw new Error(`SSE HTTP ${res.status}`);
+        }
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+        while (!cancelled) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const frames = buffer.split("\n\n");
+          buffer = frames.pop() ?? "";
+          for (const frame of frames) {
+            const dataLine = frame
+              .split("\n")
+              .find((l) => l.startsWith("data:"));
+            if (!dataLine || !bootstrapRef.current) continue;
+            try {
+              const cockpit = JSON.parse(dataLine.slice(5).trim());
+              setState(mapBackendToOsState(bootstrapRef.current, cockpit));
+            } catch {
+              // ignore malformed SSE frame
+            }
+          }
+        }
+      } catch {
+        // reconnect unless aborted
+      }
+      if (!cancelled) {
+        reconnectTimer = setTimeout(() => void connectSse(), 4000);
+      }
+    }
+
+    async function init() {
       try {
         await refreshLive(token);
+        if (!cancelled) {
+          void connectSse();
+        }
       } catch {
         if (!cancelled) {
           setAuthError("Oturum doğrulanamadı. Erişim anahtarını kontrol edin.");
@@ -190,11 +237,11 @@ export function App() {
       }
     }
 
-    void load();
-    const timer = setInterval(() => void load(), 8000);
+    void init();
     return () => {
       cancelled = true;
-      clearInterval(timer);
+      controller.abort();
+      if (reconnectTimer) clearTimeout(reconnectTimer);
     };
   }, [token, refreshLive]);
 

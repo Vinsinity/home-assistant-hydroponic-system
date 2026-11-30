@@ -240,6 +240,34 @@ def build_handler(
                 if path == "/api/v1/cockpit":
                     self._send_json(HTTPStatus.OK, application.cockpit_snapshot())
                     return
+                if path == "/api/v1/events":
+                    import time
+                    self.connection.settimeout(None)
+                    self.send_response(HTTPStatus.OK.value)
+                    self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+                    self.send_header("Cache-Control", "no-cache")
+                    self.send_header("Connection", "keep-alive")
+                    self.send_header("X-Accel-Buffering", "no")
+                    self.end_headers()
+                    last_payload = ""
+                    last_ping = 0.0
+                    try:
+                        while True:
+                            payload = json.dumps(application.cockpit_snapshot(), ensure_ascii=False, separators=(",", ":"))
+                            now_ts = time.monotonic()
+                            if payload != last_payload:
+                                self.wfile.write(f"event: cockpit\ndata: {payload}\n\n".encode("utf-8"))
+                                self.wfile.flush()
+                                last_payload = payload
+                                last_ping = now_ts
+                            elif now_ts - last_ping >= 15.0:
+                                self.wfile.write(b": keepalive\n\n")
+                                self.wfile.flush()
+                                last_ping = now_ts
+                            time.sleep(3.0)
+                    except (BrokenPipeError, ConnectionResetError, OSError):
+                        pass
+                    return
                 if path == "/api/v1/media":
                     self._send_json(HTTPStatus.OK, {"media": application.media.list(
                         cultivation_id=query.get("cultivation_id", ""), plant_id=query.get("plant_id", ""),
