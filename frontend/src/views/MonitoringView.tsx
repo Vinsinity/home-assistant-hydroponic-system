@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Activity, Cpu, Plus, RefreshCw, Sliders, Trash2 } from "lucide-react";
 import type { CornerSlot, GrowOsState } from "../types";
 import { CornerCoverageCard } from "../components/CornerCoverageCard";
-import { TelemetryChart } from "../components/TelemetryChart";
+import { ChannelChartsGrid } from "../components/ChannelChartsGrid";
 import { CameraGridCard } from "../components/CameraGridCard";
 import { ActionModal } from "../components/ActionModal";
 import { getShellyWatchStatus, startShellyWatch, type ShellyWatchStatus } from "../api/client";
@@ -113,7 +113,7 @@ export function MonitoringView({
 
       {tab === "telemetry" ? (
         <div style={{ display: "grid", gap: 18 }}>
-          <TelemetryChart data={data.chart24h} metrics={data.metrics} />
+          <ChannelChartsGrid data={data} token={token} />
           <CornerCoverageCard coverage={data.coverage} onOpenDevices={() => setTab("devices")} />
           <CameraGridCard cameras={data.cameras} token={token} onOpenNetworkDiscover={() => setTab("devices")} />
         </div>

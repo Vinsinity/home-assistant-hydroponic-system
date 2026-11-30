@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import type { GrowOsState, NavSection } from "../types";
 import { CornerCoverageCard } from "../components/CornerCoverageCard";
-import { TelemetryChart } from "../components/TelemetryChart";
+import { ChannelChartsGrid } from "../components/ChannelChartsGrid";
 import { CameraGridCard } from "../components/CameraGridCard";
 
 interface Props {
@@ -247,11 +247,9 @@ export function CockpitView({ data, token, onNavigate, onToggleSwitch, onQuickNo
         })}
       </div>
 
-          {/* 2-Column Core: Corner Coverage + 24h Trend */}
-          <div className="grid-2">
-            <CornerCoverageCard coverage={data.coverage} onOpenDevices={() => onNavigate("iot")} />
-            <TelemetryChart data={data.chart24h} metrics={data.metrics} />
-          </div>
+          {/* Corner Coverage + Individual Per-Channel Charts */}
+          <CornerCoverageCard coverage={data.coverage} onOpenDevices={() => onNavigate("iot")} />
+          <ChannelChartsGrid data={data} token={token} />
         </>
       )}
 

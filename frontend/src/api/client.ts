@@ -272,6 +272,29 @@ export function mapBackendToOsState(bootstrap: any, cockpit: any, historySamples
       return score(a.vendor) - score(b.vendor) || a.host.localeCompare(b.host);
     });
 
+  const skipChannels = new Set([
+    "mode", "fan_speed", "target_temperature", "target_humidity", "mist_level",
+    "salinity", "specific_gravity",
+  ]);
+  const deviceNameById = new Map<string, string>(
+    devicesList.map((d: any) => [String(d.id), String(d.name || d.id)])
+  );
+  const sensorChannels = telemetryList
+    .filter((r: any) => {
+      if (String(r.kind || "sensor") !== "sensor") return false;
+      const ch = String(r.channel_id || "").toLowerCase();
+      if (skipChannels.has(ch) || ch.endsWith(".brightness") || ch === "brightness") return false;
+      return true;
+    })
+    .map((r: any) => ({
+      deviceId: String(r.device_id || ""),
+      deviceName: deviceNameById.get(String(r.device_id || "")) || String(r.device_id || ""),
+      channelId: String(r.channel_id || ""),
+      channelName: String(r.name || r.channel_id || ""),
+      unit: String(r.unit || ""),
+      value: typeof r.value === "number" ? r.value : null,
+    }));
+
   const envSensors = devicesList
     .filter((d: any) => {
       const role = String(d.role || "");
@@ -550,6 +573,7 @@ export function mapBackendToOsState(bootstrap: any, cockpit: any, historySamples
     i2cDevices,
     iotCandidates,
     iotDevices,
+    sensorChannels,
     envSensors,
     connections,
     cameras,

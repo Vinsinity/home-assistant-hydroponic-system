@@ -244,6 +244,14 @@ export interface GrowOsState {
   i2cDevices: I2CDeviceItem[];
   iotCandidates: IoTCandidateItem[];
   iotDevices: IoTDeviceItem[];
+  sensorChannels: Array<{
+    deviceId: string;
+    deviceName: string;
+    channelId: string;
+    channelName: string;
+    unit: string;
+    value: number | null;
+  }>;
   envSensors: Array<{ id: string; name: string; host: string; corner: string }>;
   connections: ConnectionItem[];
   cameras: CameraDevice[];
