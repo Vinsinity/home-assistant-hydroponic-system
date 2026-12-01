@@ -89,6 +89,7 @@ const INITIAL_EMPTY_STATE: GrowOsState = {
   photos: [],
   genetics: [],
   nutrients: [],
+  nutrientPrograms: [],
   profiles: [],
   chart24h: [],
 };
@@ -424,7 +425,7 @@ export function App() {
     },
     library: {
       title: "Kütüphane & Sistem Ayarları",
-      subtitle: `${state.genetics.length} genetik, ${state.nutrients.length} besin ürünü, ${state.profiles.length} profil ve alan kurulumu`,
+      subtitle: `${state.genetics.length} genetik, ${state.nutrients.length} besin, ${state.nutrientPrograms.length} program, ${state.profiles.length} profil`,
     },
   };
 
@@ -758,11 +759,29 @@ export function App() {
               onOpenOnboarding={() => setOnboardingOpen(true)}
               onToggleNutrientInventory={async (id) => {
                 try {
-                  await apiPost("/api/v1/nutrients/catalog/add", { product_id: id }, token);
+                  await apiPost("/api/v1/nutrients/catalog/add", { catalog_id: id, product_id: id }, token);
                   await refreshLive(token);
                   showToast("Besin envanteri güncellendi.");
                 } catch (err: any) {
                   showToast(err?.message || "Besin envanteri güncellenemedi.");
+                }
+              }}
+              onAddNutrientProgram={async (programId, scope) => {
+                try {
+                  const res: any = await apiPost(
+                    "/api/v1/nutrient-programs/add",
+                    { program_id: programId, scope },
+                    token
+                  );
+                  await refreshLive(token);
+                  const addedCount = Array.isArray(res?.added) ? res.added.length : 0;
+                  showToast(
+                    addedCount > 0
+                      ? `Programdan ${addedCount} yeni ürün envantere eklendi.`
+                      : "Programdaki tüm ürünler zaten envanterinizde."
+                  );
+                } catch (err: any) {
+                  showToast(err?.message || "Besin programı eklenemedi.");
                 }
               }}
               onCreateProfile={async (p) => {

@@ -453,12 +453,25 @@ def _normalize_cultivar(
     ).lower()
     if rec_prof and not _ID_PATTERN.fullmatch(rec_prof):
         rec_prof = default_prof
+    ec_sens = _text(value.get("ec_sensitivity", fallback.get("ec_sensitivity", "medium")), 16).lower()
+    if ec_sens not in {"low", "medium", "high"}:
+        ec_sens = "medium"
+    stretch = _text(value.get("stretch_factor", fallback.get("stretch_factor", "medium")), 16).lower()
+    if stretch not in {"low", "medium", "high"}:
+        stretch = "medium"
+    auto_stage = _enabled(
+        value.get("auto_stage_progression"),
+        fallback.get("auto_stage_progression", growth_type == "autoflower"),
+    )
     return {
         "id": cultivar_id,
         "name": _text(value.get("name") or fallback.get("name"), 96),
         "growth_type": growth_type,
         "breeder_id": breeder_id,
         "dominance": _text(value.get("dominance", fallback.get("dominance", "")), 32),
+        "ec_sensitivity": ec_sens,
+        "stretch_factor": stretch,
+        "auto_stage_progression": auto_stage,
         "veg_days": _integer(value.get("veg_days"), fallback.get("veg_days", default_veg), 1, 180),
         "flowering_days": _integer(
             value.get("flowering_days"), fallback.get("flowering_days", default_flower), 14, 180

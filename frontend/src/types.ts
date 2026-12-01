@@ -152,6 +152,9 @@ export interface GeneticItem {
   type: "Autoflower" | "Photoperiod" | "Sebze";
   duration: string;
   dominance?: string;
+  ecSensitivity?: "low" | "medium" | "high";
+  stretchFactor?: "low" | "medium" | "high";
+  autoStageProgression?: boolean;
   vegDays?: number;
   floweringDays?: number;
   totalDays?: number;
@@ -160,6 +163,19 @@ export interface GeneticItem {
   notes?: string;
   inUse?: boolean;
   raw?: Record<string, any>;
+}
+
+export interface NutrientProgramItem {
+  id: string;
+  name: string;
+  brand: string;
+  line: string;
+  mediumClass: string;
+  coreProductIds: string[];
+  optionalProductIds: string[];
+  coreProductNames: string[];
+  optionalProductNames: string[];
+  disclaimer?: string;
 }
 
 export interface NutrientCatalogItem {
@@ -277,6 +293,7 @@ export interface GrowOsState {
   photos: PhotoItem[];
   genetics: GeneticItem[];
   nutrients: NutrientCatalogItem[];
+  nutrientPrograms: NutrientProgramItem[];
   profiles: GrowProfileItem[];
   chart24h: ChartPoint[];
   dreoRawHumidity?: number;

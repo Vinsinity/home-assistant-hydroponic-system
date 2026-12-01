@@ -465,6 +465,9 @@ export function mapBackendToOsState(bootstrap: any, cockpit: any, historySamples
           type: isAuto ? "Autoflower" : "Photoperiod",
           duration: `${totalDays}g toplam (${floweringDays}g çiçek)`,
           dominance: c.dominance ? String(c.dominance) : "",
+          ecSensitivity: (["low", "medium", "high"].includes(c.ec_sensitivity) ? c.ec_sensitivity : "medium") as "low" | "medium" | "high",
+          stretchFactor: (["low", "medium", "high"].includes(c.stretch_factor) ? c.stretch_factor : "medium") as "low" | "medium" | "high",
+          autoStageProgression: c.auto_stage_progression !== undefined ? Boolean(c.auto_stage_progression) : isAuto,
           vegDays,
           floweringDays,
           totalDays,
@@ -521,6 +524,27 @@ export function mapBackendToOsState(bootstrap: any, cockpit: any, historySamples
         (a.line || "").localeCompare(b.line || "", "tr") ||
         a.name.localeCompare(b.name, "tr")
     );
+
+  const productMap = bootstrap?.nutrient_catalog?.products || {};
+  const programRecords = Object.values(bootstrap?.nutrient_catalog?.programs || {}) as any[];
+  const nutrientPrograms = programRecords
+    .map((pr: any) => {
+      const coreIds = Array.isArray(pr.core_product_ids) ? pr.core_product_ids.map(String) : [];
+      const optIds = Array.isArray(pr.optional_product_ids) ? pr.optional_product_ids.map(String) : [];
+      return {
+        id: String(pr.id),
+        name: String(pr.name || pr.line || pr.id),
+        brand: String(pr.brand || "Üretici"),
+        line: String(pr.line || ""),
+        mediumClass: String(pr.medium_class || "all"),
+        coreProductIds: coreIds,
+        optionalProductIds: optIds,
+        coreProductNames: coreIds.map((pid: string) => String(productMap[pid]?.name || pid)),
+        optionalProductNames: optIds.map((pid: string) => String(productMap[pid]?.name || pid)),
+        disclaimer: pr.disclaimer ? String(pr.disclaimer) : undefined,
+      };
+    })
+    .sort((a, b) => a.brand.localeCompare(b.brand, "tr") || a.name.localeCompare(b.name, "tr"));
 
   const profileRecords = Object.values(bootstrap?.grow_profiles?.records || {}) as any[];
   const profiles = profileRecords.map((pr: any) => {
@@ -639,6 +663,7 @@ export function mapBackendToOsState(bootstrap: any, cockpit: any, historySamples
     photos: [],
     genetics,
     nutrients,
+    nutrientPrograms,
     profiles,
     chart24h: buildChart24h(historySamples),
   };
