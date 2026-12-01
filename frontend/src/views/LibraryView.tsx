@@ -139,18 +139,36 @@ export function LibraryView({
 
   const CATEGORY_LABELS: Record<string, string> = {
     base: "Temel Besin",
+    booster: "Güçlendirici",
+    supplement: "Takviye",
+    biostimulant: "Biyostimülan",
+    ph: "pH Düzenleyici",
+    cleaner: "Temizleyici / Flush",
+    conditioner: "Kök / Su Düzenleyici",
+    other: "Diğer",
     base_nutrient: "Temel Besin",
     additive: "Katkı / Takviye",
-    biostimulant: "Biyostimülan",
     pk_booster: "PK Güçlendirici",
     bloom_booster: "Çiçeklenme Güçlendirici",
     root_booster: "Kök Güçlendirici",
     calmag: "Cal-Mag",
     ph_adjuster: "pH Düzenleyici",
     flush: "Flush / Temizleyici",
-    silica: "Silika",
-    enzyme: "Enzim",
-    foliar: "Yaprak Besini",
+  };
+  const PHASE_LABELS: Record<string, string> = {
+    all: "Tüm Evreler",
+    germination: "Çimlenme",
+    early_veg: "Erken Veg",
+    veg: "Veg",
+    bloom: "Bloom",
+    harvest: "Hasat / Flush",
+  };
+  const MEDIUM_LABELS: Record<string, string> = {
+    all: "Tüm Ortamlar",
+    "hydro/coco": "Hydro / Coco",
+    hydro: "Hydro / RDWC",
+    coco: "Coco",
+    soil: "Toprak",
   };
   const formatCategory = (cat: string) => CATEGORY_LABELS[cat] || cat;
 
@@ -416,18 +434,32 @@ export function LibraryView({
 
       {tab === "nutrients" && (
         <div className="card">
-          <div className="card-head" style={{ flexWrap: "wrap", gap: 8 }}>
+          <div className="card-head" style={{ flexWrap: "wrap", gap: 10 }}>
             <div>
               <h3>Üretici Besin Kataloğu &amp; Envanterim</h3>
               <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
-                Markalara göre gruplu — ürünleri görmek için marka kartına tıklayın veya yukarıdan filtreleyin.
+                Markalara ve besin türlerine göre gruplu — açmak için markaya tıklayın.
               </div>
             </div>
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-              <span className="pill info">
-                {filteredNutrients.length} / {data.nutrients.length} Ürün
-              </span>
-              <span className="pill ok">{inInventoryCount} Envanterde</span>
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+              <button
+                className={`btn btn-sm ${categoryFilter === "all" ? "btn-primary" : ""}`}
+                onClick={() => setCategoryFilter("all")}
+              >
+                Tümü ({data.nutrients.length})
+              </button>
+              {categories.map((cat) => {
+                const cnt = data.nutrients.filter((n) => n.category === cat).length;
+                return (
+                  <button
+                    key={cat}
+                    className={`btn btn-sm ${categoryFilter === cat ? "btn-primary" : ""}`}
+                    onClick={() => setCategoryFilter(cat)}
+                  >
+                    {formatCategory(cat)} ({cnt})
+                  </button>
+                );
+              })}
             </div>
           </div>
           {filteredNutrients.length === 0 ? (
@@ -438,6 +470,13 @@ export function LibraryView({
               return Object.entries(nutrientsByBrand).map(([brand, items]) => {
                 const isOpen = autoExpand || Boolean(expandedBrands[brand]);
                 const brandInv = items.filter((i) => i.inInventory).length;
+                const byCategory = items.reduce<Record<string, typeof items>>((acc, item) => {
+                  (acc[item.category] ||= []).push(item);
+                  return acc;
+                }, {});
+                const catOrder = Object.keys(byCategory).sort((a, b) =>
+                  formatCategory(a).localeCompare(formatCategory(b), "tr")
+                );
                 return (
                   <div
                     key={brand}
@@ -458,6 +497,8 @@ export function LibraryView({
                         display: "flex",
                         justifyContent: "space-between",
                         alignItems: "center",
+                        gap: 8,
+                        flexWrap: "wrap",
                         padding: "10px 14px",
                         background: "rgba(255,255,255,0.03)",
                         border: "none",
@@ -471,41 +512,70 @@ export function LibraryView({
                         {brand}
                       </span>
                       <span style={{ display: "flex", gap: 6, flexWrap: "wrap", fontSize: 11.5 }}>
+                        {catOrder.slice(0, 4).map((c) => (
+                          <span key={c} className="pill">
+                            {formatCategory(c)} {byCategory[c].length}
+                          </span>
+                        ))}
                         {brandInv > 0 && <span className="pill ok">{brandInv} envanterde</span>}
-                        <span className="pill">{items.length} ürün</span>
+                        <span className="pill info">{items.length} ürün</span>
                       </span>
                     </button>
                     {isOpen && (
-                      <div style={{ padding: "4px 12px 10px" }}>
-                        {items.map((n) => {
-                          const metaParts = [
-                            n.line,
-                            formatCategory(n.category),
-                            n.npk ? `NPK ${n.npk}` : "",
-                            n.form === "liquid" ? "Sıvı" : n.form === "powder" ? "Toz" : n.form || "",
-                          ].filter(Boolean);
-                          return (
-                            <div key={n.id} className="list-row">
-                              <div>
-                                <strong>{n.name}</strong>
-                                <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
-                                  {metaParts.join(" · ")}
-                                </div>
-                                {n.description && (
-                                  <div style={{ fontSize: 11.5, color: "var(--text-secondary)", marginTop: 2 }}>
-                                    {n.description}
-                                  </div>
-                                )}
-                              </div>
-                              <button
-                                className={`btn btn-sm ${n.inInventory ? "btn-primary" : ""}`}
-                                onClick={() => onToggleNutrientInventory(n.id)}
-                              >
-                                {n.inInventory ? "Envanterimde ✓" : <><Plus size={12} /> Envantere Ekle</>}
-                              </button>
+                      <div style={{ padding: "6px 12px 12px" }}>
+                        {catOrder.map((cat) => (
+                          <div key={cat} style={{ marginTop: 8 }}>
+                            <div
+                              style={{
+                                display: "flex",
+                                justifyContent: "space-between",
+                                alignItems: "center",
+                                padding: "4px 8px",
+                                borderRadius: 6,
+                                background: "rgba(52, 211, 153, 0.07)",
+                                borderLeft: "3px solid var(--accent-green)",
+                                marginBottom: 4,
+                              }}
+                            >
+                              <strong style={{ fontSize: 12, color: "var(--text-primary)" }}>
+                                {formatCategory(cat)}
+                              </strong>
+                              <span style={{ fontSize: 11, color: "var(--text-muted)" }}>
+                                {byCategory[cat].length} ürün
+                              </span>
                             </div>
-                          );
-                        })}
+                            {byCategory[cat].map((n) => {
+                              const metaParts = [
+                                n.line,
+                                n.phase ? PHASE_LABELS[n.phase] || n.phase : "",
+                                n.medium ? MEDIUM_LABELS[n.medium] || n.medium : "",
+                                n.npk ? `NPK ${n.npk}` : "",
+                                n.form === "liquid" ? "Sıvı" : n.form === "powder" ? "Toz" : n.form || "",
+                              ].filter(Boolean);
+                              return (
+                                <div key={n.id} className="list-row">
+                                  <div>
+                                    <strong>{n.name}</strong>
+                                    <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
+                                      {metaParts.join(" · ")}
+                                    </div>
+                                    {n.description && (
+                                      <div style={{ fontSize: 11.5, color: "var(--text-secondary)", marginTop: 2 }}>
+                                        {n.description}
+                                      </div>
+                                    )}
+                                  </div>
+                                  <button
+                                    className={`btn btn-sm ${n.inInventory ? "btn-primary" : ""}`}
+                                    onClick={() => onToggleNutrientInventory(n.id)}
+                                  >
+                                    {n.inInventory ? "Envanterimde ✓" : <><Plus size={12} /> Envantere Ekle</>}
+                                  </button>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        ))}
                       </div>
                     )}
                   </div>
