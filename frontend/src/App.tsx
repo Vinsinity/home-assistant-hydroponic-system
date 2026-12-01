@@ -847,25 +847,6 @@ export function App() {
                   showToast(err?.message || "Genetik detayları kaydedilemedi.");
                 }
               }}
-              onDuplicateProfile={async (id) => {
-                try {
-                  const src = state.profiles.find((pr) => pr.id === id);
-                  if (!src?.raw) return;
-                  const copyId = `${id}_copy_${Date.now().toString().slice(-4)}`;
-                  await apiPost(
-                    "/api/v1/grow-profiles",
-                    {
-                      profile_id: copyId,
-                      values: { ...src.raw, id: copyId, name: `${src.name} (Kopya)` },
-                    },
-                    token
-                  );
-                  await refreshLive(token);
-                  showToast("Profil kopyalandı.");
-                } catch (err: any) {
-                  showToast(err?.message || "Profil kopyalanamadı.");
-                }
-              }}
               onDeleteProfile={async (id) => {
                 try {
                   await apiPost("/api/v1/grow-profiles/remove", { profile_id: id }, token);

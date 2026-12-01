@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ChevronDown, ChevronRight, Copy, Download, ExternalLink, FlaskConical, Leaf, Pencil, Plus, Search, Settings, Sliders, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronRight, Download, ExternalLink, FlaskConical, Leaf, Pencil, Plus, Search, Settings, Sliders, Trash2 } from "lucide-react";
 import type { GeneticItem, GrowOsState } from "../types";
 import { ActionModal } from "../components/ActionModal";
 
@@ -30,7 +30,6 @@ interface Props {
   }) => void;
   onUpdateProfile: (profileId: string, values: Record<string, any>) => void;
   onSaveCultivar: (cultivar: Record<string, any>) => void;
-  onDuplicateProfile: (id: string) => void;
   onDeleteProfile: (id: string) => void;
   onApplyProfileToCycle: (id: string) => void;
   onUpdateArea: (name: string, dimensions: string, method: string) => void;
@@ -47,7 +46,6 @@ export function LibraryView({
   onCreateProfile,
   onUpdateProfile,
   onSaveCultivar,
-  onDuplicateProfile,
   onDeleteProfile,
   onApplyProfileToCycle,
   onUpdateArea,
@@ -729,26 +727,19 @@ export function LibraryView({
             data.profiles.map((prof) => (
               <div key={prof.id} className="list-row">
                 <div>
-                  <strong>{prof.name}</strong>
-                  <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 2 }}>
-                    {prof.method}
+                  <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                    <strong>{prof.name}</strong>
+                    {prof.inUse && <span className="pill ok">Aktif Döngüde</span>}
+                  </div>
+                  <div style={{ display: "grid", gap: 2, fontSize: 12, color: "var(--text-muted)", marginTop: 4 }}>
+                    {prof.method.split(/\s*\|\s*/).map((line, idx) => (
+                      <div key={idx}>{line}</div>
+                    ))}
                   </div>
                 </div>
                 <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
-                  {prof.inUse ? (
-                    <span className="pill ok">Aktif Döngüde</span>
-                  ) : (
-                    data.hasActiveCycle && (
-                      <button className="btn btn-sm btn-primary" onClick={() => onApplyProfileToCycle(prof.id)}>
-                        Döngüye Bağla
-                      </button>
-                    )
-                  )}
                   <button className="btn btn-sm" onClick={() => openEditProfile(prof)}>
                     <Pencil size={12} /> Düzenle
-                  </button>
-                  <button className="btn btn-sm" onClick={() => onDuplicateProfile(prof.id)}>
-                    <Copy size={12} /> Kopyala
                   </button>
                   <button
                     className="btn btn-sm"
