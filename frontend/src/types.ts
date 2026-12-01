@@ -196,6 +196,8 @@ export interface GrowProfileItem {
   id: string;
   name: string;
   method: string;
+  linkedCultivarId?: string;
+  linkedProgramId?: string;
   vpdTarget: string;
   tempTarget: string;
   rhTarget: string;

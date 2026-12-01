@@ -109,6 +109,8 @@ export function LibraryView({
 
   const [editProfId, setEditProfId] = useState<string | null>(null);
   const [editProfName, setEditProfName] = useState("");
+  const [editProfCultivarId, setEditProfCultivarId] = useState("");
+  const [editProfProgramId, setEditProfProgramId] = useState("");
   const [editStages, setEditStages] = useState<Record<string, Record<string, any>>>({});
   const [editStageKey, setEditStageKey] = useState<string>("veg");
 
@@ -134,8 +136,48 @@ export function LibraryView({
     }
     setEditProfId(prof.id);
     setEditProfName(prof.name);
+    setEditProfCultivarId(prof.linkedCultivarId || "");
+    setEditProfProgramId(prof.linkedProgramId || "");
     setEditStages(cloned);
     setEditStageKey("veg");
+  };
+
+  const applyGeneticsToProfile = (cultivarId: string) => {
+    const g = data.genetics.find((item) => item.id === cultivarId);
+    if (!g) return;
+    const isAuto = g.type === "Autoflower";
+    const lightVeg = isAuto ? 20 : 18;
+    const lightBloom = isAuto ? 20 : 12;
+    const capEc = (val: number, stageKey: string) => {
+      if (g.ecSensitivity === "low") {
+        return stageKey === "bloom" ? Math.min(val, 1.5) : Math.min(val, 1.2);
+      }
+      if (g.ecSensitivity === "high" && stageKey === "bloom") {
+        return Math.max(val, 2.2);
+      }
+      return val;
+    };
+    setEditStages((prev) => ({
+      ...prev,
+      germination: { ...(prev.germination || {}), photoperiod: lightVeg },
+      early_veg: {
+        ...(prev.early_veg || {}),
+        photoperiod: lightVeg,
+        ec_max: capEc(Number(prev.early_veg?.ec_max ?? 1.4), "early_veg"),
+      },
+      veg: {
+        ...(prev.veg || {}),
+        days: g.vegDays ?? 28,
+        photoperiod: lightVeg,
+        ec_max: capEc(Number(prev.veg?.ec_max ?? 1.8), "veg"),
+      },
+      bloom: {
+        ...(prev.bloom || {}),
+        days: g.floweringDays ?? 56,
+        photoperiod: lightBloom,
+        ec_max: capEc(Number(prev.bloom?.ec_max ?? 2.2), "bloom"),
+      },
+    }));
   };
 
   const updateStageField = (field: string, value: number) => {
@@ -726,14 +768,29 @@ export function LibraryView({
           {data.profiles.length === 0 ? (
             <p style={{ color: "var(--text-muted)", fontSize: 13 }}>Henüz kayıtlı profil yok.</p>
           ) : (
-            data.profiles.map((prof) => (
-              <div key={prof.id} className="list-row">
-                <div>
-                  <strong>{prof.name}</strong>
-                  <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
-                    VPD {prof.vpdTarget} · Sıcaklık {prof.tempTarget} · Nem {prof.rhTarget} · pH {prof.phTarget} · EC {prof.ecTarget}
+            data.profiles.map((prof) => {
+              const linkedGen = data.genetics.find((g) => g.id === prof.linkedCultivarId);
+              const linkedProg = data.nutrientPrograms.find((pr) => pr.id === prof.linkedProgramId);
+              return (
+                <div key={prof.id} className="list-row">
+                  <div>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                      <strong>{prof.name}</strong>
+                      {linkedGen && (
+                        <span className="pill ok">
+                          Genetik: {linkedGen.name} ({linkedGen.type})
+                        </span>
+                      )}
+                      {linkedProg && (
+                        <span className="pill info">
+                          Besin: {linkedProg.brand} · {linkedProg.name}
+                        </span>
+                      )}
+                    </div>
+                    <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 2 }}>
+                      VPD {prof.vpdTarget} · Sıcaklık {prof.tempTarget} · Nem {prof.rhTarget} · pH {prof.phTarget} · EC {prof.ecTarget}
+                    </div>
                   </div>
-                </div>
                 <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
                   {prof.inUse ? (
                     <span className="pill ok">Aktif Döngüde</span>
@@ -763,7 +820,8 @@ export function LibraryView({
                   </button>
                 </div>
               </div>
-            ))
+              );
+            })
           )}
         </div>
       )}
@@ -904,6 +962,49 @@ export function LibraryView({
           Profil Adı
           <input className="input" value={editProfName} onChange={(e) => setEditProfName(e.target.value)} />
         </label>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+          <label style={{ display: "grid", gap: 5, fontSize: 12 }}>
+            Bağlı Genetik (Süre &amp; EC Hassasiyeti)
+            <select
+              className="input"
+              value={editProfCultivarId}
+              onChange={(e) => setEditProfCultivarId(e.target.value)}
+            >
+              <option value="">Genetik Bağlı Değil</option>
+              {data.genetics.map((g) => (
+                <option key={g.id} value={g.id}>
+                  {g.breeder} · {g.name} ({g.type})
+                </option>
+              ))}
+            </select>
+          </label>
+          <label style={{ display: "grid", gap: 5, fontSize: 12 }}>
+            Bağlı Besleme Programı
+            <select
+              className="input"
+              value={editProfProgramId}
+              onChange={(e) => setEditProfProgramId(e.target.value)}
+            >
+              <option value="">Besin Programı Bağlı Değil</option>
+              {data.nutrientPrograms.map((pr) => (
+                <option key={pr.id} value={pr.id}>
+                  {pr.brand} · {pr.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        {editProfCultivarId && (
+          <div style={{ display: "flex", justifyContent: "flex-start" }}>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => applyGeneticsToProfile(editProfCultivarId)}
+            >
+              Seçili Genetiğin Veg/Bloom Gün &amp; EC Sınırını Evrelere Uygula
+            </button>
+          </div>
+        )}
         <div className="subtabs" style={{ flexWrap: "wrap" }}>
           {STAGE_LABELS.map((s) => (
             <button
@@ -1043,6 +1144,8 @@ export function LibraryView({
               if (editProfId) {
                 onUpdateProfile(editProfId, {
                   name: editProfName.trim() || "Cannabis Profili",
+                  linked_cultivar_id: editProfCultivarId,
+                  linked_program_id: editProfProgramId,
                   stages: editStages,
                 });
               }

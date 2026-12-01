@@ -554,6 +554,8 @@ export function mapBackendToOsState(bootstrap: any, cockpit: any, historySamples
       id: String(pr.id),
       name: String(pr.name || pr.id),
       method: String(pr.description || "Bağımsız Profil"),
+      linkedCultivarId: pr.linked_cultivar_id ? String(pr.linked_cultivar_id) : "",
+      linkedProgramId: pr.linked_program_id ? String(pr.linked_program_id) : "",
       vpdTarget: sampleStage.vpd !== undefined ? `${sampleStage.vpd} kPa` : "—",
       tempTarget:
         sampleStage.day_temperature !== undefined ? `${sampleStage.day_temperature} °C` : "—",
