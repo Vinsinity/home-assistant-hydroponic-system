@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { BookOpen, Camera, Leaf, MapPin, Plus, Ruler } from "lucide-react";
-import type { GrowOsState } from "../types";
+import { BookOpen, Camera, Leaf, MapPin, Pencil, Plus, Ruler, Trash2 } from "lucide-react";
+import type { GrowOsState, PlantInstance } from "../types";
 import { ActionModal } from "../components/ActionModal";
 
 interface Props {
@@ -10,6 +10,8 @@ interface Props {
   onAddJournalNote: (note: string, type?: "note" | "measurement", title?: string) => void;
   onAddMeasurement: (ph: number, ec: number, waterTemp: number, note: string) => void;
   onAddPlant: (name: string, cultivar: string, slot: string) => void;
+  onUpdatePlant: (plantId: string, label: string, cultivar: string, slot: string, prevSlot: string) => void;
+  onArchivePlant: (plantId: string) => void;
   onMovePlant: (plantId: string, newSlot: string) => void;
   onUploadPhoto: (title: string, plantName: string, url: string) => void;
   onStartCycle: (payload: {
@@ -38,6 +40,8 @@ export function GrowView({
   onAddJournalNote,
   onAddMeasurement,
   onAddPlant,
+  onUpdatePlant,
+  onArchivePlant,
   onMovePlant,
   onUploadPhoto,
   onStartCycle,
@@ -78,8 +82,25 @@ export function GrowView({
   const [scCount, setScCount] = useState("4");
 
   const [assignProfileOpen, setAssignProfileOpen] = useState(false);
+  const [finishCycleOpen, setFinishCycleOpen] = useState(false);
+  const [editPlant, setEditPlant] = useState<PlantInstance | null>(null);
+  const [epLabel, setEpLabel] = useState("");
+  const [epCultivar, setEpCultivar] = useState("");
+  const [epSlot, setEpSlot] = useState("");
   const [apProfileId, setApProfileId] = useState(data.activeProfileId || data.profiles[0]?.id || "");
   const [apStage, setApStage] = useState(data.activeStageCode || "veg");
+
+  const SLOT_OPTIONS = [
+    { value: "FL", label: "FL · Ön-Sol" },
+    { value: "FR", label: "FR · Ön-Sağ" },
+    { value: "RL", label: "RL · Arka-Sol" },
+    { value: "RR", label: "RR · Arka-Sağ" },
+    { value: "Kova A (KB)", label: "Kova A (KB)" },
+    { value: "Kova B (KD)", label: "Kova B (KD)" },
+    { value: "Kova C (GB)", label: "Kova C (GB)" },
+    { value: "Kova D (GD)", label: "Kova D (GD)" },
+    { value: "Kova E (Merkez)", label: "Kova E (Merkez)" },
+  ];
 
   const filteredJournal =
     filterType === "all" ? data.journal : data.journal.filter((j) => j.type === filterType);
@@ -250,11 +271,7 @@ export function GrowView({
                 <button
                   className="btn btn-sm"
                   style={{ color: "var(--accent-red)" }}
-                  onClick={() => {
-                    if (window.confirm("Aktif yetiştirme döngüsünü sonlandırıp arşivlemek istiyor musunuz?")) {
-                      onFinishCycle();
-                    }
-                  }}
+                  onClick={() => setFinishCycleOpen(true)}
                 >
                   Döngüyü Bitir
                 </button>
@@ -276,31 +293,58 @@ export function GrowView({
             </div>
           </div>
           <div className="grid-metrics">
-            {data.plants.map((p) => (
-              <div key={p.id} className="corner-box active">
-                <div className="corner-head">
-                  <span>{p.name}</span>
-                  <span className="pill ok" style={{ fontSize: 10, padding: "2px 6px" }}>Sağlıklı</span>
+            {data.plants.map((p) => {
+              const slotKnown = SLOT_OPTIONS.some((o) => o.value === p.slot);
+              return (
+                <div key={p.id} className="corner-box active">
+                  <div className="corner-head">
+                    <span>{p.name}</span>
+                    <div style={{ display: "flex", gap: 4, alignItems: "center" }}>
+                      <span className="pill ok" style={{ fontSize: 10, padding: "2px 6px" }}>Sağlıklı</span>
+                      <button
+                        className="btn btn-sm"
+                        style={{ padding: "3px 6px" }}
+                        title="Bitkiyi Düzenle"
+                        onClick={() => {
+                          setEditPlant(p);
+                          setEpLabel(p.name);
+                          setEpCultivar(p.cultivar);
+                          setEpSlot(p.slot);
+                        }}
+                      >
+                        <Pencil size={11} />
+                      </button>
+                      <button
+                        className="btn btn-sm"
+                        style={{ padding: "3px 6px", color: "var(--accent-red)" }}
+                        title="Bitkiyi Arşivle"
+                        onClick={() => onArchivePlant(p.id)}
+                      >
+                        <Trash2 size={11} />
+                      </button>
+                    </div>
+                  </div>
+                  <strong style={{ fontSize: 14 }}>{p.cultivar}</strong>
+                  <span style={{ fontSize: 12, color: "var(--text-secondary)", display: "flex", alignItems: "center", gap: 4 }}>
+                    <MapPin size={12} /> {SLOT_OPTIONS.find((o) => o.value === p.slot)?.label || p.slot}
+                  </span>
+                  <span style={{ fontSize: 11.5, color: "var(--text-muted)" }}>{p.stage}</span>
+                  <select
+                    className="input"
+                    style={{ padding: "5px 8px", fontSize: 11.5, marginTop: 4 }}
+                    value={p.slot}
+                    onChange={(e) => onMovePlant(p.id, e.target.value)}
+                  >
+                    {!slotKnown && p.slot && <option value={p.slot}>{p.slot}</option>}
+                    {SLOT_OPTIONS.map((o) => (
+                      <option key={o.value} value={o.value}>
+                        {o.label}
+                      </option>
+                    ))}
+                  </select>
                 </div>
-                <strong style={{ fontSize: 14 }}>{p.cultivar}</strong>
-                <span style={{ fontSize: 12, color: "var(--text-secondary)", display: "flex", alignItems: "center", gap: 4 }}>
-                  <MapPin size={12} /> {p.slot}
-                </span>
-                <span style={{ fontSize: 11.5, color: "var(--text-muted)" }}>{p.stage}</span>
-                <select
-                  className="input"
-                  style={{ padding: "5px 8px", fontSize: 11.5, marginTop: 4 }}
-                  value={p.slot}
-                  onChange={(e) => onMovePlant(p.id, e.target.value)}
-                >
-                  <option>Kova A (KB)</option>
-                  <option>Kova B (KD)</option>
-                  <option>Kova C (GB)</option>
-                  <option>Kova D (GD)</option>
-                  <option>Kova E (Merkez)</option>
-                </select>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}
@@ -385,11 +429,11 @@ export function GrowView({
         <label style={{ display: "grid", gap: 5, fontSize: 12 }}>
           Konum / Kova
           <select className="input" value={pSlot} onChange={(e) => setPSlot(e.target.value)}>
-            <option>Kova A (KB)</option>
-            <option>Kova B (KD)</option>
-            <option>Kova C (GB)</option>
-            <option>Kova D (GD)</option>
-            <option>Kova E (Merkez)</option>
+            {SLOT_OPTIONS.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
           </select>
         </label>
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
@@ -652,6 +696,84 @@ export function GrowView({
             Profili Döngüye Bağla
           </button>
         </div>
+      </ActionModal>
+
+      <ActionModal
+        open={finishCycleOpen}
+        title="Yetiştirme Döngüsünü Bitir"
+        subtitle="Aktif döngü ve bağlı bitkiler tamamlandı olarak arşivlenir; tüm günlük kayıtları korunur."
+        onClose={() => setFinishCycleOpen(false)}
+      >
+        <p style={{ fontSize: 13, color: "var(--text-secondary)", margin: 0 }}>
+          <strong>{data.cycleName}</strong> döngüsünü sonlandırmak istediğinizden emin misiniz? Sonrasında yeni bir döngü başlatabilirsiniz.
+        </p>
+        <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+          <button className="btn" onClick={() => setFinishCycleOpen(false)}>Vazgeç</button>
+          <button
+            className="btn btn-primary"
+            style={{ background: "var(--accent-red)", borderColor: "var(--accent-red)" }}
+            onClick={() => {
+              onFinishCycle();
+              setFinishCycleOpen(false);
+            }}
+          >
+            Evet, Döngüyü Bitir
+          </button>
+        </div>
+      </ActionModal>
+
+      <ActionModal
+        open={Boolean(editPlant)}
+        title={editPlant ? `${editPlant.name} · Bitkiyi Düzenle` : "Bitkiyi Düzenle"}
+        subtitle="Bitki etiketini, genetiğini veya çadır içi konumunu güncelleyin."
+        onClose={() => setEditPlant(null)}
+      >
+        {editPlant && (
+          <>
+            <label style={{ display: "grid", gap: 5, fontSize: 12 }}>
+              Bitki Etiketi / Adı
+              <input className="input" value={epLabel} onChange={(e) => setEpLabel(e.target.value)} />
+            </label>
+            <label style={{ display: "grid", gap: 5, fontSize: 12 }}>
+              Genetik / Çeşit
+              <input
+                className="input"
+                list="ga-edit-plant-cultivars"
+                value={epCultivar}
+                onChange={(e) => setEpCultivar(e.target.value)}
+                placeholder="Örn: Gorilla Auto veya Sleepy Joe"
+              />
+              <datalist id="ga-edit-plant-cultivars">
+                {data.genetics.map((g) => (
+                  <option key={g.id} value={g.name} />
+                ))}
+              </datalist>
+            </label>
+            <label style={{ display: "grid", gap: 5, fontSize: 12 }}>
+              Konum / Kova
+              <select className="input" value={epSlot} onChange={(e) => setEpSlot(e.target.value)}>
+                {SLOT_OPTIONS.map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+              <button className="btn" onClick={() => setEditPlant(null)}>İptal</button>
+              <button
+                className="btn btn-primary"
+                onClick={() => {
+                  if (!epLabel.trim()) return;
+                  onUpdatePlant(editPlant.id, epLabel.trim(), epCultivar.trim(), epSlot, editPlant.slot);
+                  setEditPlant(null);
+                }}
+              >
+                Kaydet
+              </button>
+            </div>
+          </>
+        )}
       </ActionModal>
     </div>
   );

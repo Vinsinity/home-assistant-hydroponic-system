@@ -331,11 +331,61 @@ export function App() {
   const handleAddPlant = async (name: string, cultivar: string, slot: string) => {
     if (!token) return;
     try {
-      await apiPost("/api/v1/tracking/plants/save", { name, cultivar, slot }, token);
+      await apiPost(
+        "/api/v1/tracking/plants/save",
+        {
+          label: name,
+          cultivar,
+          slot,
+          catalog_plant_id: "cannabis",
+          cultivation_id: state.cycleId || undefined,
+        },
+        token
+      );
       await refreshLive(token);
       showToast(`${name} (${slot}) kaydedildi.`);
     } catch (err: any) {
       showToast(err?.message || "Bitki kaydedilemedi.");
+    }
+  };
+
+  const handleUpdatePlant = async (
+    plantId: string,
+    label: string,
+    cultivar: string,
+    slot: string,
+    prevSlot: string
+  ) => {
+    if (!token) return;
+    try {
+      await apiPost(
+        "/api/v1/tracking/plants/save",
+        {
+          plant_id: plantId,
+          label,
+          cultivar,
+          cultivation_id: state.cycleId || undefined,
+        },
+        token
+      );
+      if (slot && slot !== prevSlot) {
+        await apiPost("/api/v1/tracking/plants/move", { plant_id: plantId, slot }, token);
+      }
+      await refreshLive(token);
+      showToast(`${label} güncellendi.`);
+    } catch (err: any) {
+      showToast(err?.message || "Bitki güncellenemedi.");
+    }
+  };
+
+  const handleArchivePlant = async (plantId: string) => {
+    if (!token) return;
+    try {
+      await apiPost("/api/v1/tracking/plants/archive", { plant_id: plantId }, token);
+      await refreshLive(token);
+      showToast("Bitki arşivlendi.");
+    } catch (err: any) {
+      showToast(err?.message || "Bitki arşivlenemedi.");
     }
   };
 
@@ -555,6 +605,8 @@ export function App() {
               onAddJournalNote={handleAddNote}
               onAddMeasurement={handleAddMeasurement}
               onAddPlant={handleAddPlant}
+              onUpdatePlant={handleUpdatePlant}
+              onArchivePlant={handleArchivePlant}
               onMovePlant={handleMovePlant}
               onUploadPhoto={() => showToast("Fotoğraf yükleme işlemi için dosya seçin.")}
               onStartCycle={async (payload) => {
