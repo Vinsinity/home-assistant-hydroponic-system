@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { Copy, Download, FlaskConical, Leaf, Pencil, Plus, Search, Settings, Sliders, Trash2 } from "lucide-react";
-import type { GrowOsState } from "../types";
+import { ChevronDown, ChevronRight, Copy, Download, ExternalLink, FlaskConical, Leaf, Pencil, Plus, Search, Settings, Sliders, Trash2 } from "lucide-react";
+import type { GeneticItem, GrowOsState } from "../types";
 import { ActionModal } from "../components/ActionModal";
 
 const STAGE_LABELS: Array<{ key: string; label: string }> = [
@@ -28,6 +28,7 @@ interface Props {
     ec_max: number;
   }) => void;
   onUpdateProfile: (profileId: string, values: Record<string, any>) => void;
+  onSaveCultivar: (cultivar: Record<string, any>) => void;
   onDuplicateProfile: (id: string) => void;
   onDeleteProfile: (id: string) => void;
   onApplyProfileToCycle: (id: string) => void;
@@ -43,6 +44,7 @@ export function LibraryView({
   onToggleNutrientInventory,
   onCreateProfile,
   onUpdateProfile,
+  onSaveCultivar,
   onDuplicateProfile,
   onDeleteProfile,
   onApplyProfileToCycle,
@@ -57,7 +59,28 @@ export function LibraryView({
   const [brandFilter, setBrandFilter] = useState("all");
   const [categoryFilter, setCategoryFilter] = useState("all");
   const [inventoryOnly, setInventoryOnly] = useState(false);
+  const [expandedBreeders, setExpandedBreeders] = useState<Record<string, boolean>>({});
+  const [expandedBrands, setExpandedBrands] = useState<Record<string, boolean>>({});
+  const [editCultivar, setEditCultivar] = useState<GeneticItem | null>(null);
+  const [cGrowthType, setCGrowthType] = useState("photoperiod");
+  const [cDominance, setCDominance] = useState("");
+  const [cVegDays, setCVegDays] = useState("28");
+  const [cFlowerDays, setCFlowerDays] = useState("56");
+  const [cTotalDays, setCTotalDays] = useState("90");
+  const [cProfileId, setCProfileId] = useState("");
+  const [cNotes, setCNotes] = useState("");
   const [areaEditOpen, setAreaEditOpen] = useState(false);
+
+  const openCultivarModal = (g: GeneticItem) => {
+    setEditCultivar(g);
+    setCGrowthType(g.type === "Autoflower" ? "autoflower" : "photoperiod");
+    setCDominance(g.dominance || "");
+    setCVegDays(String(g.vegDays ?? (g.type === "Autoflower" ? 14 : 28)));
+    setCFlowerDays(String(g.floweringDays ?? (g.type === "Autoflower" ? 45 : 56)));
+    setCTotalDays(String(g.totalDays ?? (g.type === "Autoflower" ? 75 : 90)));
+    setCProfileId(g.recommendedProfileId || "");
+    setCNotes(g.notes || "");
+  };
   const [aName, setAName] = useState(data.areaName);
   const [aDim, setADim] = useState(data.dimensions);
   const [aMethod, setAMethod] = useState(data.method);
@@ -276,29 +299,117 @@ export function LibraryView({
 
       {tab === "genetics" && (
         <div className="card">
-          <div className="card-head">
-            <h3>Cannabis Genetik Kataloğu</h3>
-            <span className="pill ok">
-              {filteredGenetics.length} / {data.genetics.length} Genetik
-            </span>
+          <div className="card-head" style={{ flexWrap: "wrap", gap: 8 }}>
+            <div>
+              <h3>Cannabis Genetik Kataloğu</h3>
+              <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
+                Markalara ve türe göre gruplu — açmak için markaya tıklayın, süre ve profil eşleştirmek için Detay &amp; Profil kullanın.
+              </div>
+            </div>
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+              <button
+                className={`btn btn-sm ${growthFilter === "all" ? "btn-primary" : ""}`}
+                onClick={() => setGrowthFilter("all")}
+              >
+                Tümü ({data.genetics.length})
+              </button>
+              <button
+                className={`btn btn-sm ${growthFilter === "Photoperiod" ? "btn-primary" : ""}`}
+                onClick={() => setGrowthFilter("Photoperiod")}
+              >
+                Photoperiod ({data.genetics.filter((g) => g.type === "Photoperiod").length})
+              </button>
+              <button
+                className={`btn btn-sm ${growthFilter === "Autoflower" ? "btn-primary" : ""}`}
+                onClick={() => setGrowthFilter("Autoflower")}
+              >
+                Autoflower ({data.genetics.filter((g) => g.type === "Autoflower").length})
+              </button>
+            </div>
           </div>
           {filteredGenetics.length === 0 ? (
             <p style={{ color: "var(--text-muted)", fontSize: 13 }}>Eşleşen genetik bulunamadı.</p>
           ) : (
-            filteredGenetics.map((g) => (
-              <div key={g.id} className="list-row">
-                <div>
-                  <strong>{g.name}</strong>{" "}
-                  <span style={{ color: "var(--text-muted)", fontSize: 12.5 }}>· {g.breeder}</span>
-                  <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
-                    {g.type} · {g.duration}
+            (() => {
+              const byBreeder = filteredGenetics.reduce<Record<string, GeneticItem[]>>((acc, item) => {
+                (acc[item.breeder] ||= []).push(item);
+                return acc;
+              }, {});
+              const autoExpand = Boolean(qLower || breederFilter !== "all");
+              return Object.entries(byBreeder).map(([breeder, items]) => {
+                const isOpen = autoExpand || Boolean(expandedBreeders[breeder]);
+                const photoCnt = items.filter((i) => i.type === "Photoperiod").length;
+                const autoCnt = items.filter((i) => i.type === "Autoflower").length;
+                return (
+                  <div
+                    key={breeder}
+                    style={{
+                      marginTop: 10,
+                      border: "1px solid var(--border-subtle)",
+                      borderRadius: 10,
+                      overflow: "hidden",
+                    }}
+                  >
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setExpandedBreeders((prev) => ({ ...prev, [breeder]: !isOpen }))
+                      }
+                      style={{
+                        width: "100%",
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        padding: "10px 14px",
+                        background: "rgba(255,255,255,0.03)",
+                        border: "none",
+                        color: "var(--text-primary)",
+                        cursor: "pointer",
+                        textAlign: "left",
+                      }}
+                    >
+                      <span style={{ display: "flex", alignItems: "center", gap: 8, fontWeight: 600 }}>
+                        {isOpen ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
+                        {breeder}
+                      </span>
+                      <span style={{ display: "flex", gap: 6, flexWrap: "wrap", fontSize: 11.5 }}>
+                        {photoCnt > 0 && <span className="pill info">{photoCnt} Photo</span>}
+                        {autoCnt > 0 && <span className="pill ok">{autoCnt} Auto</span>}
+                        <span className="pill">{items.length} Genetik</span>
+                      </span>
+                    </button>
+                    {isOpen && (
+                      <div style={{ padding: "4px 12px 10px" }}>
+                        {items.map((g) => {
+                          const linkedProf = data.profiles.find((pr) => pr.id === g.recommendedProfileId);
+                          return (
+                            <div key={g.id} className="list-row">
+                              <div>
+                                <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                                  <strong>{g.name}</strong>
+                                  <span className={`pill ${g.type === "Autoflower" ? "ok" : "info"}`}>
+                                    {g.type}
+                                  </span>
+                                  {g.dominance && <span className="pill">{g.dominance}</span>}
+                                  {g.inUse && <span className="pill ok">Aktif Döngüde</span>}
+                                </div>
+                                <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 2 }}>
+                                  Veg {g.vegDays ?? "—"}g · Çiçeklenme {g.floweringDays ?? "—"}g · Toplam {g.totalDays ?? "—"}g
+                                  {linkedProf ? ` · Profil: ${linkedProf.name}` : ""}
+                                </div>
+                              </div>
+                              <button className="btn btn-sm" onClick={() => openCultivarModal(g)}>
+                                <Pencil size={12} /> Detay &amp; Profil
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
-                </div>
-                <span className={`pill ${g.inUse ? "ok" : ""}`}>
-                  {g.inUse ? "Aktif Döngüde" : g.type}
-                </span>
-              </div>
-            ))
+                );
+              });
+            })()
           )}
         </div>
       )}
@@ -306,7 +417,12 @@ export function LibraryView({
       {tab === "nutrients" && (
         <div className="card">
           <div className="card-head" style={{ flexWrap: "wrap", gap: 8 }}>
-            <h3>Üretici Besin Kataloğu &amp; Envanterim</h3>
+            <div>
+              <h3>Üretici Besin Kataloğu &amp; Envanterim</h3>
+              <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
+                Markalara göre gruplu — ürünleri görmek için marka kartına tıklayın veya yukarıdan filtreleyin.
+              </div>
+            </div>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
               <span className="pill info">
                 {filteredNutrients.length} / {data.nutrients.length} Ürün
@@ -317,54 +433,85 @@ export function LibraryView({
           {filteredNutrients.length === 0 ? (
             <p style={{ color: "var(--text-muted)", fontSize: 13 }}>Eşleşen besin ürünü bulunamadı.</p>
           ) : (
-            Object.entries(nutrientsByBrand).map(([brand, items]) => (
-              <div key={brand} style={{ marginTop: 14 }}>
-                <div
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    padding: "6px 10px",
-                    borderRadius: 8,
-                    background: "rgba(255,255,255,0.03)",
-                    borderBottom: "1px solid var(--border-subtle)",
-                    marginBottom: 4,
-                  }}
-                >
-                  <strong style={{ fontSize: 13.5, color: "var(--accent-green)" }}>{brand}</strong>
-                  <span style={{ fontSize: 11.5, color: "var(--text-muted)" }}>{items.length} ürün</span>
-                </div>
-                {items.map((n) => {
-                  const metaParts = [
-                    n.line,
-                    formatCategory(n.category),
-                    n.npk ? `NPK ${n.npk}` : "",
-                    n.form === "liquid" ? "Sıvı" : n.form === "powder" ? "Toz" : n.form || "",
-                  ].filter(Boolean);
-                  return (
-                    <div key={n.id} className="list-row">
-                      <div>
-                        <strong>{n.name}</strong>
-                        <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
-                          {metaParts.join(" · ")}
-                        </div>
-                        {n.description && (
-                          <div style={{ fontSize: 11.5, color: "var(--text-secondary)", marginTop: 2 }}>
-                            {n.description}
-                          </div>
-                        )}
+            (() => {
+              const autoExpand = Boolean(qLower || brandFilter !== "all" || inventoryOnly);
+              return Object.entries(nutrientsByBrand).map(([brand, items]) => {
+                const isOpen = autoExpand || Boolean(expandedBrands[brand]);
+                const brandInv = items.filter((i) => i.inInventory).length;
+                return (
+                  <div
+                    key={brand}
+                    style={{
+                      marginTop: 10,
+                      border: "1px solid var(--border-subtle)",
+                      borderRadius: 10,
+                      overflow: "hidden",
+                    }}
+                  >
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setExpandedBrands((prev) => ({ ...prev, [brand]: !isOpen }))
+                      }
+                      style={{
+                        width: "100%",
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        padding: "10px 14px",
+                        background: "rgba(255,255,255,0.03)",
+                        border: "none",
+                        color: "var(--text-primary)",
+                        cursor: "pointer",
+                        textAlign: "left",
+                      }}
+                    >
+                      <span style={{ display: "flex", alignItems: "center", gap: 8, fontWeight: 600, color: "var(--accent-green)" }}>
+                        {isOpen ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
+                        {brand}
+                      </span>
+                      <span style={{ display: "flex", gap: 6, flexWrap: "wrap", fontSize: 11.5 }}>
+                        {brandInv > 0 && <span className="pill ok">{brandInv} envanterde</span>}
+                        <span className="pill">{items.length} ürün</span>
+                      </span>
+                    </button>
+                    {isOpen && (
+                      <div style={{ padding: "4px 12px 10px" }}>
+                        {items.map((n) => {
+                          const metaParts = [
+                            n.line,
+                            formatCategory(n.category),
+                            n.npk ? `NPK ${n.npk}` : "",
+                            n.form === "liquid" ? "Sıvı" : n.form === "powder" ? "Toz" : n.form || "",
+                          ].filter(Boolean);
+                          return (
+                            <div key={n.id} className="list-row">
+                              <div>
+                                <strong>{n.name}</strong>
+                                <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
+                                  {metaParts.join(" · ")}
+                                </div>
+                                {n.description && (
+                                  <div style={{ fontSize: 11.5, color: "var(--text-secondary)", marginTop: 2 }}>
+                                    {n.description}
+                                  </div>
+                                )}
+                              </div>
+                              <button
+                                className={`btn btn-sm ${n.inInventory ? "btn-primary" : ""}`}
+                                onClick={() => onToggleNutrientInventory(n.id)}
+                              >
+                                {n.inInventory ? "Envanterimde ✓" : <><Plus size={12} /> Envantere Ekle</>}
+                              </button>
+                            </div>
+                          );
+                        })}
                       </div>
-                      <button
-                        className={`btn btn-sm ${n.inInventory ? "btn-primary" : ""}`}
-                        onClick={() => onToggleNutrientInventory(n.id)}
-                      >
-                        {n.inInventory ? "Envanterimde ✓" : <><Plus size={12} /> Envantere Ekle</>}
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
-            ))
+                    )}
+                  </div>
+                );
+              });
+            })()
           )}
         </div>
       )}
@@ -706,6 +853,151 @@ export function LibraryView({
             Değişiklikleri Kaydet
           </button>
         </div>
+      </ActionModal>
+
+      <ActionModal
+        open={Boolean(editCultivar)}
+        onClose={() => setEditCultivar(null)}
+        title={editCultivar ? `${editCultivar.name} · Detay & Profil` : "Genetik Detayı"}
+        subtitle={editCultivar ? `${editCultivar.breeder} · Büyüme süresi ve profil eşleştirmesi` : ""}
+      >
+        {editCultivar && (
+          <div style={{ display: "grid", gap: 12 }}>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+              <label style={{ display: "grid", gap: 6, fontSize: 12.5, color: "var(--text-secondary)" }}>
+                Genetik Tipi
+                <select
+                  className="input"
+                  value={cGrowthType}
+                  onChange={(e) => setCGrowthType(e.target.value)}
+                >
+                  <option value="photoperiod">Photoperiod</option>
+                  <option value="autoflower">Autoflower</option>
+                </select>
+              </label>
+              <label style={{ display: "grid", gap: 6, fontSize: 12.5, color: "var(--text-secondary)" }}>
+                Baskınlık (Indica / Sativa)
+                <select
+                  className="input"
+                  value={cDominance}
+                  onChange={(e) => setCDominance(e.target.value)}
+                >
+                  <option value="">Belirtilmedi</option>
+                  <option value="Indica">Indica Dominant</option>
+                  <option value="Sativa">Sativa Dominant</option>
+                  <option value="Hybrid">Dengeli Hybrid</option>
+                </select>
+              </label>
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10 }}>
+              <label style={{ display: "grid", gap: 6, fontSize: 12.5, color: "var(--text-secondary)" }}>
+                Veg Süresi (gün)
+                <input
+                  className="input"
+                  type="number"
+                  min={1}
+                  max={180}
+                  value={cVegDays}
+                  onChange={(e) => setCVegDays(e.target.value)}
+                />
+              </label>
+              <label style={{ display: "grid", gap: 6, fontSize: 12.5, color: "var(--text-secondary)" }}>
+                Çiçeklenme (gün)
+                <input
+                  className="input"
+                  type="number"
+                  min={14}
+                  max={180}
+                  value={cFlowerDays}
+                  onChange={(e) => setCFlowerDays(e.target.value)}
+                />
+              </label>
+              <label style={{ display: "grid", gap: 6, fontSize: 12.5, color: "var(--text-secondary)" }}>
+                Toplam Hasat (gün)
+                <input
+                  className="input"
+                  type="number"
+                  min={30}
+                  max={365}
+                  value={cTotalDays}
+                  onChange={(e) => setCTotalDays(e.target.value)}
+                />
+              </label>
+            </div>
+            <label style={{ display: "grid", gap: 6, fontSize: 12.5, color: "var(--text-secondary)" }}>
+              Önerilen / Bağlı Yetiştirme Profili
+              <select
+                className="input"
+                value={cProfileId}
+                onChange={(e) => setCProfileId(e.target.value)}
+              >
+                <option value="">Profil Seç...</option>
+                {data.profiles.map((pr) => (
+                  <option key={pr.id} value={pr.id}>
+                    {pr.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label style={{ display: "grid", gap: 6, fontSize: 12.5, color: "var(--text-secondary)" }}>
+              Genetik Notları
+              <input
+                className="input"
+                value={cNotes}
+                onChange={(e) => setCNotes(e.target.value)}
+                placeholder="Örn: Yüksek EC toleranslı, LST önerilir..."
+              />
+            </label>
+            {editCultivar.referenceUrl && (
+              <a
+                href={editCultivar.referenceUrl}
+                target="_blank"
+                rel="noreferrer"
+                style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, color: "var(--accent-green)" }}
+              >
+                <ExternalLink size={12} /> Üretici Referans Sayfası
+              </a>
+            )}
+            <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap", marginTop: 4 }}>
+              {cProfileId && data.hasActiveCycle ? (
+                <button
+                  className="btn"
+                  onClick={() => {
+                    onApplyProfileToCycle(cProfileId);
+                  }}
+                >
+                  Bu Profili Aktif Döngüye Bağla
+                </button>
+              ) : (
+                <span />
+              )}
+              <div style={{ display: "flex", gap: 8 }}>
+                <button className="btn" onClick={() => setEditCultivar(null)}>İptal</button>
+                <button
+                  className="btn btn-primary"
+                  onClick={() => {
+                    onSaveCultivar({
+                      ...(editCultivar.raw || {}),
+                      id: editCultivar.id,
+                      name: editCultivar.name,
+                      breeder_id: editCultivar.breederId || editCultivar.raw?.breeder_id || "",
+                      growth_type: cGrowthType,
+                      dominance: cDominance,
+                      veg_days: Number(cVegDays) || 28,
+                      flowering_days: Number(cFlowerDays) || 56,
+                      total_days: Number(cTotalDays) || 90,
+                      recommended_profile_id: cProfileId,
+                      notes: cNotes,
+                    });
+                    setEditCultivar(null);
+                  }}
+                >
+                  Kaydet
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </ActionModal>
     </div>
   );

@@ -453,17 +453,32 @@ export function mapBackendToOsState(bootstrap: any, cockpit: any, historySamples
         if (c.active === false) continue;
         const breederObj = breedersMap[c.breeder_id];
         const cName = String(c.name || c.id);
+        const isAuto = c.growth_type === "autoflower";
+        const vegDays = Number(c.veg_days ?? (isAuto ? 14 : 28));
+        const floweringDays = Number(c.flowering_days ?? (isAuto ? 45 : 56));
+        const totalDays = Number(c.total_days ?? (isAuto ? 75 : 90));
         genetics.push({
           id: String(c.id),
           name: cName,
           breeder: String(breederObj?.name || c.breeder_id || p.name || "GrowAsist Katalog"),
-          type: c.growth_type === "autoflower" ? "Autoflower" : "Photoperiod",
-          duration: c.growth_type === "autoflower" ? "Otomatik" : "Fotoperiyot",
+          breederId: String(c.breeder_id || ""),
+          type: isAuto ? "Autoflower" : "Photoperiod",
+          duration: `${totalDays}g toplam (${floweringDays}g çiçek)`,
+          dominance: c.dominance ? String(c.dominance) : "",
+          vegDays,
+          floweringDays,
+          totalDays,
+          recommendedProfileId: String(
+            c.recommended_profile_id || (isAuto ? "cannabis_auto_rdwc" : "cannabis_photo_rdwc")
+          ),
+          referenceUrl: c.reference_url ? String(c.reference_url) : undefined,
+          notes: c.notes ? String(c.notes) : "",
           inUse: Boolean(
             active &&
               (active.genetics?.cultivar_id === c.id ||
                 String(active.genetics?.cultivar || "").toLowerCase() === cName.toLowerCase())
           ),
+          raw: c,
         });
       }
     } else {

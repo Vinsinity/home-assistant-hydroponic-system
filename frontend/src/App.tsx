@@ -812,6 +812,22 @@ export function App() {
                   showToast(err?.message || "Profil güncellenemedi.");
                 }
               }}
+              onSaveCultivar={async (cultivar) => {
+                try {
+                  await apiPost(
+                    "/api/v1/plants",
+                    {
+                      plant_id: "cannabis",
+                      values: { cultivars: [cultivar] },
+                    },
+                    token
+                  );
+                  await refreshLive(token);
+                  showToast(`"${cultivar.name}" genetik detayları kaydedildi.`);
+                } catch (err: any) {
+                  showToast(err?.message || "Genetik detayları kaydedilemedi.");
+                }
+              }}
               onDuplicateProfile={async (id) => {
                 try {
                   const src = state.profiles.find((pr) => pr.id === id);

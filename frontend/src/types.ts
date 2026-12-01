@@ -148,9 +148,18 @@ export interface GeneticItem {
   id: string;
   name: string;
   breeder: string;
+  breederId?: string;
   type: "Autoflower" | "Photoperiod" | "Sebze";
   duration: string;
+  dominance?: string;
+  vegDays?: number;
+  floweringDays?: number;
+  totalDays?: number;
+  recommendedProfileId?: string;
+  referenceUrl?: string;
+  notes?: string;
   inUse?: boolean;
+  raw?: Record<string, any>;
 }
 
 export interface NutrientCatalogItem {

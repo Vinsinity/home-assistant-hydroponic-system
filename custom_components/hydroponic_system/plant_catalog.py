@@ -443,11 +443,29 @@ def _normalize_cultivar(
     )
     if reference_url and not reference_url.startswith(("https://", "http://")):
         reference_url = ""
+    default_veg = 14 if growth_type == "autoflower" else 28
+    default_flower = 45 if growth_type == "autoflower" else 56
+    default_total = 75 if growth_type == "autoflower" else 90
+    default_prof = "cannabis_auto_rdwc" if growth_type == "autoflower" else "cannabis_photo_rdwc"
+    rec_prof = _text(
+        value.get("recommended_profile_id", fallback.get("recommended_profile_id", default_prof)),
+        64,
+    ).lower()
+    if rec_prof and not _ID_PATTERN.fullmatch(rec_prof):
+        rec_prof = default_prof
     return {
         "id": cultivar_id,
         "name": _text(value.get("name") or fallback.get("name"), 96),
         "growth_type": growth_type,
         "breeder_id": breeder_id,
+        "dominance": _text(value.get("dominance", fallback.get("dominance", "")), 32),
+        "veg_days": _integer(value.get("veg_days"), fallback.get("veg_days", default_veg), 1, 180),
+        "flowering_days": _integer(
+            value.get("flowering_days"), fallback.get("flowering_days", default_flower), 14, 180
+        ),
+        "total_days": _integer(value.get("total_days"), fallback.get("total_days", default_total), 30, 365),
+        "recommended_profile_id": rec_prof,
+        "notes": _text(value.get("notes", fallback.get("notes", "")), 400),
         "aliases": _normalize_aliases(
             value.get("aliases"), fallback.get("aliases", [])
         ),
