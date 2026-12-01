@@ -111,14 +111,27 @@ def _collect_conditions(state: dict[str, Any], readings: list[dict[str, Any]], n
     }
     for row in readings:
         dev_id = row.get("device_id")
-        if dev_id not in configured_ids or row.get("kind") != "sensor":
+        if dev_id not in configured_ids:
             continue
         dev = devices_by_id.get(dev_id) or {}
-        if dev.get("kind") == "switch" or str(dev.get("role") or "").lower() in _ACTUATOR_ROLES:
-            continue
+        is_actuator = dev.get("kind") == "switch" or str(dev.get("role") or "").lower() in _ACTUATOR_ROLES
         if row.get("quality") in {"unavailable", "invalid", "stale"}:
+            dev_name = str(dev.get("name") or dev_id).strip()
+            if is_actuator:
+                key = f"device:{dev_id}"
+                if key not in conditions:
+                    conditions[key] = {
+                        "id": key,
+                        "kind": "device_health",
+                        "severity": "warning" if row["quality"] == "stale" else "critical",
+                        "title": f"Cihaza erişilemiyor: {dev_name}",
+                        "message": row.get("error") or f"Cihaz durumu: {row['quality']}",
+                        "device_id": dev_id,
+                    }
+                continue
+            if row.get("kind") != "sensor":
+                continue
             key = f"sensor:{dev_id}:{row['channel_id']}"
-            dev_name = str(dev.get("name") or "").strip()
             ch_name = str(row.get("name") or dev_id).strip()
             title_label = f"{dev_name} · {ch_name}" if dev_name and dev_name.lower() not in ch_name.lower() else ch_name
             conditions[key] = {
@@ -129,6 +142,24 @@ def _collect_conditions(state: dict[str, Any], readings: list[dict[str, Any]], n
                 "message": row.get("error") or f"Ölçüm durumu: {row['quality']}",
                 "device_id": dev_id,
                 "channel_id": row["channel_id"],
+            }
+
+    for dev_id, dev in devices_by_id.items():
+        if not isinstance(dev, dict) or dev.get("online") is not False:
+            continue
+        is_actuator = dev.get("kind") == "switch" or str(dev.get("role") or "").lower() in _ACTUATOR_ROLES
+        if not is_actuator:
+            continue
+        key = f"device:{dev_id}"
+        if key not in conditions:
+            dev_name = str(dev.get("name") or dev_id).strip()
+            conditions[key] = {
+                "id": key,
+                "kind": "device_health",
+                "severity": "critical",
+                "title": f"Cihaza erişilemiyor: {dev_name}",
+                "message": "Cihaz çevrimdışı / ulaşılamıyor",
+                "device_id": dev_id,
             }
 
     auto = state.get("automation", {})
