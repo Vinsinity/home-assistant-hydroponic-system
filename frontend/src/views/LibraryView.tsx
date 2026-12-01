@@ -58,6 +58,7 @@ export function LibraryView({
   const [growthFilter, setGrowthFilter] = useState("all");
   const [brandFilter, setBrandFilter] = useState("all");
   const [categoryFilter, setCategoryFilter] = useState("all");
+  const [phaseFilter, setPhaseFilter] = useState("all");
   const [inventoryOnly, setInventoryOnly] = useState(false);
   const [expandedBreeders, setExpandedBreeders] = useState<Record<string, boolean>>({});
   const [expandedBrands, setExpandedBrands] = useState<Record<string, boolean>>({});
@@ -198,13 +199,15 @@ export function LibraryView({
   const filteredNutrients = data.nutrients.filter((n) => {
     if (brandFilter !== "all" && n.brand !== brandFilter) return false;
     if (categoryFilter !== "all" && n.category !== categoryFilter) return false;
+    if (phaseFilter !== "all" && (n.phase || "all") !== phaseFilter) return false;
     if (inventoryOnly && !n.inInventory) return false;
     if (!qLower) return true;
     return (
       n.name.toLowerCase().includes(qLower) ||
       n.brand.toLowerCase().includes(qLower) ||
       (n.line || "").toLowerCase().includes(qLower) ||
-      formatCategory(n.category).toLowerCase().includes(qLower)
+      formatCategory(n.category).toLowerCase().includes(qLower) ||
+      (PHASE_LABELS[n.phase || "all"] || "").toLowerCase().includes(qLower)
     );
   });
 
@@ -303,6 +306,19 @@ export function LibraryView({
                     {formatCategory(c)}
                   </option>
                 ))}
+              </select>
+              <select
+                className="input"
+                style={{ width: "auto", minWidth: 175 }}
+                value={phaseFilter}
+                onChange={(e) => setPhaseFilter(e.target.value)}
+              >
+                <option value="all">Tüm Kullanım Dönemleri</option>
+                <option value="germination">Çimlenme</option>
+                <option value="early_veg">Erken Veg</option>
+                <option value="veg">Veg (Büyüme)</option>
+                <option value="bloom">Bloom (Çiçeklenme)</option>
+                <option value="harvest">Hasat / Flush</option>
               </select>
               <button
                 className={`btn btn-sm ${inventoryOnly ? "btn-primary" : ""}`}
@@ -438,35 +454,27 @@ export function LibraryView({
             <div>
               <h3>Üretici Besin Kataloğu &amp; Envanterim</h3>
               <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
-                Markalara ve besin türlerine göre gruplu — açmak için markaya tıklayın.
+                Markalara, besin türlerine ve kullanım dönemlerine göre gruplu — açmak için markaya tıklayın.
               </div>
             </div>
-            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-              <button
-                className={`btn btn-sm ${categoryFilter === "all" ? "btn-primary" : ""}`}
-                onClick={() => setCategoryFilter("all")}
-              >
-                Tümü ({data.nutrients.length})
-              </button>
-              {categories.map((cat) => {
-                const cnt = data.nutrients.filter((n) => n.category === cat).length;
-                return (
-                  <button
-                    key={cat}
-                    className={`btn btn-sm ${categoryFilter === cat ? "btn-primary" : ""}`}
-                    onClick={() => setCategoryFilter(cat)}
-                  >
-                    {formatCategory(cat)} ({cnt})
-                  </button>
-                );
-              })}
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <span className="pill info">
+                {filteredNutrients.length} / {data.nutrients.length} Ürün
+              </span>
+              <span className="pill ok">{inInventoryCount} Envanterde</span>
             </div>
           </div>
           {filteredNutrients.length === 0 ? (
             <p style={{ color: "var(--text-muted)", fontSize: 13 }}>Eşleşen besin ürünü bulunamadı.</p>
           ) : (
             (() => {
-              const autoExpand = Boolean(qLower || brandFilter !== "all" || inventoryOnly);
+              const autoExpand = Boolean(
+                qLower ||
+                  brandFilter !== "all" ||
+                  categoryFilter !== "all" ||
+                  phaseFilter !== "all" ||
+                  inventoryOnly
+              );
               return Object.entries(nutrientsByBrand).map(([brand, items]) => {
                 const isOpen = autoExpand || Boolean(expandedBrands[brand]);
                 const brandInv = items.filter((i) => i.inInventory).length;
@@ -545,9 +553,9 @@ export function LibraryView({
                               </span>
                             </div>
                             {byCategory[cat].map((n) => {
+                              const phaseLabel = PHASE_LABELS[n.phase || "all"] || n.phase || "Tüm Evreler";
                               const metaParts = [
                                 n.line,
-                                n.phase ? PHASE_LABELS[n.phase] || n.phase : "",
                                 n.medium ? MEDIUM_LABELS[n.medium] || n.medium : "",
                                 n.npk ? `NPK ${n.npk}` : "",
                                 n.form === "liquid" ? "Sıvı" : n.form === "powder" ? "Toz" : n.form || "",
@@ -555,8 +563,13 @@ export function LibraryView({
                               return (
                                 <div key={n.id} className="list-row">
                                   <div>
-                                    <strong>{n.name}</strong>
-                                    <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
+                                    <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                                      <strong>{n.name}</strong>
+                                      <span className={`pill ${n.phase === "bloom" ? "warn" : n.phase === "veg" || n.phase === "early_veg" ? "ok" : "info"}`}>
+                                        {phaseLabel}
+                                      </span>
+                                    </div>
+                                    <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 2 }}>
                                       {metaParts.join(" · ")}
                                     </div>
                                     {n.description && (
