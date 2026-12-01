@@ -109,58 +109,51 @@ def _collect_conditions(state: dict[str, Any], readings: list[dict[str, Any]], n
         "heater",
         "fan",
     }
+    readings_by_dev: dict[str, list[dict[str, Any]]] = {}
     for row in readings:
-        dev_id = row.get("device_id")
-        if dev_id not in configured_ids:
-            continue
+        did = row.get("device_id")
+        if did in configured_ids:
+            readings_by_dev.setdefault(did, []).append(row)
+
+    for dev_id in configured_ids:
         dev = devices_by_id.get(dev_id) or {}
+        dev_name = str(dev.get("name") or dev_id).strip()
         is_actuator = dev.get("kind") == "switch" or str(dev.get("role") or "").lower() in _ACTUATOR_ROLES
-        if row.get("quality") in {"unavailable", "invalid", "stale"}:
-            dev_name = str(dev.get("name") or dev_id).strip()
-            if is_actuator:
-                key = f"device:{dev_id}"
-                if key not in conditions:
-                    conditions[key] = {
-                        "id": key,
-                        "kind": "device_health",
-                        "severity": "warning" if row["quality"] == "stale" else "critical",
-                        "title": f"Cihaza erişilemiyor: {dev_name}",
-                        "message": row.get("error") or f"Cihaz durumu: {row['quality']}",
-                        "device_id": dev_id,
-                    }
+        dev_rows = readings_by_dev.get(dev_id, [])
+
+        if is_actuator:
+            has_valid = any(r.get("quality") == "valid" for r in dev_rows)
+            if has_valid:
                 continue
+            bad_rows = [r for r in dev_rows if r.get("quality") in {"unavailable", "invalid"}]
+            if bad_rows or dev.get("online") is False:
+                err_msg = next((r.get("error") for r in bad_rows if r.get("error")), "")
+                conditions[f"device:{dev_id}"] = {
+                    "id": f"device:{dev_id}",
+                    "kind": "device_health",
+                    "severity": "critical",
+                    "title": f"Cihaza erişilemiyor: {dev_name}",
+                    "message": err_msg or "Cihaz çevrimdışı / ulaşılamıyor",
+                    "device_id": dev_id,
+                }
+            continue
+
+        for row in dev_rows:
             if row.get("kind") != "sensor":
                 continue
-            key = f"sensor:{dev_id}:{row['channel_id']}"
-            ch_name = str(row.get("name") or dev_id).strip()
-            title_label = f"{dev_name} · {ch_name}" if dev_name and dev_name.lower() not in ch_name.lower() else ch_name
-            conditions[key] = {
-                "id": key,
-                "kind": "sensor_health",
-                "severity": "warning" if row["quality"] == "stale" else "critical",
-                "title": f"Sensör sorunu: {title_label}",
-                "message": row.get("error") or f"Ölçüm durumu: {row['quality']}",
-                "device_id": dev_id,
-                "channel_id": row["channel_id"],
-            }
-
-    for dev_id, dev in devices_by_id.items():
-        if not isinstance(dev, dict) or dev.get("online") is not False:
-            continue
-        is_actuator = dev.get("kind") == "switch" or str(dev.get("role") or "").lower() in _ACTUATOR_ROLES
-        if not is_actuator:
-            continue
-        key = f"device:{dev_id}"
-        if key not in conditions:
-            dev_name = str(dev.get("name") or dev_id).strip()
-            conditions[key] = {
-                "id": key,
-                "kind": "device_health",
-                "severity": "critical",
-                "title": f"Cihaza erişilemiyor: {dev_name}",
-                "message": "Cihaz çevrimdışı / ulaşılamıyor",
-                "device_id": dev_id,
-            }
+            if row.get("quality") in {"unavailable", "invalid"}:
+                key = f"sensor:{dev_id}:{row['channel_id']}"
+                ch_name = str(row.get("name") or dev_id).strip()
+                title_label = f"{dev_name} · {ch_name}" if dev_name and dev_name.lower() not in ch_name.lower() else ch_name
+                conditions[key] = {
+                    "id": key,
+                    "kind": "sensor_health",
+                    "severity": "critical",
+                    "title": f"Sensör sorunu: {title_label}",
+                    "message": row.get("error") or f"Ölçüm durumu: {row['quality']}",
+                    "device_id": dev_id,
+                    "channel_id": row["channel_id"],
+                }
 
     auto = state.get("automation", {})
     if auto.get("fault_locked"):
