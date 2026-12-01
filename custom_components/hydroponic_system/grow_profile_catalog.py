@@ -282,22 +282,10 @@ def normalize_grow_profile_record(
                 references.append(url)
             if len(references) == 8:
                 break
-    linked_cultivar_id = _text(
-        value.get("linked_cultivar_id", fallback.get("linked_cultivar_id", "")), 64
-    ).lower()
-    if linked_cultivar_id and not _ID_PATTERN.fullmatch(linked_cultivar_id):
-        linked_cultivar_id = ""
-    linked_program_id = _text(
-        value.get("linked_program_id", fallback.get("linked_program_id", "")), 128
-    ).lower()
-    if linked_program_id and not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,127}", linked_program_id):
-        linked_program_id = ""
     return {
         "id": raw_id,
         "name": _text(value.get("name") or fallback.get("name"), 96),
         "description": _text(value.get("description") or fallback.get("description"), 1200),
-        "linked_cultivar_id": linked_cultivar_id,
-        "linked_program_id": linked_program_id,
         "stages": stages,
         "references": references,
         "starter": raw_id in DEFAULT_GROW_PROFILES,

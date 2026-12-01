@@ -549,13 +549,15 @@ export function mapBackendToOsState(bootstrap: any, cockpit: any, historySamples
   const profileRecords = Object.values(bootstrap?.grow_profiles?.records || {}) as any[];
   const profiles = profileRecords.map((pr: any) => {
     const stages = pr.stages || {};
-    const sampleStage = stages[stageCode] || stages.bloom || stages.veg || Object.values(stages)[0] || {};
+    const vegSt = stages.veg || stages.early_veg || Object.values(stages)[0] || {};
+    const bloomSt = stages.bloom || vegSt;
+    const sampleStage = (stageCode && stages[stageCode]) || bloomSt;
+    const fmtRange = (label: string, s: any) =>
+      `${label}: ${s.day_temperature ?? "—"}°C · %${s.humidity ?? "—"} · VPD ${s.vpd ?? "—"} · EC ${s.ec_min ?? "—"}–${s.ec_max ?? "—"} · ${s.photoperiod ?? "—"}s`;
     return {
       id: String(pr.id),
       name: String(pr.name || pr.id),
-      method: String(pr.description || "Bağımsız Profil"),
-      linkedCultivarId: pr.linked_cultivar_id ? String(pr.linked_cultivar_id) : "",
-      linkedProgramId: pr.linked_program_id ? String(pr.linked_program_id) : "",
+      method: `${fmtRange("Veg", vegSt)}  |  ${fmtRange("Bloom", bloomSt)}`,
       vpdTarget: sampleStage.vpd !== undefined ? `${sampleStage.vpd} kPa` : "—",
       tempTarget:
         sampleStage.day_temperature !== undefined ? `${sampleStage.day_temperature} °C` : "—",
