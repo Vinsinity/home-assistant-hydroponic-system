@@ -91,23 +91,43 @@ def _collect_conditions(state: dict[str, Any], readings: list[dict[str, Any]], n
             }
 
     # Check enrolled physical & network sensors for outages/faults
-    configured_ids = set(state.get("device_registry", {}).get("devices", {}))
+    devices_by_id = state.get("device_registry", {}).get("devices", {})
+    configured_ids = set(devices_by_id)
     for item in state.get("hardware", {}).get("device_assignments", []):
         if str(item.get("driver", "")).startswith("atlas_"):
             configured_ids.add(f"i2c_{int(state.get('hardware', {}).get('i2c_bus', 1))}_{int(item['address']):02x}")
 
+    _ACTUATOR_ROLES = {
+        "switch",
+        "light_dimmer",
+        "light_power",
+        "humidifier",
+        "outlet_bank",
+        "pump",
+        "dosing_pump",
+        "chiller",
+        "heater",
+        "fan",
+    }
     for row in readings:
-        if row.get("device_id") not in configured_ids or row.get("kind") != "sensor":
+        dev_id = row.get("device_id")
+        if dev_id not in configured_ids or row.get("kind") != "sensor":
+            continue
+        dev = devices_by_id.get(dev_id) or {}
+        if dev.get("kind") == "switch" or str(dev.get("role") or "").lower() in _ACTUATOR_ROLES:
             continue
         if row.get("quality") in {"unavailable", "invalid", "stale"}:
-            key = f"sensor:{row['device_id']}:{row['channel_id']}"
+            key = f"sensor:{dev_id}:{row['channel_id']}"
+            dev_name = str(dev.get("name") or "").strip()
+            ch_name = str(row.get("name") or dev_id).strip()
+            title_label = f"{dev_name} · {ch_name}" if dev_name and dev_name.lower() not in ch_name.lower() else ch_name
             conditions[key] = {
                 "id": key,
                 "kind": "sensor_health",
                 "severity": "warning" if row["quality"] == "stale" else "critical",
-                "title": f"Sensör sorunu: {row.get('name') or row['device_id']}",
+                "title": f"Sensör sorunu: {title_label}",
                 "message": row.get("error") or f"Ölçüm durumu: {row['quality']}",
-                "device_id": row["device_id"],
+                "device_id": dev_id,
                 "channel_id": row["channel_id"],
             }
 
