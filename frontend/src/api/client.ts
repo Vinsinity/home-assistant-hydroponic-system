@@ -443,29 +443,69 @@ export function mapBackendToOsState(bootstrap: any, cockpit: any, historySamples
         }))
     : [];
 
+  const breedersMap = bootstrap?.plant_catalog?.breeders || {};
   const plantRecords = Object.values(bootstrap?.plant_catalog?.records || {}) as any[];
-  const genetics = plantRecords.map((p: any) => ({
-    id: String(p.id),
-    name: String(p.name || p.english_name || p.id),
-    breeder: String(p.botanical_name || "GrowAsist Katalog"),
-    type: (p.default_growth_type === "autoflower"
-      ? "Autoflower"
-      : p.id === "cannabis"
-        ? "Photoperiod"
-        : "Sebze") as "Autoflower" | "Photoperiod" | "Sebze",
-    duration: "Standart",
-    inUse: Boolean(active && (active.plant_snapshot?.id === p.id || active.identity?.plant_id === p.id)),
-  }));
+  const genetics: GrowOsState["genetics"] = [];
+  for (const p of plantRecords) {
+    const cultivars = Array.isArray(p.cultivars) ? p.cultivars : [];
+    if (cultivars.length > 0) {
+      for (const c of cultivars) {
+        if (c.active === false) continue;
+        const breederObj = breedersMap[c.breeder_id];
+        const cName = String(c.name || c.id);
+        genetics.push({
+          id: String(c.id),
+          name: cName,
+          breeder: String(breederObj?.name || c.breeder_id || p.name || "GrowAsist Katalog"),
+          type: c.growth_type === "autoflower" ? "Autoflower" : "Photoperiod",
+          duration: c.growth_type === "autoflower" ? "Otomatik" : "Fotoperiyot",
+          inUse: Boolean(
+            active &&
+              (active.genetics?.cultivar_id === c.id ||
+                String(active.genetics?.cultivar || "").toLowerCase() === cName.toLowerCase())
+          ),
+        });
+      }
+    } else {
+      genetics.push({
+        id: String(p.id),
+        name: String(p.name || p.english_name || p.id),
+        breeder: String(p.botanical_name || "GrowAsist Katalog"),
+        type:
+          p.default_growth_type === "autoflower"
+            ? "Autoflower"
+            : p.id === "cannabis"
+              ? "Photoperiod"
+              : "Sebze",
+        duration: "Standart",
+        inUse: Boolean(active && (active.plant_snapshot?.id === p.id || active.identity?.plant_id === p.id)),
+      });
+    }
+  }
+  genetics.sort((a, b) => a.breeder.localeCompare(b.breeder, "tr") || a.name.localeCompare(b.name, "tr"));
 
   const invRecords = bootstrap?.nutrient_inventory?.records || {};
   const catRecords = Object.values(bootstrap?.nutrient_catalog?.products || {}) as any[];
-  const nutrients = catRecords.slice(0, 60).map((n: any) => ({
-    id: String(n.id),
-    brand: String(n.brand || n.manufacturer || "Üretici"),
-    name: String(n.name || n.id),
-    category: String(n.category || n.role || "Besin"),
-    inInventory: Boolean(invRecords[n.id]),
-  }));
+  const nutrients = catRecords
+    .map((n: any) => ({
+      id: String(n.id),
+      brand: String(n.brand || n.manufacturer || "Üretici"),
+      name: String(n.name || n.id),
+      category: String(n.category || n.role || "Besin"),
+      line: n.line ? String(n.line) : undefined,
+      phase: n.phase ? String(n.phase) : undefined,
+      medium: n.medium ? String(n.medium) : undefined,
+      form: n.form ? String(n.form) : undefined,
+      npk: n.npk ? String(n.npk) : undefined,
+      description: n.description ? String(n.description) : undefined,
+      inInventory: Boolean(invRecords[n.id]),
+    }))
+    .sort(
+      (a, b) =>
+        a.brand.localeCompare(b.brand, "tr") ||
+        (a.line || "").localeCompare(b.line || "", "tr") ||
+        a.name.localeCompare(b.name, "tr")
+    );
 
   const profileRecords = Object.values(bootstrap?.grow_profiles?.records || {}) as any[];
   const profiles = profileRecords.map((pr: any) => {

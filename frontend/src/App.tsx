@@ -424,7 +424,7 @@ export function App() {
     },
     library: {
       title: "Kütüphane & Sistem Ayarları",
-      subtitle: "249 genetik, 367 besin ürünü, bağımsız profiller ve alan kurulumu",
+      subtitle: `${state.genetics.length} genetik, ${state.nutrients.length} besin ürünü, ${state.profiles.length} profil ve alan kurulumu`,
     },
   };
 

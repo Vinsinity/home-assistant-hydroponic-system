@@ -158,6 +158,12 @@ export interface NutrientCatalogItem {
   brand: string;
   name: string;
   category: string;
+  line?: string;
+  phase?: string;
+  medium?: string;
+  form?: string;
+  npk?: string;
+  description?: string;
   inInventory: boolean;
 }
 

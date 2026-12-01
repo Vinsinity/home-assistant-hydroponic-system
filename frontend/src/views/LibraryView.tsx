@@ -52,6 +52,11 @@ export function LibraryView({
   const tab = activeTab;
   const setTab = onTabChange;
   const [query, setQuery] = useState("");
+  const [breederFilter, setBreederFilter] = useState("all");
+  const [growthFilter, setGrowthFilter] = useState("all");
+  const [brandFilter, setBrandFilter] = useState("all");
+  const [categoryFilter, setCategoryFilter] = useState("all");
+  const [inventoryOnly, setInventoryOnly] = useState(false);
   const [areaEditOpen, setAreaEditOpen] = useState(false);
   const [aName, setAName] = useState(data.areaName);
   const [aDim, setADim] = useState(data.dimensions);
@@ -109,16 +114,63 @@ export function LibraryView({
     }));
   };
 
-  const filteredGenetics = data.genetics.filter(
-    (g) =>
-      g.name.toLowerCase().includes(query.toLowerCase()) ||
-      g.breeder.toLowerCase().includes(query.toLowerCase())
+  const CATEGORY_LABELS: Record<string, string> = {
+    base: "Temel Besin",
+    base_nutrient: "Temel Besin",
+    additive: "Katkı / Takviye",
+    biostimulant: "Biyostimülan",
+    pk_booster: "PK Güçlendirici",
+    bloom_booster: "Çiçeklenme Güçlendirici",
+    root_booster: "Kök Güçlendirici",
+    calmag: "Cal-Mag",
+    ph_adjuster: "pH Düzenleyici",
+    flush: "Flush / Temizleyici",
+    silica: "Silika",
+    enzyme: "Enzim",
+    foliar: "Yaprak Besini",
+  };
+  const formatCategory = (cat: string) => CATEGORY_LABELS[cat] || cat;
+
+  const breederCounts = data.genetics.reduce<Record<string, number>>((acc, g) => {
+    acc[g.breeder] = (acc[g.breeder] || 0) + 1;
+    return acc;
+  }, {});
+  const breeders = Object.keys(breederCounts).sort((a, b) => a.localeCompare(b, "tr"));
+
+  const brandCounts = data.nutrients.reduce<Record<string, number>>((acc, n) => {
+    acc[n.brand] = (acc[n.brand] || 0) + 1;
+    return acc;
+  }, {});
+  const brands = Object.keys(brandCounts).sort((a, b) => a.localeCompare(b, "tr"));
+  const categories = Array.from(new Set(data.nutrients.map((n) => n.category))).sort((a, b) =>
+    formatCategory(a).localeCompare(formatCategory(b), "tr")
   );
-  const filteredNutrients = data.nutrients.filter(
-    (n) =>
-      n.name.toLowerCase().includes(query.toLowerCase()) ||
-      n.brand.toLowerCase().includes(query.toLowerCase())
-  );
+  const inInventoryCount = data.nutrients.filter((n) => n.inInventory).length;
+
+  const qLower = query.trim().toLowerCase();
+  const filteredGenetics = data.genetics.filter((g) => {
+    if (breederFilter !== "all" && g.breeder !== breederFilter) return false;
+    if (growthFilter !== "all" && g.type !== growthFilter) return false;
+    if (!qLower) return true;
+    return g.name.toLowerCase().includes(qLower) || g.breeder.toLowerCase().includes(qLower);
+  });
+  const filteredNutrients = data.nutrients.filter((n) => {
+    if (brandFilter !== "all" && n.brand !== brandFilter) return false;
+    if (categoryFilter !== "all" && n.category !== categoryFilter) return false;
+    if (inventoryOnly && !n.inInventory) return false;
+    if (!qLower) return true;
+    return (
+      n.name.toLowerCase().includes(qLower) ||
+      n.brand.toLowerCase().includes(qLower) ||
+      (n.line || "").toLowerCase().includes(qLower) ||
+      formatCategory(n.category).toLowerCase().includes(qLower)
+    );
+  });
+
+  const nutrientsByBrand = filteredNutrients.reduce<Record<string, typeof filteredNutrients>>((acc, item) => {
+    (acc[item.brand] ||= []).push(item);
+    return acc;
+  }, {});
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
@@ -142,40 +194,108 @@ export function LibraryView({
       </div>
 
       {(tab === "genetics" || tab === "nutrients") && (
-        <div style={{ position: "relative" }}>
-          <Search
-            size={15}
-            style={{ position: "absolute", left: 12, top: 12, color: "var(--text-muted)" }}
-          />
-          <input
-            className="input"
-            style={{ paddingLeft: 36 }}
-            placeholder={tab === "genetics" ? "Genetik veya tür ara..." : "Besin ürünü veya marka ara..."}
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
+        <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
+          <div style={{ position: "relative", flex: "1 1 240px" }}>
+            <Search
+              size={15}
+              style={{ position: "absolute", left: 12, top: 12, color: "var(--text-muted)" }}
+            />
+            <input
+              className="input"
+              style={{ paddingLeft: 36 }}
+              placeholder={tab === "genetics" ? "Genetik veya breeder ara..." : "Besin ürünü, seri veya marka ara..."}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          </div>
+          {tab === "genetics" && (
+            <>
+              <select
+                className="input"
+                style={{ width: "auto", minWidth: 190 }}
+                value={breederFilter}
+                onChange={(e) => setBreederFilter(e.target.value)}
+              >
+                <option value="all">Tüm Breeder'lar ({breeders.length})</option>
+                {breeders.map((b) => (
+                  <option key={b} value={b}>
+                    {b} ({breederCounts[b]})
+                  </option>
+                ))}
+              </select>
+              <select
+                className="input"
+                style={{ width: "auto", minWidth: 150 }}
+                value={growthFilter}
+                onChange={(e) => setGrowthFilter(e.target.value)}
+              >
+                <option value="all">Tüm Tipler</option>
+                <option value="Photoperiod">Photoperiod</option>
+                <option value="Autoflower">Autoflower</option>
+              </select>
+            </>
+          )}
+          {tab === "nutrients" && (
+            <>
+              <select
+                className="input"
+                style={{ width: "auto", minWidth: 190 }}
+                value={brandFilter}
+                onChange={(e) => setBrandFilter(e.target.value)}
+              >
+                <option value="all">Tüm Markalar ({brands.length})</option>
+                {brands.map((b) => (
+                  <option key={b} value={b}>
+                    {b} ({brandCounts[b]})
+                  </option>
+                ))}
+              </select>
+              <select
+                className="input"
+                style={{ width: "auto", minWidth: 170 }}
+                value={categoryFilter}
+                onChange={(e) => setCategoryFilter(e.target.value)}
+              >
+                <option value="all">Tüm Kategoriler</option>
+                {categories.map((c) => (
+                  <option key={c} value={c}>
+                    {formatCategory(c)}
+                  </option>
+                ))}
+              </select>
+              <button
+                className={`btn btn-sm ${inventoryOnly ? "btn-primary" : ""}`}
+                onClick={() => setInventoryOnly((v) => !v)}
+              >
+                Envanterim ({inInventoryCount})
+              </button>
+            </>
+          )}
         </div>
       )}
 
       {tab === "genetics" && (
         <div className="card">
           <div className="card-head">
-            <h3>Kayıtlı Bitki Türleri ve Genetikler</h3>
-            <span className="pill ok">{data.genetics.length} Tür</span>
+            <h3>Cannabis Genetik Kataloğu</h3>
+            <span className="pill ok">
+              {filteredGenetics.length} / {data.genetics.length} Genetik
+            </span>
           </div>
           {filteredGenetics.length === 0 ? (
-            <p style={{ color: "var(--text-muted)", fontSize: 13 }}>Eşleşen bitki türü bulunamadı.</p>
+            <p style={{ color: "var(--text-muted)", fontSize: 13 }}>Eşleşen genetik bulunamadı.</p>
           ) : (
             filteredGenetics.map((g) => (
               <div key={g.id} className="list-row">
                 <div>
-                  <strong>{g.name} · {g.breeder}</strong>
+                  <strong>{g.name}</strong>{" "}
+                  <span style={{ color: "var(--text-muted)", fontSize: 12.5 }}>· {g.breeder}</span>
                   <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
                     {g.type} · {g.duration}
                   </div>
                 </div>
                 <span className={`pill ${g.inUse ? "ok" : ""}`}>
-                  {g.inUse ? "Aktif Döngüde" : "Katalog"}
+                  {g.inUse ? "Aktif Döngüde" : g.type}
                 </span>
               </div>
             ))
@@ -185,25 +305,64 @@ export function LibraryView({
 
       {tab === "nutrients" && (
         <div className="card">
-          <div className="card-head">
+          <div className="card-head" style={{ flexWrap: "wrap", gap: 8 }}>
             <h3>Üretici Besin Kataloğu &amp; Envanterim</h3>
-            <span className="pill info">367 Ürünlük Katalog</span>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <span className="pill info">
+                {filteredNutrients.length} / {data.nutrients.length} Ürün
+              </span>
+              <span className="pill ok">{inInventoryCount} Envanterde</span>
+            </div>
           </div>
           {filteredNutrients.length === 0 ? (
             <p style={{ color: "var(--text-muted)", fontSize: 13 }}>Eşleşen besin ürünü bulunamadı.</p>
           ) : (
-            filteredNutrients.map((n) => (
-              <div key={n.id} className="list-row">
-                <div>
-                  <strong>{n.brand} · {n.name}</strong>
-                  <div style={{ fontSize: 12, color: "var(--text-muted)" }}>{n.category}</div>
-                </div>
-                <button
-                  className={`btn btn-sm ${n.inInventory ? "btn-primary" : ""}`}
-                  onClick={() => onToggleNutrientInventory(n.id)}
+            Object.entries(nutrientsByBrand).map(([brand, items]) => (
+              <div key={brand} style={{ marginTop: 14 }}>
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    padding: "6px 10px",
+                    borderRadius: 8,
+                    background: "rgba(255,255,255,0.03)",
+                    borderBottom: "1px solid var(--border-subtle)",
+                    marginBottom: 4,
+                  }}
                 >
-                  {n.inInventory ? "Envanterimde ✓" : <><Plus size={12} /> Envantere Ekle</>}
-                </button>
+                  <strong style={{ fontSize: 13.5, color: "var(--accent-green)" }}>{brand}</strong>
+                  <span style={{ fontSize: 11.5, color: "var(--text-muted)" }}>{items.length} ürün</span>
+                </div>
+                {items.map((n) => {
+                  const metaParts = [
+                    n.line,
+                    formatCategory(n.category),
+                    n.npk ? `NPK ${n.npk}` : "",
+                    n.form === "liquid" ? "Sıvı" : n.form === "powder" ? "Toz" : n.form || "",
+                  ].filter(Boolean);
+                  return (
+                    <div key={n.id} className="list-row">
+                      <div>
+                        <strong>{n.name}</strong>
+                        <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
+                          {metaParts.join(" · ")}
+                        </div>
+                        {n.description && (
+                          <div style={{ fontSize: 11.5, color: "var(--text-secondary)", marginTop: 2 }}>
+                            {n.description}
+                          </div>
+                        )}
+                      </div>
+                      <button
+                        className={`btn btn-sm ${n.inInventory ? "btn-primary" : ""}`}
+                        onClick={() => onToggleNutrientInventory(n.id)}
+                      >
+                        {n.inInventory ? "Envanterimde ✓" : <><Plus size={12} /> Envantere Ekle</>}
+                      </button>
+                    </div>
+                  );
+                })}
               </div>
             ))
           )}
