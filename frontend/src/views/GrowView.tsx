@@ -62,8 +62,9 @@ export function GrowView({
 
   const [plantOpen, setPlantOpen] = useState(false);
   const [pName, setPName] = useState("");
-  const [pCultivar, setPCultivar] = useState(data.cultivar);
-  const [pSlot, setPSlot] = useState("Kova E (Merkez)");
+  const [pBreeder, setPBreeder] = useState("all");
+  const [pCultivar, setPCultivar] = useState("");
+  const [pSlot, setPSlot] = useState("Kuzey-Batı (KB)");
 
   const [photoOpen, setPhotoOpen] = useState(false);
   const [phTitle, setPhTitle] = useState("");
@@ -91,15 +92,11 @@ export function GrowView({
   const [apStage, setApStage] = useState(data.activeStageCode || "veg");
 
   const SLOT_OPTIONS = [
-    { value: "FL", label: "FL · Ön-Sol" },
-    { value: "FR", label: "FR · Ön-Sağ" },
-    { value: "RL", label: "RL · Arka-Sol" },
-    { value: "RR", label: "RR · Arka-Sağ" },
-    { value: "Kova A (KB)", label: "Kova A (KB)" },
-    { value: "Kova B (KD)", label: "Kova B (KD)" },
-    { value: "Kova C (GB)", label: "Kova C (GB)" },
-    { value: "Kova D (GD)", label: "Kova D (GD)" },
-    { value: "Kova E (Merkez)", label: "Kova E (Merkez)" },
+    { value: "Kuzey-Batı (KB)", label: "Kuzey-Batı (KB)" },
+    { value: "Kuzey-Doğu (KD)", label: "Kuzey-Doğu (KD)" },
+    { value: "Güney-Batı (GB)", label: "Güney-Batı (GB)" },
+    { value: "Güney-Doğu (GD)", label: "Güney-Doğu (GD)" },
+    { value: "Merkez", label: "Merkez" },
   ];
 
   const filteredJournal =
@@ -418,38 +415,82 @@ export function GrowView({
       </ActionModal>
 
       <ActionModal open={plantOpen} title="Yeni Bitki Kaydet" onClose={() => setPlantOpen(false)}>
-        <label style={{ display: "grid", gap: 5, fontSize: 12 }}>
-          Bitki Kodu / Adı
-          <input className="input" placeholder="Örn: NL-05" value={pName} onChange={(e) => setPName(e.target.value)} />
-        </label>
-        <label style={{ display: "grid", gap: 5, fontSize: 12 }}>
-          Genetik
-          <input className="input" value={pCultivar} onChange={(e) => setPCultivar(e.target.value)} />
-        </label>
-        <label style={{ display: "grid", gap: 5, fontSize: 12 }}>
-          Konum / Kova
-          <select className="input" value={pSlot} onChange={(e) => setPSlot(e.target.value)}>
-            {SLOT_OPTIONS.map((o) => (
-              <option key={o.value} value={o.value}>
-                {o.label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-          <button className="btn" onClick={() => setPlantOpen(false)}>İptal</button>
-          <button
-            className="btn btn-primary"
-            onClick={() => {
-              if (!pName.trim()) return;
-              onAddPlant(pName.trim(), pCultivar, pSlot);
-              setPName("");
-              setPlantOpen(false);
-            }}
-          >
-            Bitkiyi Ekle
-          </button>
-        </div>
+        {(() => {
+          const pBreeders = Array.from(new Set(data.genetics.map((g) => g.breeder))).sort((a, b) =>
+            a.localeCompare(b, "tr")
+          );
+          const pGenetics =
+            pBreeder === "all" ? data.genetics : data.genetics.filter((g) => g.breeder === pBreeder);
+          const selectedValue = pCultivar || pGenetics[0]?.name || "";
+          return (
+            <>
+              <label style={{ display: "grid", gap: 5, fontSize: 12 }}>
+                Bitki Kodu / Etiketi
+                <input className="input" placeholder="Örn: KB-01" value={pName} onChange={(e) => setPName(e.target.value)} />
+              </label>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+                <label style={{ display: "grid", gap: 5, fontSize: 12 }}>
+                  Breeder / Tohum Bankası
+                  <select
+                    className="input"
+                    value={pBreeder}
+                    onChange={(e) => {
+                      const nextB = e.target.value;
+                      setPBreeder(nextB);
+                      const first = (nextB === "all"
+                        ? data.genetics
+                        : data.genetics.filter((g) => g.breeder === nextB))[0];
+                      if (first) setPCultivar(first.name);
+                    }}
+                  >
+                    <option value="all">Tüm Breeder'lar ({pBreeders.length})</option>
+                    {pBreeders.map((b) => (
+                      <option key={b} value={b}>{b}</option>
+                    ))}
+                  </select>
+                </label>
+                <label style={{ display: "grid", gap: 5, fontSize: 12 }}>
+                  Genetik / Çeşit
+                  <select
+                    className="input"
+                    value={selectedValue}
+                    onChange={(e) => setPCultivar(e.target.value)}
+                  >
+                    {pGenetics.map((g) => (
+                      <option key={g.id} value={g.name}>
+                        {g.name} ({g.type})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              <label style={{ display: "grid", gap: 5, fontSize: 12 }}>
+                Konum / Köşe
+                <select className="input" value={pSlot} onChange={(e) => setPSlot(e.target.value)}>
+                  {SLOT_OPTIONS.map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+                <button className="btn" onClick={() => setPlantOpen(false)}>İptal</button>
+                <button
+                  className="btn btn-primary"
+                  onClick={() => {
+                    if (!pName.trim()) return;
+                    onAddPlant(pName.trim(), selectedValue, pSlot);
+                    setPName("");
+                    setPlantOpen(false);
+                  }}
+                >
+                  Bitkiyi Ekle
+                </button>
+              </div>
+            </>
+          );
+        })()}
       </ActionModal>
 
       <ActionModal open={photoOpen} title="Fotoğraf Yükle" subtitle="Seçilen görsel yerel arşive ve günlüğe eklenir." onClose={() => setPhotoOpen(false)}>
@@ -736,22 +777,31 @@ export function GrowView({
             </label>
             <label style={{ display: "grid", gap: 5, fontSize: 12 }}>
               Genetik / Çeşit
-              <input
+              <select
                 className="input"
-                list="ga-edit-plant-cultivars"
-                value={epCultivar}
-                onChange={(e) => setEpCultivar(e.target.value)}
-                placeholder="Örn: Gorilla Auto veya Sleepy Joe"
-              />
-              <datalist id="ga-edit-plant-cultivars">
+                value={data.genetics.some((g) => g.name === epCultivar) ? epCultivar : "__custom__"}
+                onChange={(e) => {
+                  if (e.target.value !== "__custom__") {
+                    setEpCultivar(e.target.value);
+                  }
+                }}
+              >
+                {!data.genetics.some((g) => g.name === epCultivar) && (
+                  <option value="__custom__">{epCultivar || "Özel Genetik"}</option>
+                )}
                 {data.genetics.map((g) => (
-                  <option key={g.id} value={g.name} />
+                  <option key={g.id} value={g.name}>
+                    {g.breeder} · {g.name} ({g.type})
+                  </option>
                 ))}
-              </datalist>
+              </select>
             </label>
             <label style={{ display: "grid", gap: 5, fontSize: 12 }}>
-              Konum / Kova
+              Konum / Köşe
               <select className="input" value={epSlot} onChange={(e) => setEpSlot(e.target.value)}>
+                {!SLOT_OPTIONS.some((o) => o.value === epSlot) && epSlot && (
+                  <option value={epSlot}>{epSlot}</option>
+                )}
                 {SLOT_OPTIONS.map((o) => (
                   <option key={o.value} value={o.value}>
                     {o.label}

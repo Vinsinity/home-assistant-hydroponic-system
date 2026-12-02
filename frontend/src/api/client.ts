@@ -422,14 +422,19 @@ export function mapBackendToOsState(bootstrap: any, cockpit: any, historySamples
     }));
 
   const plantsObj = bootstrap?.tracking?.plants || {};
-  const plants = Object.values(plantsObj).map((p: any) => ({
-    id: String(p.id),
-    name: String(p.name || p.label || p.id),
-    cultivar: String(p.cultivar || p.species || "Belirtilmedi"),
-    slot: String(p.slot || "Alan"),
-    stage: String(p.stage || active?.active_stage || "—"),
-    health: "optimal" as const,
-  }));
+  const plants = Object.values(plantsObj)
+    .filter((p: any) => p && p.status !== "archived")
+    .map((p: any) => {
+      const rawStage = String(p.stage || active?.active_stage || "");
+      return {
+        id: String(p.id),
+        name: String(p.name || p.label || p.id),
+        cultivar: String(p.cultivar || p.species || "Belirtilmedi"),
+        slot: String(p.slot || "Alan"),
+        stage: String(bootstrap?.stage_labels?.[rawStage] || rawStage || "—"),
+        health: "optimal" as const,
+      };
+    });
 
   const activeProfileId =
     active?.identity?.grow_profile_id || active?.grow_profile_snapshot?.id || "";
