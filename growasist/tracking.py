@@ -342,6 +342,19 @@ class TrackingService:
     def archive_plant(self, payload: dict[str, Any]) -> dict[str, Any]:
         return self.upsert_plant({**_payload(payload), "values": {}, "status": "archived"})
 
+    def delete_plant(self, payload: dict[str, Any]) -> dict[str, Any]:
+        values = _payload(payload)
+        state = self.store.load_state()
+        tracking = _tracking(state)
+        plant_id = _identifier(values.get("plant_id") or values.get("id"), "Bitki kimliği")
+        removed = tracking["plants"].pop(plant_id, None)
+        if removed is None:
+            raise ValueError("Bitki bulunamadı")
+        tracking["memberships"] = [m for m in tracking.get("memberships", []) if m.get("plant_id") != plant_id]
+        tracking["placements"] = [p for p in tracking.get("placements", []) if p.get("plant_id") != plant_id]
+        self.store.save_state(state)
+        return {"deleted": True, "plant_id": plant_id}
+
     def register_cultivation_plants(self, state: dict[str, Any], cultivation: dict[str, Any], payload: dict[str, Any]) -> None:
         """Validate a whole plant batch in memory; the caller commits it once."""
         selected_ids = payload.get("tracked_plant_ids", [])

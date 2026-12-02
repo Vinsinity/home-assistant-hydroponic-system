@@ -81,7 +81,7 @@ class GrowFeatures:
         self.monitoring.stop()
 
     def tracking_operation(self, operation: str, payload: dict) -> dict:
-        allowed = {"save_settings", "upsert_plant", "move_plant", "archive_plant", "record_observation"}
+        allowed = {"save_settings", "upsert_plant", "move_plant", "archive_plant", "delete_plant", "record_observation"}
         if operation not in allowed:
             raise ValueError("Takip işlemi bulunamadı")
         with self._mutation_lock:

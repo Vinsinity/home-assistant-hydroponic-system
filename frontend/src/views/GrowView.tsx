@@ -281,68 +281,152 @@ export function GrowView({
       {tab === "plants" && (
         <div className="card">
           <div className="card-head">
-            <h3>Çadır İçi Bitki Konumları</h3>
+            <div>
+              <h3>Çadır İçi Bitki Konumları (4 Köşe / 4 Saksı)</h3>
+              <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
+                Köşe sensörleriyle birebir uyumlu 4 saksı yerleşimi — boş köşeye doğrudan bitki ekleyebilir veya mevcut bitkiyi düzenleyip silebilirsiniz.
+              </div>
+            </div>
             <div style={{ display: "flex", gap: 8 }}>
               <span className="pill">{data.method}</span>
-              <button className="btn btn-sm btn-primary" onClick={() => setPlantOpen(true)}>
+              <button
+                className="btn btn-sm btn-primary"
+                onClick={() => {
+                  setPSlot("Kuzey-Batı (KB)");
+                  setPlantOpen(true);
+                }}
+              >
                 <Plus size={13} /> Bitki Ekle
               </button>
             </div>
           </div>
-          <div className="grid-metrics">
-            {data.plants.map((p) => {
-              const slotKnown = SLOT_OPTIONS.some((o) => o.value === p.slot);
-              return (
-                <div key={p.id} className="corner-box active">
-                  <div className="corner-head">
-                    <span>{p.name}</span>
-                    <div style={{ display: "flex", gap: 4, alignItems: "center" }}>
-                      <span className="pill ok" style={{ fontSize: 10, padding: "2px 6px" }}>Sağlıklı</span>
-                      <button
-                        className="btn btn-sm"
-                        style={{ padding: "3px 6px" }}
-                        title="Bitkiyi Düzenle"
-                        onClick={() => {
-                          setEditPlant(p);
-                          setEpLabel(p.name);
-                          setEpCultivar(p.cultivar);
-                          setEpSlot(p.slot);
-                        }}
-                      >
-                        <Pencil size={11} />
-                      </button>
-                      <button
-                        className="btn btn-sm"
-                        style={{ padding: "3px 6px", color: "var(--accent-red)" }}
-                        title="Bitkiyi Arşivle"
-                        onClick={() => onArchivePlant(p.id)}
-                      >
-                        <Trash2 size={11} />
-                      </button>
-                    </div>
-                  </div>
-                  <strong style={{ fontSize: 14 }}>{p.cultivar}</strong>
-                  <span style={{ fontSize: 12, color: "var(--text-secondary)", display: "flex", alignItems: "center", gap: 4 }}>
-                    <MapPin size={12} /> {SLOT_OPTIONS.find((o) => o.value === p.slot)?.label || p.slot}
-                  </span>
-                  <span style={{ fontSize: 11.5, color: "var(--text-muted)" }}>{p.stage}</span>
-                  <select
-                    className="input"
-                    style={{ padding: "5px 8px", fontSize: 11.5, marginTop: 4 }}
-                    value={p.slot}
-                    onChange={(e) => onMovePlant(p.id, e.target.value)}
-                  >
-                    {!slotKnown && p.slot && <option value={p.slot}>{p.slot}</option>}
-                    {SLOT_OPTIONS.map((o) => (
-                      <option key={o.value} value={o.value}>
-                        {o.label}
-                      </option>
-                    ))}
-                  </select>
+          {(() => {
+            const CORNER_SLOTS = [
+              { value: "Kuzey-Batı (KB)", aliases: ["Kuzey-Batı (KB)", "RL", "Kova A (KB)", "nw"] },
+              { value: "Kuzey-Doğu (KD)", aliases: ["Kuzey-Doğu (KD)", "RR", "Kova B (KD)", "ne"] },
+              { value: "Güney-Batı (GB)", aliases: ["Güney-Batı (GB)", "FL", "Kova C (GB)", "sw"] },
+              { value: "Güney-Doğu (GD)", aliases: ["Güney-Doğu (GD)", "FR", "Kova D (GD)", "se"] },
+            ];
+            const normalizeCorner = (slot: string) => {
+              const found = CORNER_SLOTS.find((c) => c.aliases.includes(slot));
+              return found ? found.value : slot;
+            };
+            const placedIds = new Set<string>();
+            const cornerCards = CORNER_SLOTS.map((c) => {
+              const match = data.plants.find((p) => !placedIds.has(p.id) && normalizeCorner(p.slot) === c.value);
+              if (match) placedIds.add(match.id);
+              return { corner: c.value, plant: match };
+            });
+            const extraPlants = data.plants.filter((p) => !placedIds.has(p.id));
+            return (
+              <>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 12 }}>
+                  {cornerCards.map(({ corner, plant: p }) =>
+                    p ? (
+                      <div key={corner} className="corner-box active">
+                        <div className="corner-head">
+                          <span>{corner}</span>
+                          <div style={{ display: "flex", gap: 4, alignItems: "center" }}>
+                            <span className="pill ok" style={{ fontSize: 10, padding: "2px 6px" }}>{p.name}</span>
+                            <button
+                              className="btn btn-sm"
+                              style={{ padding: "3px 6px" }}
+                              title="Bitkiyi Düzenle"
+                              onClick={() => {
+                                setEditPlant(p);
+                                setEpLabel(p.name);
+                                setEpCultivar(p.cultivar);
+                                setEpSlot(normalizeCorner(p.slot));
+                              }}
+                            >
+                              <Pencil size={11} />
+                            </button>
+                            <button
+                              className="btn btn-sm"
+                              style={{ padding: "3px 6px", color: "var(--accent-red)" }}
+                              title="Bitkiyi Sil"
+                              onClick={() => onArchivePlant(p.id)}
+                            >
+                              <Trash2 size={11} />
+                            </button>
+                          </div>
+                        </div>
+                        <strong style={{ fontSize: 14 }}>{p.cultivar}</strong>
+                        <span style={{ fontSize: 11.5, color: "var(--text-muted)" }}>{p.stage}</span>
+                        <select
+                          className="input"
+                          style={{ padding: "5px 8px", fontSize: 11.5, marginTop: 4 }}
+                          value={normalizeCorner(p.slot)}
+                          onChange={(e) => onMovePlant(p.id, e.target.value)}
+                        >
+                          {SLOT_OPTIONS.map((o) => (
+                            <option key={o.value} value={o.value}>
+                              {o.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    ) : (
+                      <div key={corner} className="corner-box" style={{ justifyContent: "space-between", minHeight: 120 }}>
+                        <div className="corner-head">
+                          <span>{corner}</span>
+                          <span className="pill" style={{ fontSize: 10 }}>Boş Saksı</span>
+                        </div>
+                        <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
+                          Bu köşede henüz bitki yok.
+                        </div>
+                        <button
+                          className="btn btn-sm"
+                          onClick={() => {
+                            setPSlot(corner);
+                            setPlantOpen(true);
+                          }}
+                        >
+                          <Plus size={12} /> Bu Köşeye Bitki Ekle
+                        </button>
+                      </div>
+                    )
+                  )}
                 </div>
-              );
-            })}
-          </div>
+                {extraPlants.length > 0 && (
+                  <div className="grid-metrics" style={{ marginTop: 12 }}>
+                    {extraPlants.map((p) => (
+                      <div key={p.id} className="corner-box active">
+                        <div className="corner-head">
+                          <span>{p.name}</span>
+                          <div style={{ display: "flex", gap: 4 }}>
+                            <button
+                              className="btn btn-sm"
+                              style={{ padding: "3px 6px" }}
+                              onClick={() => {
+                                setEditPlant(p);
+                                setEpLabel(p.name);
+                                setEpCultivar(p.cultivar);
+                                setEpSlot(p.slot);
+                              }}
+                            >
+                              <Pencil size={11} />
+                            </button>
+                            <button
+                              className="btn btn-sm"
+                              style={{ padding: "3px 6px", color: "var(--accent-red)" }}
+                              onClick={() => onArchivePlant(p.id)}
+                            >
+                              <Trash2 size={11} />
+                            </button>
+                          </div>
+                        </div>
+                        <strong style={{ fontSize: 14 }}>{p.cultivar}</strong>
+                        <span style={{ fontSize: 12, color: "var(--text-secondary)", display: "flex", alignItems: "center", gap: 4 }}>
+                          <MapPin size={12} /> {p.slot}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </>
+            );
+          })()}
         </div>
       )}
 

@@ -381,11 +381,11 @@ export function App() {
   const handleArchivePlant = async (plantId: string) => {
     if (!token) return;
     try {
-      await apiPost("/api/v1/tracking/plants/archive", { plant_id: plantId }, token);
+      await apiPost("/api/v1/tracking/plants/remove", { plant_id: plantId }, token);
       await refreshLive(token);
-      showToast("Bitki arşivlendi.");
+      showToast("Bitki kalıcı olarak silindi.");
     } catch (err: any) {
-      showToast(err?.message || "Bitki arşivlenemedi.");
+      showToast(err?.message || "Bitki silinemedi.");
     }
   };
 

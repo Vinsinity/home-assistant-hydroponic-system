@@ -343,6 +343,7 @@ def build_handler(
                     "/api/v1/tracking/plants/save": lambda p: application.tracking_operation("upsert_plant", p),
                     "/api/v1/tracking/plants/move": lambda p: application.tracking_operation("move_plant", p),
                     "/api/v1/tracking/plants/archive": lambda p: application.tracking_operation("archive_plant", p),
+                    "/api/v1/tracking/plants/remove": lambda p: application.tracking_operation("delete_plant", p),
                     "/api/v1/tracking/observations": lambda p: application.tracking_operation("record_observation", p),
                     "/api/v1/media/upload": application.upload_photo,
                     "/api/v1/connections/save": application.save_connection,
