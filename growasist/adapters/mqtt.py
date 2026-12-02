@@ -162,6 +162,7 @@ def poll(device: dict, connection: dict) -> list[dict]:
     for channel in channels:
         key = str(channel.get("id") or channel.get("channel_id"))
         kind = channel.get("kind", "sensor")
+        age_limit = max(5, min(86400, float(channel.get("max_age", 300))))
         value, code, observed = None, "", now()
         try:
             if not session.connected.is_set():
@@ -170,7 +171,6 @@ def poll(device: dict, connection: dict) -> list[dict]:
             if message is None:
                 raise AdapterError("stale")
             payload, received, observed = message
-            age_limit = max(5, min(86400, float(channel.get("max_age", 300))))
             if time.monotonic() - received > age_limit:
                 raise AdapterError("stale")
             if channel.get("availability_topic"):
@@ -181,10 +181,20 @@ def poll(device: dict, connection: dict) -> list[dict]:
             value = _value(payload, channel)
         except AdapterError as exc:
             code = exc.code
-        result.append(reading(device, key, channel.get("name") or key, value, unit=channel.get("unit", ""),
-                              kind=kind, controllable=kind == "switch" and bool(channel.get("command_topic")),
-                              quality="invalid" if code == "invalid_response" else "unavailable" if code else "valid",
-                              error_code=code, observed_at=observed))
+        item = reading(
+            device,
+            key,
+            channel.get("name") or key,
+            value,
+            unit=channel.get("unit", ""),
+            kind=kind,
+            controllable=kind == "switch" and bool(channel.get("command_topic")),
+            quality="invalid" if code == "invalid_response" else "stale" if code == "stale" else "unavailable" if code else "valid",
+            error_code=code,
+            observed_at=observed,
+        )
+        item["stale_after_seconds"] = int(age_limit)
+        result.append(item)
     return result
 
 

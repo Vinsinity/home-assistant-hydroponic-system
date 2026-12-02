@@ -290,8 +290,8 @@ class GrowFeatures:
                         pass
                     dev_name = name or f"Shelly H&T ({host})"
                     channels = [
-                        {"id": "air_temperature", "name": "Ortam Sıcaklığı", "kind": "sensor", "state_topic": f"{prefix}/status/temperature:0", "value_path": "tC", "unit": "°C", "max_age": 1800},
-                        {"id": "humidity", "name": "Bağıl Nem", "kind": "sensor", "state_topic": f"{prefix}/status/humidity:0", "value_path": "rh", "unit": "%", "max_age": 1800},
+                        {"id": "air_temperature", "name": "Ortam Sıcaklığı", "kind": "sensor", "state_topic": f"{prefix}/status/temperature:0", "value_path": "tC", "unit": "°C", "max_age": 3600},
+                        {"id": "humidity", "name": "Bağıl Nem", "kind": "sensor", "state_topic": f"{prefix}/status/humidity:0", "value_path": "rh", "unit": "%", "max_age": 3600},
                     ]
                     saved = self.save_connection({"type": "mqtt", "name": dev_name, "host": "127.0.0.1", "device_host": host, "port": 1883, "channels": channels})
                     disc = self.discover_connection({"connection_id": saved["id"]})
