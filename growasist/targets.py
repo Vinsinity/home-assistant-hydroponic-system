@@ -117,6 +117,28 @@ def _pick_metric(readings: list[dict[str, Any]], predicate) -> dict[str, Any] | 
     return matching[0]
 
 
+def _average_metric(readings: list[dict[str, Any]], predicate, *, decimals: int = 1) -> dict[str, Any] | None:
+    """Average the freshest valid reading per distinct device matching predicate."""
+    matching = [row for row in readings if predicate(row)]
+    if not matching:
+        return None
+    valid = [row for row in matching if _is_usable_number(row)]
+    if not valid:
+        return matching[0]
+    valid.sort(key=lambda r: float(r.get("age_seconds") or 0.0))
+    by_device: dict[str, dict[str, Any]] = {}
+    for row in valid:
+        dev_id = str(row.get("device_id") or "")
+        if dev_id not in by_device:
+            by_device[dev_id] = row
+    rows = list(by_device.values())
+    avg_val = round(sum(float(r["value"]) for r in rows) / len(rows), decimals)
+    rep = dict(rows[0])
+    rep["value"] = avg_val
+    rep["sensor_count"] = len(rows)
+    return rep
+
+
 def _ec_to_ms(value: float, unit: str) -> float:
     text = str(unit or "").lower()
     if "µs" in text or "us" in text:
@@ -231,16 +253,17 @@ def extract_live_metrics(readings: list[dict[str, Any]], state: dict[str, Any]) 
     tds_row = _pick_metric(readings, lambda r: r.get("channel_id") == "tds")
     water_temp_row = _pick_metric(readings, lambda r: r.get("channel_id") == "water_temperature")
     do_row = _pick_metric(readings, lambda r: r.get("channel_id") == "dissolved_oxygen")
-    co2_row = _pick_metric(readings, lambda r: _is_external_env_sensor(r, devices) and (r.get("channel_id") == "co2" or "co2" in str(r.get("channel_id") or "").lower()))
-    air_temp_row = _pick_metric(
+    co2_row = _average_metric(readings, lambda r: _is_external_env_sensor(r, devices) and (r.get("channel_id") == "co2" or "co2" in str(r.get("channel_id") or "").lower()), decimals=0)
+    air_temp_row = _average_metric(
         readings,
         lambda r: _is_external_env_sensor(r, devices) and (
             r.get("channel_id") in {"air_temperature", "temperature"}
             or str(r.get("channel_id") or "").endswith(".tC")
             or (r.get("unit") == "°C" and r.get("channel_id") not in {"water_temperature", "internal_temperature"} and role_of(r) in {"", "environment_sensor", "sensor"})
         ),
+        decimals=1,
     )
-    hum_row = _pick_metric(
+    hum_row = _average_metric(
         readings,
         lambda r: _is_external_env_sensor(r, devices) and (
             r.get("channel_id") in {"humidity", "rh"}
@@ -248,6 +271,7 @@ def extract_live_metrics(readings: list[dict[str, Any]], state: dict[str, Any]) 
             or str(r.get("channel_id") or "") == "hum"
             or (r.get("unit") == "%" and ("humidity" in str(r.get("name") or "").lower() or "nem" in str(r.get("name") or "").lower()))
         ),
+        decimals=1,
     )
     vpd_row = _pick_metric(readings, lambda r: r.get("channel_id") == "vpd")
 
