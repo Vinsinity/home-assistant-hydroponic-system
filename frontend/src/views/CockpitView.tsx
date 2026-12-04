@@ -154,101 +154,125 @@ export function CockpitView({ data, token, onNavigate, onToggleSwitch, onQuickNo
       </div>
 
       {/* Categorized Cockpit Tabs */}
-      <div className="tabs" role="tablist" aria-label="Kokpit kategorileri">
+      <div className="subtabs" role="tablist" aria-label="Kokpit kategorileri">
         <button
-          className={`tab ${cockpitTab === "tracking" ? "active" : ""}`}
+          className={`subtab ${cockpitTab === "tracking" ? "active" : ""}`}
           onClick={() => setCockpitTab("tracking")}
         >
-          <Activity size={13} style={{ verticalAlign: "-2px", marginRight: 5 }} />
+          <Activity size={14} style={{ verticalAlign: "-2px", marginRight: 6 }} />
           Takip &amp; Grafikler
         </button>
         <button
-          className={`tab ${cockpitTab === "cameras" ? "active" : ""}`}
+          className={`subtab ${cockpitTab === "cameras" ? "active" : ""}`}
           onClick={() => setCockpitTab("cameras")}
         >
-          <Camera size={13} style={{ verticalAlign: "-2px", marginRight: 5 }} />
+          <Camera size={14} style={{ verticalAlign: "-2px", marginRight: 6 }} />
           Kameralar ({data.cameras.length})
         </button>
         <button
-          className={`tab ${cockpitTab === "dosing" ? "active" : ""}`}
+          className={`subtab ${cockpitTab === "dosing" ? "active" : ""}`}
           onClick={() => setCockpitTab("dosing")}
         >
-          <FlaskConical size={13} style={{ verticalAlign: "-2px", marginRight: 5 }} />
+          <FlaskConical size={14} style={{ verticalAlign: "-2px", marginRight: 6 }} />
           Dozaj &amp; Ekipman ({data.pumps.length + data.switches.length})
         </button>
       </div>
 
       {cockpitTab === "tracking" && (
         <>
-          {/* Live Metrics Grid */}
-          <div className="grid-metrics">
-        {data.metrics.map((m) => {
-          const hasBounds = m.target_min !== null && m.target_max !== null;
-          let zoneLeft = 25;
-          let zoneWidth = 50;
-          let markerPos = 50;
-          if (hasBounds && m.target_min !== null && m.target_max !== null) {
-            const span = Math.max(0.1, m.target_max - m.target_min);
-            const domainMin = m.target_min - span * 0.5;
-            const domainMax = m.target_max + span * 0.5;
-            const total = domainMax - domainMin;
-            zoneLeft = ((m.target_min - domainMin) / total) * 100;
-            zoneWidth = ((m.target_max - m.target_min) / total) * 100;
-            if (m.value !== null) {
-              markerPos = Math.max(4, Math.min(96, ((m.value - domainMin) / total) * 100));
-            }
-          }
+          {(() => {
+            const WATER_KEYS = new Set(["ph", "ec", "tds", "water_temperature", "dissolved_oxygen", "do"]);
+            const waterMetrics = data.metrics.filter((m) => WATER_KEYS.has(m.key));
+            const climateMetrics = data.metrics.filter((m) => !WATER_KEYS.has(m.key));
+            const renderMetric = (m: (typeof data.metrics)[number]) => {
+              const hasBounds = m.target_min !== null && m.target_max !== null;
+              let zoneLeft = 25;
+              let zoneWidth = 50;
+              let markerPos = 50;
+              if (hasBounds && m.target_min !== null && m.target_max !== null) {
+                const span = Math.max(0.1, m.target_max - m.target_min);
+                const domainMin = m.target_min - span * 0.5;
+                const domainMax = m.target_max + span * 0.5;
+                const total = domainMax - domainMin;
+                zoneLeft = ((m.target_min - domainMin) / total) * 100;
+                zoneWidth = ((m.target_max - m.target_min) / total) * 100;
+                if (m.value !== null) {
+                  markerPos = Math.max(4, Math.min(96, ((m.value - domainMin) / total) * 100));
+                }
+              }
 
-          return (
-            <div key={m.key} className={`metric-card ${hasBounds ? `status-${m.status}` : ""}`}>
-              <div className="metric-top">
-                <span>{m.label}</span>
-                <span
-                  className={`pill ${
-                    m.status === "missing"
-                      ? "danger"
-                      : !hasBounds
-                        ? ""
-                        : m.status === "ok"
-                          ? "ok"
-                          : "warn"
-                  }`}
-                  style={{ padding: "2px 7px", fontSize: 10.5 }}
-                >
-                  {m.status === "missing"
-                    ? "Sensör Yok"
-                    : !hasBounds
-                      ? "Hedef Yok"
-                      : m.status === "ok"
-                        ? "Hedefte"
-                        : "Dikkat"}
-                </span>
-              </div>
-              <div className="metric-value tabular">
-                <strong>{m.value !== null ? m.value : "—"}</strong>
-                <span>{m.unit}</span>
-              </div>
-              {hasBounds ? (
-                <>
-                  <div className="band-bar">
-                    <div className="band-zone" style={{ left: `${zoneLeft}%`, width: `${zoneWidth}%` }} />
-                    {m.value !== null && <div className="band-marker" style={{ left: `${markerPos}%` }} />}
+              return (
+                <div key={m.key} className={`metric-card ${hasBounds ? `status-${m.status}` : ""}`}>
+                  <div className="metric-top">
+                    <span>{m.label}</span>
+                    <span
+                      className={`pill ${
+                        m.status === "missing"
+                          ? "danger"
+                          : !hasBounds
+                            ? ""
+                            : m.status === "ok"
+                              ? "ok"
+                              : "warn"
+                      }`}
+                      style={{ padding: "2px 7px", fontSize: 10.5 }}
+                    >
+                      {m.status === "missing"
+                        ? "Sensör Yok"
+                        : !hasBounds
+                          ? "Hedef Yok"
+                          : m.status === "ok"
+                            ? "Hedefte"
+                            : "Dikkat"}
+                    </span>
                   </div>
-                  <div className="metric-foot tabular">
-                    <span>Min {m.target_min}</span>
-                    <span>Hedef {m.target_ideal ?? "—"}</span>
-                    <span>Maks {m.target_max}</span>
+                  <div className="metric-value tabular">
+                    <strong>{m.value !== null ? m.value : "—"}</strong>
+                    <span>{m.unit}</span>
                   </div>
-                </>
-              ) : (
-                <div className="metric-foot">
-                  <span>{m.computed ? "Sıcaklık + Harici Nem" : "Canlı telemetri"}</span>
+                  {hasBounds ? (
+                    <>
+                      <div className="band-bar">
+                        <div className="band-zone" style={{ left: `${zoneLeft}%`, width: `${zoneWidth}%` }} />
+                        {m.value !== null && <div className="band-marker" style={{ left: `${markerPos}%` }} />}
+                      </div>
+                      <div className="metric-foot tabular">
+                        <span>Min {m.target_min}</span>
+                        <span>Hedef {m.target_ideal ?? "—"}</span>
+                        <span>Maks {m.target_max}</span>
+                      </div>
+                    </>
+                  ) : (
+                    <div className="metric-foot">
+                      <span>{m.computed ? "Sıcaklık + Harici Nem" : "Canlı telemetri"}</span>
+                    </div>
+                  )}
                 </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
+              );
+            };
+            return (
+              <div style={{ display: "grid", gap: 16 }}>
+                <div className="card">
+                  <div className="card-head">
+                    <h3>
+                      <Droplets size={15} /> Su &amp; Rezervuar
+                    </h3>
+                    <span className="pill">{waterMetrics.length} Metrik</span>
+                  </div>
+                  <div className="grid-metrics">{waterMetrics.map(renderMetric)}</div>
+                </div>
+                <div className="card">
+                  <div className="card-head">
+                    <h3>
+                      <Activity size={15} /> Kabin İklimi
+                    </h3>
+                    <span className="pill">{climateMetrics.length} Metrik</span>
+                  </div>
+                  <div className="grid-metrics">{climateMetrics.map(renderMetric)}</div>
+                </div>
+              </div>
+            );
+          })()}
 
           {/* Corner Coverage + Individual Per-Channel Charts */}
           <CornerCoverageCard coverage={data.coverage} onOpenDevices={() => onNavigate("iot")} />
