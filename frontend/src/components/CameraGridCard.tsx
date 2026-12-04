@@ -5,34 +5,15 @@ import {
   ArrowRight,
   ArrowUp,
   Camera,
-  Download,
-  Film,
   Home,
   Maximize2,
   Pause,
   Play,
-  Radio,
   RefreshCw,
-  Square,
-  Trash2,
   Video,
   X,
 } from "lucide-react";
 import type { CameraDevice } from "../types";
-
-interface NvrRecording {
-  device_id: string;
-  filename: string;
-  size_bytes: number;
-  created_at: string;
-}
-
-interface NvrState {
-  recording: boolean;
-  started_at?: string | null;
-  current_file?: string | null;
-  error?: string | null;
-}
 
 interface Props {
   cameras: CameraDevice[];
@@ -59,23 +40,9 @@ export function CameraGridCard({ cameras, token, canControl = true, onOpenNetwor
   const [streaming, setStreaming] = useState<boolean>(true);
   const [fpsMap, setFpsMap] = useState<Record<string, number>>({});
   const [fullscreenCam, setFullscreenCam] = useState<CameraDevice | null>(null);
-  const [nvrStatus, setNvrStatus] = useState<Record<string, NvrState>>({});
-  const [recordingsModalCam, setRecordingsModalCam] = useState<CameraDevice | null>(null);
-  const [recordings, setRecordings] = useState<NvrRecording[]>([]);
-  const [loadingRecordings, setLoadingRecordings] = useState(false);
   const [ptzBusy, setPtzBusy] = useState<Record<string, boolean>>({});
   const [camNotice, setCamNotice] = useState<string>("");
   const urlsRef = useRef<Record<string, string>>({});
-
-  useEffect(() => {
-    if (!token || cameras.length === 0) return;
-    fetch("/api/v1/camera/recordings", { headers: { Authorization: `Bearer ${token}` } })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        if (d?.status) setNvrStatus(d.status);
-      })
-      .catch(() => {});
-  }, [cameras.length, token]);
 
   async function sendPtz(camId: string, action: "move" | "home", pan = 0, tilt = 0) {
     if (!canControl) return;
@@ -96,60 +63,6 @@ export function CameraGridCard({ cameras, token, canControl = true, onOpenNetwor
       setCamNotice(err?.message || "PTZ komutu gönderilemedi");
     } finally {
       setPtzBusy((p) => ({ ...p, [camId]: false }));
-    }
-  }
-
-  async function toggleNvr(cam: CameraDevice) {
-    if (!canControl) return;
-    const currentlyRec = Boolean(nvrStatus[cam.id]?.recording);
-    setCamNotice("");
-    try {
-      const res = await fetch("/api/v1/camera/recording", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ device_id: cam.id, channel_id: cam.channelId, enabled: !currentlyRec }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.message || "Kayıt başlatılamadı");
-      if (data.result?.status) setNvrStatus(data.result.status);
-    } catch (err: any) {
-      setCamNotice(err?.message || "NVR kayıt durumu değiştirilemedi");
-    }
-  }
-
-  async function openRecordings(cam: CameraDevice) {
-    setRecordingsModalCam(cam);
-    setLoadingRecordings(true);
-    try {
-      const res = await fetch(`/api/v1/camera/recordings?device_id=${encodeURIComponent(cam.id)}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      const data = await res.json().catch(() => ({}));
-      setRecordings(Array.isArray(data.recordings) ? data.recordings : []);
-      if (data.status) setNvrStatus(data.status);
-    } catch {
-      setRecordings([]);
-    } finally {
-      setLoadingRecordings(false);
-    }
-  }
-
-  async function deleteRecording(camId: string, filename: string) {
-    if (!canControl) return;
-    const res = await fetch("/api/v1/camera/recordings/delete", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({ device_id: camId, filename }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (res.ok && data.result?.recordings) {
-      setRecordings(data.result.recordings);
     }
   }
 
@@ -356,21 +269,6 @@ export function CameraGridCard({ cameras, token, canControl = true, onOpenNetwor
                       {fps && fps > 0 ? `CANLI · ${fps} fps` : "CANLI · Akış"}
                     </span>
                   )}
-                  {nvrStatus[cam.id]?.recording && (
-                    <span
-                      className="pill danger"
-                      style={{
-                        position: "absolute",
-                        top: 10,
-                        left: 10,
-                        background: "rgba(220,38,38,0.88)",
-                        color: "#fff",
-                        fontSize: 10.5,
-                      }}
-                    >
-                      ● REC (NVR)
-                    </span>
-                  )}
                 </div>
 
                 <div
@@ -393,41 +291,25 @@ export function CameraGridCard({ cameras, token, canControl = true, onOpenNetwor
                     </span>
                   </div>
 
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
-                    {canControl && (
-                      <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
-                        <button className="btn btn-sm" disabled={ptzBusy[cam.id]} onClick={() => void sendPtz(cam.id, "move", -0.5, 0)} title="Sola Çevir">
-                          <ArrowLeft size={12} />
-                        </button>
-                        <button className="btn btn-sm" disabled={ptzBusy[cam.id]} onClick={() => void sendPtz(cam.id, "move", 0, 0.5)} title="Yukarı">
-                          <ArrowUp size={12} />
-                        </button>
-                        <button className="btn btn-sm" disabled={ptzBusy[cam.id]} onClick={() => void sendPtz(cam.id, "home")} title="Merkez (Home)">
-                          <Home size={12} />
-                        </button>
-                        <button className="btn btn-sm" disabled={ptzBusy[cam.id]} onClick={() => void sendPtz(cam.id, "move", 0, -0.5)} title="Aşağı">
-                          <ArrowDown size={12} />
-                        </button>
-                        <button className="btn btn-sm" disabled={ptzBusy[cam.id]} onClick={() => void sendPtz(cam.id, "move", 0.5, 0)} title="Sağa Çevir">
-                          <ArrowRight size={12} />
-                        </button>
-                      </div>
-                    )}
-
-                    <div style={{ display: "flex", alignItems: "center", gap: 6, marginLeft: "auto" }}>
-                      {canControl && (
-                        <button
-                          className={`btn btn-sm ${nvrStatus[cam.id]?.recording ? "btn-danger" : ""}`}
-                          onClick={() => void toggleNvr(cam)}
-                        >
-                          {nvrStatus[cam.id]?.recording ? <><Square size={11} /> Kaydı Durdur</> : <><Radio size={11} /> Sürekli Kayıt</>}
-                        </button>
-                      )}
-                      <button className="btn btn-sm" onClick={() => void openRecordings(cam)}>
-                        <Film size={12} /> Kayıtlar
+                  {canControl && (
+                    <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                      <button className="btn btn-sm" disabled={ptzBusy[cam.id]} onClick={() => void sendPtz(cam.id, "move", -0.5, 0)} title="Sola Çevir">
+                        <ArrowLeft size={12} />
+                      </button>
+                      <button className="btn btn-sm" disabled={ptzBusy[cam.id]} onClick={() => void sendPtz(cam.id, "move", 0, 0.5)} title="Yukarı">
+                        <ArrowUp size={12} />
+                      </button>
+                      <button className="btn btn-sm" disabled={ptzBusy[cam.id]} onClick={() => void sendPtz(cam.id, "home")} title="Merkez (Home)">
+                        <Home size={12} />
+                      </button>
+                      <button className="btn btn-sm" disabled={ptzBusy[cam.id]} onClick={() => void sendPtz(cam.id, "move", 0, -0.5)} title="Aşağı">
+                        <ArrowDown size={12} />
+                      </button>
+                      <button className="btn btn-sm" disabled={ptzBusy[cam.id]} onClick={() => void sendPtz(cam.id, "move", 0.5, 0)} title="Sağa Çevir">
+                        <ArrowRight size={12} />
                       </button>
                     </div>
-                  </div>
+                  )}
                 </div>
               </div>
             );
@@ -438,61 +320,6 @@ export function CameraGridCard({ cameras, token, canControl = true, onOpenNetwor
       {camNotice && (
         <div className="muted" style={{ marginTop: 10, fontSize: 12, color: "var(--accent-amber)" }}>
           {camNotice}
-        </div>
-      )}
-
-      {recordingsModalCam && (
-        <div className="modal-backdrop" onClick={() => setRecordingsModalCam(null)}>
-          <div className="modal-card" style={{ width: "min(680px, 94vw)" }} onClick={(e) => e.stopPropagation()}>
-            <div className="modal-head">
-              <div>
-                <h3>{recordingsModalCam.name} — NVR Video Kayıtları</h3>
-                <p className="muted" style={{ fontSize: 12 }}>
-                  10 dakikalık MP4 segmentleri (maksimum 72 saat / 4 GB otomatik döngü)
-                </p>
-              </div>
-              <button className="btn btn-sm" onClick={() => setRecordingsModalCam(null)}>
-                <X size={14} />
-              </button>
-            </div>
-            <div className="modal-body" style={{ maxHeight: "65vh", overflowY: "auto" }}>
-              {loadingRecordings ? (
-                <div className="muted">Kayıtlar yükleniyor...</div>
-              ) : recordings.length === 0 ? (
-                <div className="muted">Bu kamera için henüz kaydedilmiş MP4 segmenti yok.</div>
-              ) : (
-                <div className="list-rows">
-                  {recordings.map((rec) => {
-                    const fileUrl = `/api/v1/camera/recordings/file?device_id=${encodeURIComponent(rec.device_id)}&filename=${encodeURIComponent(rec.filename)}&token=${encodeURIComponent(token)}`;
-                    const sizeMb = (rec.size_bytes / (1024 * 1024)).toFixed(1);
-                    return (
-                      <div key={rec.filename} className="list-row">
-                        <div>
-                          <strong style={{ fontSize: 13 }}>{rec.filename}</strong>
-                          <div className="muted" style={{ fontSize: 11.5 }}>
-                            {new Date(rec.created_at).toLocaleString("tr-TR")} · {sizeMb} MB
-                          </div>
-                        </div>
-                        <div style={{ display: "flex", gap: 6 }}>
-                          <a className="btn btn-sm btn-primary" href={fileUrl} download={rec.filename}>
-                            <Download size={12} /> İndir
-                          </a>
-                          {canControl && (
-                            <button
-                              className="btn btn-sm btn-danger"
-                              onClick={() => void deleteRecording(rec.device_id, rec.filename)}
-                            >
-                              <Trash2 size={12} />
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          </div>
         </div>
       )}
 

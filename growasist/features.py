@@ -497,21 +497,7 @@ class GrowFeatures:
         return stream_camera_frames(device, self.connections.get(device["connection_id"]), channel_id)
 
     def _resume_nvr_recordings(self) -> None:
-        enabled = self.nvr.enabled_device_ids()
-        if not enabled:
-            return
-        devices = self.store.load_state().get("device_registry", {}).get("devices", {})
-        for device_id in enabled:
-            device = devices.get(device_id)
-            if not device or not device.get("connection_id"):
-                continue
-            try:
-                from .adapters.camera import _rtsp_stream_url
-                conn = self.connections.get(device["connection_id"])
-                rtsp_url = _rtsp_stream_url(device, conn, "")
-                self.nvr.start_recording(device_id, rtsp_url, conn.get("username"), conn.get("password"))
-            except Exception:
-                pass
+        return None
 
     def camera_ptz(self, payload: dict) -> dict:
         from .adapters.camera import ptz_control
@@ -531,18 +517,10 @@ class GrowFeatures:
         )
 
     def toggle_camera_recording(self, payload: dict) -> dict:
-        from .adapters.camera import _rtsp_stream_url
         device_id = str(payload.get("device_id") or "")
-        enabled = bool(payload.get("enabled", True))
-        if not enabled:
-            return {"nvr": self.nvr.stop_recording(device_id), "status": self.nvr.status()}
-        device = self.store.load_state().get("device_registry", {}).get("devices", {}).get(device_id)
-        if not device or not device.get("connection_id"):
-            raise ValueError("Kamera bağlantısı bulunamadı")
-        conn = self.connections.get(device["connection_id"])
-        rtsp_url = _rtsp_stream_url(device, conn, str(payload.get("channel_id") or ""))
-        res = self.nvr.start_recording(device_id, rtsp_url, conn.get("username"), conn.get("password"))
-        return {"nvr": res, "status": self.nvr.status()}
+        if bool(payload.get("enabled", True)):
+            raise ValueError("Pi dahili diskine sürekli video kaydı devre dışı bırakıldı")
+        return {"nvr": self.nvr.stop_recording(device_id), "status": self.nvr.status()}
 
     def camera_recordings(self, device_id: str = "") -> dict:
         return {
