@@ -290,6 +290,19 @@ export interface GrowOsState {
   cameras: CameraDevice[];
   pumps: DosingPump[];
   rules: AutomationRule[];
+  automationConfig?: {
+    lightingEnabled: boolean;
+    climateEnabled: boolean;
+    dosingEnabled: boolean;
+    lightSchedule: {
+      onTime: string;
+      useProfilePhotoperiod: boolean;
+      photoperiodHours: number;
+      manualOverrideMinutes: number;
+    };
+    rawRules: any[];
+    dosingConfig: Record<string, any>;
+  };
   journal: JournalEntry[];
   plants: PlantInstance[];
   photos: PhotoItem[];

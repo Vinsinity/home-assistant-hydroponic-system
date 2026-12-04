@@ -131,8 +131,12 @@ function buildPath(section: NavSection, subtab?: string): string {
 
 export function App() {
   const [token, setToken] = useState<string>(() => getStoredToken());
+  const [authMode, setAuthMode] = useState<"user" | "token">("user");
+  const [usernameInput, setUsernameInput] = useState("admin");
+  const [passwordInput, setPasswordInput] = useState("");
   const [tokenInput, setTokenInput] = useState("");
   const [authError, setAuthError] = useState("");
+  const [currentUser, setCurrentUser] = useState<{ id: string; username: string; display_name: string; role: "admin" | "operator" | "viewer" } | null>(null);
   const [route, setRoute] = useState<AppRoute>(() => parseRoute(window.location.pathname));
   const section = route.section;
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -184,6 +188,9 @@ export function App() {
       ]);
       bootstrapRef.current = bootstrap;
       historyRef.current = [];
+      if (bootstrap?.current_user) {
+        setCurrentUser(bootstrap.current_user);
+      }
       setState(mapBackendToOsState(bootstrap, cockpit));
       setAuthError("");
     } finally {
@@ -260,15 +267,37 @@ export function App() {
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    const trimmed = tokenInput.trim();
-    if (!trimmed) return;
+    if (authMode === "token") {
+      const trimmed = tokenInput.trim();
+      if (!trimmed) return;
+      try {
+        await apiGet("/api/v1/system", trimmed);
+        setStoredToken(trimmed);
+        setToken(trimmed);
+        setAuthError("");
+      } catch {
+        setAuthError("Geçersiz erişim anahtarı.");
+      }
+      return;
+    }
     try {
-      await apiGet("/api/v1/system", trimmed);
-      setStoredToken(trimmed);
-      setToken(trimmed);
+      const res = await fetch("/api/v1/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username: usernameInput.trim(), password: passwordInput }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.result?.token) {
+        setAuthError(data?.message || "Kullanıcı adı veya şifre hatalı.");
+        return;
+      }
+      setStoredToken(data.result.token);
+      if (data.result.user) setCurrentUser(data.result.user);
+      setToken(data.result.token);
+      setPasswordInput("");
       setAuthError("");
     } catch {
-      setAuthError("Geçersiz erişim anahtarı.");
+      setAuthError("Sunucuya bağlanılamadı.");
     }
   };
 
@@ -426,18 +455,62 @@ export function App() {
             </div>
           </div>
 
+          <div className="subtabs" style={{ marginBottom: 4 }}>
+            <button
+              type="button"
+              className={`subtab ${authMode === "user" ? "active" : ""}`}
+              onClick={() => { setAuthMode("user"); setAuthError(""); }}
+            >
+              Kullanıcı Girişi
+            </button>
+            <button
+              type="button"
+              className={`subtab ${authMode === "token" ? "active" : ""}`}
+              onClick={() => { setAuthMode("token"); setAuthError(""); }}
+            >
+              API Token
+            </button>
+          </div>
+
           <form onSubmit={handleLogin} style={{ display: "grid", gap: 12 }}>
-            <label style={{ display: "grid", gap: 6, fontSize: 12.5, color: "var(--text-secondary)" }}>
-              Cihaz Erişim Anahtarı (Bearer Token)
-              <input
-                className="input"
-                type="password"
-                placeholder="Erişim anahtarınızı girin"
-                value={tokenInput}
-                onChange={(e) => setTokenInput(e.target.value)}
-                required
-              />
-            </label>
+            {authMode === "user" ? (
+              <>
+                <label style={{ display: "grid", gap: 6, fontSize: 12.5, color: "var(--text-secondary)" }}>
+                  Kullanıcı Adı
+                  <input
+                    className="input"
+                    type="text"
+                    placeholder="admin"
+                    value={usernameInput}
+                    onChange={(e) => setUsernameInput(e.target.value)}
+                    required
+                  />
+                </label>
+                <label style={{ display: "grid", gap: 6, fontSize: 12.5, color: "var(--text-secondary)" }}>
+                  Şifre
+                  <input
+                    className="input"
+                    type="password"
+                    placeholder="Şifrenizi girin"
+                    value={passwordInput}
+                    onChange={(e) => setPasswordInput(e.target.value)}
+                    required
+                  />
+                </label>
+              </>
+            ) : (
+              <label style={{ display: "grid", gap: 6, fontSize: 12.5, color: "var(--text-secondary)" }}>
+                Cihaz Erişim Anahtarı (Bearer Token)
+                <input
+                  className="input"
+                  type="password"
+                  placeholder="Erişim anahtarınızı girin"
+                  value={tokenInput}
+                  onChange={(e) => setTokenInput(e.target.value)}
+                  required
+                />
+              </label>
+            )}
             {authError && <div style={{ fontSize: 12, color: "var(--accent-red)" }}>{authError}</div>}
             <button className="btn btn-primary" type="submit">
               Sisteme Bağlan
@@ -475,7 +548,7 @@ export function App() {
     },
     library: {
       title: "Kütüphane & Sistem Ayarları",
-      subtitle: `${state.genetics.length} genetik, ${state.nutrients.length} besin, ${state.nutrientPrograms.length} program, ${state.profiles.length} profil`,
+      subtitle: "Cannabis genetik kataloğu, üretici besin envanteri, bağımsız profiller ve alan ayarları",
     },
   };
 
@@ -543,6 +616,14 @@ export function App() {
         </nav>
 
         <div className="os-sidebar-foot">
+          {currentUser && (
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "4px 6px", fontSize: 11.5, color: "var(--text-secondary)" }}>
+              <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{currentUser.display_name}</span>
+              <span className={`pill ${currentUser.role === "admin" ? "ok" : currentUser.role === "operator" ? "info" : "warn"}`} style={{ fontSize: 10 }}>
+                {currentUser.role === "admin" ? "Admin" : currentUser.role === "operator" ? "Operatör" : "İzleyici"}
+              </span>
+            </div>
+          )}
           <button className="btn btn-sm" onClick={() => setOnboardingOpen(true)}>
             <Sparkles size={13} style={{ color: "var(--accent-green)" }} />
             Kurulum Sihirbazı (3 Adım)
@@ -551,7 +632,11 @@ export function App() {
           <button
             className="btn btn-sm"
             onClick={() => {
+              if (token) {
+                void fetch("/api/v1/auth/logout", { method: "POST", headers: { Authorization: `Bearer ${token}` } }).catch(() => {});
+              }
               clearStoredToken();
+              setCurrentUser(null);
               setToken("");
             }}
           >
@@ -655,11 +740,42 @@ export function App() {
             <AutomationView
               data={state}
               onToggleEngine={async () => {
-                await apiPost("/api/v1/automation/config", { engine_enabled: !state.engineEnabled }, token).catch(() => {});
-                await refreshLive(token);
+                const next = !state.engineEnabled;
+                try {
+                  await apiPost(
+                    "/api/v1/automation/config",
+                    { lighting_enabled: next, climate_enabled: next, dosing_enabled: next },
+                    token
+                  );
+                  await refreshLive(token);
+                  showToast(next ? "Otonom motor başlatıldı." : "Otonom motor durduruldu.");
+                } catch (err: any) {
+                  showToast(err?.message || "Otonom motor değiştirilemedi.");
+                }
+              }}
+              onSaveAutomationConfig={async (payload) => {
+                try {
+                  await apiPost("/api/v1/automation/config", payload, token);
+                  await refreshLive(token);
+                  showToast("Otomasyon ayarları kaydedildi.");
+                } catch (err: any) {
+                  showToast(err?.message || "Otomasyon ayarları kaydedilemedi.");
+                }
               }}
               onTriggerEstop={handleEstop}
-              onToggleRule={() => showToast("Kural güncelleme isteği gönderildi.")}
+              onToggleRule={async (ruleId) => {
+                const rawRules = state.automationConfig?.rawRules || [];
+                const nextRules = rawRules.map((r: any) =>
+                  r.id === ruleId ? { ...r, enabled: !Boolean(r.enabled ?? true) } : r
+                );
+                try {
+                  await apiPost("/api/v1/automation/config", { climate_rules: nextRules }, token);
+                  await refreshLive(token);
+                  showToast("Kural durumu güncellendi.");
+                } catch (err: any) {
+                  showToast(err?.message || "Kural güncellenemedi.");
+                }
+              }}
               onDosePump={async (pumpId, ml) => {
                 await apiPost("/api/v1/dosing/atlas", { pump_id: pumpId, volume_ml: ml }, token).catch(() => {});
                 await refreshLive(token);
@@ -806,6 +922,8 @@ export function App() {
           {section === "library" && (
             <LibraryView
               data={state}
+              token={token}
+              currentUser={currentUser}
               activeTab={route.libraryTab}
               onTabChange={(t) => navigate("library", t)}
               onOpenOnboarding={() => setOnboardingOpen(true)}
@@ -941,10 +1059,16 @@ export function App() {
 
       <OnboardingModal
         open={onboardingOpen}
+        data={state}
         onClose={() => setOnboardingOpen(false)}
+        onSaveArea={async (areaName) => {
+          await apiPost("/api/v1/settings/growing-area", { name: areaName }, token).catch(() => {});
+          await refreshLive(token);
+        }}
+        onOpenDevices={() => navigate("iot")}
         onComplete={() => {
           navigate("cockpit");
-          showToast("Kurulum tamamlandı.");
+          showToast("Kurulum güncellendi.");
         }}
       />
 

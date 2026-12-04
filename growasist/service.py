@@ -1376,6 +1376,17 @@ class GrowAsistService(GrowFeatures):
             registry["schema_version"] = 3
             devices = registry.setdefault("devices", {})
             candidates = registry.setdefault("candidates", {})
+            local_ip = str(result.get("local_ip") or "")
+            net_cidr = str(result.get("network") or "")
+            if local_ip and not local_ip.startswith("127.") and net_cidr:
+                import ipaddress
+                active_net = ipaddress.ip_network(net_cidr, strict=False)
+                for cid, existing_cand in list(candidates.items()):
+                    try:
+                        if ipaddress.ip_address(str(existing_cand.get("host") or "")) not in active_net:
+                            candidates.pop(cid, None)
+                    except ValueError:
+                        candidates.pop(cid, None)
             overrides = registry.setdefault("identity_overrides", {})
             seen_ids = set()
             for candidate in result["candidates"]:

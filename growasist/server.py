@@ -16,6 +16,7 @@ from zoneinfo import ZoneInfoNotFoundError
 from custom_components.hydroponic_system.journal import active_cultivation
 
 from . import __version__, build_info
+from .auth import AuthManager, has_role
 from .service import GrowAsistService
 from .storage import GrowAsistStore
 
@@ -42,6 +43,7 @@ def build_handler(
 ):
     """Create a request handler bound to one store and token."""
     application = service or GrowAsistService(store)
+    auth = AuthManager(store.database_path)
     web_root = resources.files("growasist.web")
     web_v2_root = resources.files("growasist.web_v2")
     assets = {
@@ -100,10 +102,17 @@ def build_handler(
             body = json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode()
             self._send_bytes(status, body, "application/json; charset=utf-8")
 
-        def _authorized(self) -> bool:
+        def _bearer_token(self, query_token: str = "") -> str:
             supplied = self.headers.get("Authorization", "")
-            expected = f"Bearer {api_token}"
-            return bool(api_token) and hmac.compare_digest(supplied.encode("utf-8"), expected.encode("utf-8"))
+            if supplied.startswith("Bearer "):
+                return supplied[7:].strip()
+            return str(query_token or "").strip()
+
+        def _current_user(self, query_token: str = "") -> dict[str, Any] | None:
+            return auth.authenticate_token(self._bearer_token(query_token), api_token)
+
+        def _authorized(self) -> bool:
+            return self._current_user() is not None
 
         def _read_json(self, maximum_bytes: int = 1_048_576) -> dict[str, Any]:
             try:
@@ -120,14 +129,21 @@ def build_handler(
                 raise ValueError("JSON gövdesi bir nesne olmalı")
             return value
 
-        def _require_authorization(self) -> bool:
-            if self._authorized():
-                return True
-            self._send_json(
-                HTTPStatus.UNAUTHORIZED,
-                {"error": "Geçerli bir Bearer token gerekli"},
-            )
-            return False
+        def _require_authorization(self, required_role: str = "viewer", query_token: str = "") -> dict[str, Any] | None:
+            user = self._current_user(query_token)
+            if not user:
+                self._send_json(
+                    HTTPStatus.UNAUTHORIZED,
+                    {"error": "Geçerli bir oturum veya Bearer token gerekli"},
+                )
+                return None
+            if not has_role(user, required_role):
+                self._send_json(
+                    HTTPStatus.FORBIDDEN,
+                    {"error": "forbidden", "message": "Bu işlem için yetkiniz yok"},
+                )
+                return None
+            return user
 
         def do_GET(self) -> None:  # noqa: N802 - stdlib handler API
             self.connection.settimeout(60)
@@ -173,10 +189,20 @@ def build_handler(
                         public,
                     )
                     return
-                if not self._require_authorization():
+                if not self._require_authorization("viewer", query.get("token", "")):
+                    return
+                if path == "/api/v1/auth/me":
+                    self._send_json(HTTPStatus.OK, {"user": self._current_user(query.get("token", ""))})
+                    return
+                if path == "/api/v1/users":
+                    if not self._require_authorization("admin"):
+                        return
+                    self._send_json(HTTPStatus.OK, {"users": auth.list_users()})
                     return
                 if path == "/api/v1/bootstrap":
-                    self._send_json(HTTPStatus.OK, application.bootstrap())
+                    boot = application.bootstrap()
+                    boot["current_user"] = self._current_user(query.get("token", ""))
+                    self._send_json(HTTPStatus.OK, boot)
                     return
                 if path == "/api/v1/system":
                     self._send_json(HTTPStatus.OK, _system_summary(store.load_state()))
@@ -277,6 +303,13 @@ def build_handler(
                     data, mime = application.media.read(path.rsplit("/", 1)[-1])
                     self._send_bytes(HTTPStatus.OK, data, mime)
                     return
+                if path == "/api/v1/camera/recordings":
+                    self._send_json(HTTPStatus.OK, application.camera_recordings(query.get("device_id", "")))
+                    return
+                if path == "/api/v1/camera/recordings/file":
+                    file_path = application.camera_recording_file(query.get("device_id", ""), query.get("filename", ""))
+                    self._send_bytes(HTTPStatus.OK, file_path.read_bytes(), "video/mp4")
+                    return
                 if path == "/api/v1/camera/snapshot":
                     data, mime = application.camera_snapshot(query.get("device_id", ""), query.get("channel_id", ""))
                     self._send_bytes(HTTPStatus.OK, data, mime)
@@ -311,7 +344,53 @@ def build_handler(
         def do_POST(self) -> None:  # noqa: N802 - stdlib handler API
             self.connection.settimeout(60)
             path = urlsplit(self.path).path
-            if not self._require_authorization():
+            if path == "/api/v1/auth/login":
+                try:
+                    payload = self._read_json(16_384)
+                    result = auth.login(str(payload.get("username") or ""), str(payload.get("password") or ""))
+                    self._send_json(HTTPStatus.OK, {"ok": True, "result": result})
+                except ValueError as error:
+                    self._send_json(HTTPStatus.UNAUTHORIZED, {"error": "auth_failed", "message": str(error)})
+                return
+            if path == "/api/v1/auth/logout":
+                if not self._require_authorization("viewer"):
+                    return
+                self._send_json(HTTPStatus.OK, {"ok": True, "result": auth.logout(self._bearer_token())})
+                return
+            admin_only_paths = {
+                "/api/v1/users/save",
+                "/api/v1/users/remove",
+                "/api/v1/automation/config",
+                "/api/v1/automation/estop",
+                "/api/v1/automation/evaluate",
+                "/api/v1/dosing/test",
+                "/api/v1/dosing/calibration/start",
+                "/api/v1/dosing/calibration/complete",
+                "/api/v1/dosing/atlas",
+                "/api/v1/dosing/atlas/calibration/run",
+                "/api/v1/dosing/atlas/calibration/complete",
+                "/api/v1/settings/growing-area",
+                "/api/v1/grow-profiles",
+                "/api/v1/grow-profiles/remove",
+                "/api/v1/hardware",
+                "/api/v1/i2c/discover",
+                "/api/v1/i2c/enroll",
+                "/api/v1/i2c/remove",
+                "/api/v1/i2c/calibrate",
+                "/api/v1/network/discover",
+                "/api/v1/network/enroll",
+                "/api/v1/network/remove",
+                "/api/v1/connections/save",
+                "/api/v1/connections/discover",
+                "/api/v1/connections/enroll",
+                "/api/v1/connections/bind",
+                "/api/v1/connections/remove",
+                "/api/v1/telemetry/probe-setup",
+                "/api/v1/notifications/save",
+                "/api/v1/notifications/remove",
+            }
+            required_role = "admin" if path in admin_only_paths else "operator"
+            if not self._require_authorization(required_role):
                 return
             try:
                 payload = self._read_json(12 * 1024 * 1024 if path in {"/api/v1/media/upload", "/api/v1/journal/notebook"} else 1_048_576)
@@ -369,6 +448,11 @@ def build_handler(
                     "/api/v1/notifications/save": application.save_notification,
                     "/api/v1/notifications/remove": application.remove_notification,
                     "/api/v1/notifications/test": application.test_notification,
+                    "/api/v1/camera/ptz": application.camera_ptz,
+                    "/api/v1/camera/recording": application.toggle_camera_recording,
+                    "/api/v1/camera/recordings/delete": application.delete_camera_recording,
+                    "/api/v1/users/save": auth.save_user,
+                    "/api/v1/users/remove": auth.remove_user,
                 }
                 operation = routes.get(path)
                 if operation is None:
@@ -440,6 +524,7 @@ def serve(
         from .iot import close_connections
         cancel_active_operations(shutdown=True)
         application.stop_monitoring()
+        application.nvr.stop_all()
         close_connections()
         signal.signal(signal.SIGTERM, previous_sigterm)
         server.server_close()

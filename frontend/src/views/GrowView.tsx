@@ -99,8 +99,14 @@ export function GrowView({
     { value: "Merkez", label: "Merkez" },
   ];
 
+  const isAlarmEntry = (j: (typeof data.journal)[number]) =>
+    String(j.type) === "alarm" || j.title.toLowerCase() === "alarm";
   const filteredJournal =
-    filterType === "all" ? data.journal : data.journal.filter((j) => j.type === filterType);
+    filterType === "all"
+      ? data.journal.filter((j) => !isAlarmEntry(j))
+      : filterType === "alarm"
+        ? data.journal.filter((j) => isAlarmEntry(j))
+        : data.journal.filter((j) => j.type === filterType);
 
   const handleSubmitNote = (e: React.FormEvent) => {
     e.preventDefault();
@@ -163,11 +169,12 @@ export function GrowView({
 
             <div style={{ display: "flex", gap: 6, marginBottom: 12, flexWrap: "wrap" }}>
               {[
-                ["all", "Tümü"],
+                ["all", "Yetiştirme"],
                 ["note", "Notlar"],
                 ["measurement", "Ölçümler"],
                 ["dose", "Dozaj"],
                 ["photo", "Fotoğraf"],
+                ["alarm", `Sistem & Alarmlar (${data.journal.filter(isAlarmEntry).length})`],
               ].map(([id, label]) => (
                 <button
                   key={id}

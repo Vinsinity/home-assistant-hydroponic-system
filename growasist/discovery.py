@@ -35,7 +35,7 @@ _TP_LINK_DISCOVERY_PORTS = (20002, 20004)
 _TUYA_LISTEN_PORTS = (6666, 6667)
 _TUYA_TCP_PORTS = (6667, 6668, 6669)
 _SCAN_PORTS = (80, 443, 554, 1883, 6667, 6668, 6669, 7000, 8080, 8883, 9999)
-_MAX_NETWORK_HOSTS = 1024
+_MAX_NETWORK_HOSTS = 256
 _MDNS_SERVICE_TYPES = (
     "_shelly._tcp.local",
     "_http._tcp.local",
@@ -60,6 +60,7 @@ _OUI_FALLBACK = {
     "706871": "FN-LINK Technology",
     "746DFA": "TP-Link Technologies",
     "74E9D8": "Shanghai High-Flying Electronics Technology",
+    "80B54E": "Shelly (Espressif)",
     "844693": "Xiaomi Communications",
     "A82948": "TP-Link Technologies",
     "E87072": "Hangzhou BroadLink Technology",
@@ -503,7 +504,10 @@ class NetworkDiscovery:
                     if address != local_ip:
                         continue
                     netmask = socket.inet_ntoa(fcntl.ioctl(probe.fileno(), 0x891B, request)[20:24])
-                    return ipaddress.ip_network(f"{local_ip}/{netmask}", strict=False)
+                    net = ipaddress.ip_network(f"{local_ip}/{netmask}", strict=False)
+                    if net.prefixlen < 24:
+                        return ipaddress.ip_network(f"{local_ip}/24", strict=False)
+                    return net
         except (ImportError, OSError):
             pass
         return ipaddress.ip_network(f"{local_ip}/24", strict=False)
@@ -988,6 +992,35 @@ class NetworkDiscovery:
             ))
         return candidates
 
+    def _discover_shelly_local(self) -> list[dict[str, Any]]:
+        """Probe port 80 for Shelly Gen1/Gen2/Gen3 (including H&T) on the local /24 subnet."""
+        if self.local_ip.startswith("127."):
+            return []
+        hosts = [str(ip) for ip in self.network.hosts()][:254]
+        neighbors = self._arp_table()
+        candidates: list[dict[str, Any]] = []
+
+        def probe_host(host: str) -> dict[str, Any] | None:
+            sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            sock.settimeout(0.35)
+            try:
+                if sock.connect_ex((host, 80)) != 0:
+                    return None
+            except OSError:
+                return None
+            finally:
+                sock.close()
+            shelly = self._probe_shelly(host, 80)
+            if shelly and neighbors.get(host) and not shelly.get("mac"):
+                shelly["mac"] = neighbors[host]
+            return shelly
+
+        with ThreadPoolExecutor(max_workers=64) as executor:
+            for res in executor.map(probe_host, hosts):
+                if res:
+                    candidates.append(res)
+        return candidates
+
     def scan(self, *, mode: str = "iot") -> dict[str, Any]:
         """Run all read-only discovery methods and return de-duplicated candidates."""
         if mode not in {"iot", "inventory"}:
@@ -1002,6 +1035,7 @@ class NetworkDiscovery:
             self._discover_onvif,
             self._discover_tplink,
             self._discover_tuya,
+            self._discover_shelly_local,
         ) + ((self._scan_subnet,) if mode == "inventory" else ())
         with ThreadPoolExecutor(max_workers=len(methods)) as executor:
             future_map = {executor.submit(method): method.__name__ for method in methods}

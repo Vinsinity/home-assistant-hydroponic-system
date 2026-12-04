@@ -370,17 +370,45 @@ export function mapBackendToOsState(bootstrap: any, cockpit: any, historySamples
   const hwAssignments: any[] = Array.isArray(bootstrap?.hardware?.device_assignments)
     ? bootstrap.hardware.device_assignments
     : [];
-  const pumps = [...i2cEnrolledList, ...hwAssignments]
-    .filter((d: any) => String(d.kind || d.role || d.type || "").toLowerCase().includes("pump") || String(d.model || "").toLowerCase().includes("pmp"))
-    .map((d: any, idx: number) => ({
-      id: String(d.id || `pmp-${idx}`),
-      name: String(d.name || d.model || `Pompa ${idx + 1}`),
-      nutrientName: String(d.nutrient_name || d.label || "Atanmış Besin"),
-      dailyUsedMl: Number(d.daily_used_ml || 0),
-      dailyLimitMl: Number(d.daily_limit_ml || 50),
-      calibrated: Boolean(d.calibrated ?? true),
-      locked: Boolean(d.locked),
-    }));
+  const pumps: GrowOsState["pumps"] = [];
+  const seenPumpIds = new Set<string>();
+  for (const d of [...hwAssignments, ...i2cEnrolledList]) {
+    const drv = String(d.driver || d.kind || d.role || d.type || "").toLowerCase();
+    const mdl = String(d.model || d.name || "").toLowerCase();
+    if (!drv.includes("pump") && !drv.includes("pmp") && !drv.includes("motor_hat") && !mdl.includes("pmp")) {
+      continue;
+    }
+    const chs = Array.isArray(d.channels) && d.channels.length > 0 ? d.channels : null;
+    if (chs && drv.includes("motor_hat")) {
+      chs.forEach((ch: any, idx: number) => {
+        const pid = `${d.id || d.address_hex || "hat"}_${ch.channel || idx + 1}`;
+        if (seenPumpIds.has(pid)) return;
+        seenPumpIds.add(pid);
+        pumps.push({
+          id: pid,
+          name: `${d.name || d.address_hex || "Motor HAT"} · Kanal ${ch.channel || idx + 1}`,
+          nutrientName: String(ch.nutrient_name || ch.label || "Atanmamış Kanal"),
+          dailyUsedMl: Number(ch.daily_used_ml || 0),
+          dailyLimitMl: Number(ch.daily_limit_ml || 50),
+          calibrated: Boolean(ch.calibrated ?? false),
+          locked: Boolean(ch.locked),
+        });
+      });
+    } else {
+      const pid = String(d.id || d.address_hex || `pmp-${pumps.length}`);
+      if (seenPumpIds.has(pid)) continue;
+      seenPumpIds.add(pid);
+      pumps.push({
+        id: pid,
+        name: String(d.name || d.model || d.address_hex || `Pompa ${pumps.length + 1}`),
+        nutrientName: String(d.nutrient_name || d.label || "Atanmış Besin"),
+        dailyUsedMl: Number(d.daily_used_ml || 0),
+        dailyLimitMl: Number(d.daily_limit_ml || 50),
+        calibrated: Boolean(d.calibrated ?? true),
+        locked: Boolean(d.locked),
+      });
+    }
+  }
 
   let computedDay = 0;
   const startDateStr = active?.start_date || active?.started_at?.slice(0, 10) || "";
@@ -622,6 +650,36 @@ export function mapBackendToOsState(bootstrap: any, cockpit: any, historySamples
       });
   };
 
+  const autoRaw = bootstrap?.automation || {};
+  const rawClimateRules = Array.isArray(autoRaw.climate_rules) ? autoRaw.climate_rules : [];
+  const METRIC_LABELS_TR: Record<string, string> = {
+    air_temperature: "Hava Sıcaklığı",
+    humidity: "Bağıl Nem",
+    vpd: "VPD",
+    co2: "CO₂",
+    water_temperature: "Su Sıcaklığı",
+    dissolved_oxygen: "Çözünmüş Oksijen",
+    ph: "pH",
+    ec: "EC",
+  };
+  const rules: GrowOsState["rules"] = rawClimateRules.map((r: any) => {
+    const metricLabel = METRIC_LABELS_TR[String(r.source_metric || "")] || String(r.source_metric || "Sensör");
+    const targetDev = devicesList.find((d: any) => d.id === r.target_device_id);
+    const targetName = targetDev ? String(targetDev.name) : String(r.target_device_id || "");
+    const dir = r.mode === "below_on" ? "Altında Aç" : "Üstünde Aç";
+    return {
+      id: String(r.id),
+      title: String(r.name || metricLabel),
+      detail: `${metricLabel} · ${dir} (${r.on_threshold} → ${r.off_threshold}) · Hedef: ${targetName}`,
+      badge: r.mode === "below_on" ? `< ${r.on_threshold}` : `> ${r.on_threshold}`,
+      enabled: Boolean(r.enabled ?? true),
+    };
+  });
+  const ls = autoRaw.light_schedule || {};
+  const engineOn = Boolean(
+    autoRaw.lighting_enabled || autoRaw.climate_enabled || autoRaw.dosing_enabled || cockpit?.engine_enabled
+  );
+
   return {
     areaName: String(area.name || "Yetiştirme Alanı"),
     dimensions: dims.width_cm
@@ -645,8 +703,8 @@ export function mapBackendToOsState(bootstrap: any, cockpit: any, historySamples
     stageLabel: resolvedStageLabel,
     dayNumber: Number(active?.day || computedDay),
     totalDays: Number(active?.planned_days || 70),
-    engineEnabled: Boolean(cockpit?.engine_enabled),
-    estopActive: Boolean(cockpit?.automation?.estop_active),
+    engineEnabled: engineOn,
+    estopActive: Boolean(cockpit?.automation?.estop_active || autoRaw.emergency_stopped),
     isDay: Boolean(targets?.photoperiod?.is_day ?? true),
     photoperiodText: targets?.photoperiod
       ? `${targets.photoperiod.photoperiod_hours}s · ${targets.photoperiod.on_time} – ${targets.photoperiod.off_time}`
@@ -666,7 +724,20 @@ export function mapBackendToOsState(bootstrap: any, cockpit: any, historySamples
     connections,
     cameras,
     pumps,
-    rules: [],
+    rules,
+    automationConfig: {
+      lightingEnabled: Boolean(autoRaw.lighting_enabled),
+      climateEnabled: Boolean(autoRaw.climate_enabled),
+      dosingEnabled: Boolean(autoRaw.dosing_enabled),
+      lightSchedule: {
+        onTime: String(ls.on_time || "06:00"),
+        useProfilePhotoperiod: Boolean(ls.use_profile_photoperiod ?? true),
+        photoperiodHours: Number(ls.photoperiod_hours ?? 18),
+        manualOverrideMinutes: Number(ls.manual_override_minutes ?? 15),
+      },
+      rawRules: rawClimateRules,
+      dosingConfig: autoRaw.dosing_config || {},
+    },
     journal,
     plants,
     photos: [],

@@ -111,7 +111,7 @@ export function CornerCoverageCard({ coverage, onOpenDevices }: Props) {
                   <span style={{ color: "var(--accent-cyan)" }}>
                     {c.humidity !== null ? `%${c.humidity}` : "—"}
                   </span>
-                  <span style={{ color: "var(--accent-green)" }}>
+                  <span style={{ color: c.co2 !== null ? "var(--accent-green)" : "var(--text-muted)" }}>
                     {c.co2 !== null ? `${c.co2} ppm` : "CO₂ yok"}
                   </span>
                 </div>

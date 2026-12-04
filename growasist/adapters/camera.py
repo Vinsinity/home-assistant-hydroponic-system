@@ -20,6 +20,8 @@ from .common import AdapterError, checked_url, endpoint, http_bytes, image_bytes
 _SOAP = "http://www.w3.org/2003/05/soap-envelope"
 _DEVICE = "http://www.onvif.org/ver10/device/wsdl"
 _MEDIA = "http://www.onvif.org/ver10/media/wsdl"
+_PTZ = "http://www.onvif.org/ver20/ptz/wsdl"
+_TT = "http://www.onvif.org/ver10/schema"
 
 
 def _security(connection: dict) -> str:
@@ -131,6 +133,66 @@ def snapshot(device: dict, connection: dict, channel_id: str) -> tuple[bytes, st
     return image_bytes(raw, mime)
 
 
+def _rtsp_stream_url(device: dict, connection: dict, channel_id: str) -> str:
+    if connection.get("rtsp_url"):
+        return checked_url(str(connection.get("rtsp_url") or ""), schemes=("rtsp", "rtsps"))
+    base, media_url = _media(connection, device)
+    token = str(connection.get("profile_token") or channel_id)
+    body = (
+        "<m:StreamSetup><t:Stream xmlns:t=\"http://www.onvif.org/ver10/schema\">RTP-Unicast</t:Stream>"
+        "<t:Transport xmlns:t=\"http://www.onvif.org/ver10/schema\"><t:Protocol>RTSP</t:Protocol></t:Transport>"
+        f"</m:StreamSetup><m:ProfileToken>{escape(token)}</m:ProfileToken>"
+    )
+    root = _soap(media_url, connection, _MEDIA, "GetStreamUri", body)
+    url = next((element.text for element in root.iter() if element.tag.rsplit("}", 1)[-1] == "Uri"), None)
+    if not url:
+        raise AdapterError("stream_unavailable")
+    return checked_url(same_camera_host(base, str(url).strip()), schemes=("rtsp", "rtsps"))
+
+
+def stream_camera_frames(device: dict, connection: dict, channel_id: str):
+    """Yield continuous JPEG frames from an RTSP/ONVIF camera, or fall back to HTTP snapshot."""
+    import struct
+    url = connection.get("snapshot_url")
+    if url and not connection.get("rtsp_url") and not connection.get("onvif_url"):
+        while True:
+            raw, mime = http_bytes(str(url), connection, limit=8_000_000)
+            yield image_bytes(raw, mime)[0]
+
+    rtsp_url = _rtsp_stream_url(device, connection, channel_id)
+    payload = json.dumps({"url": rtsp_url, "username": connection.get("username"), "password": connection.get("password")}).encode()
+    if len(payload) > 16000:
+        raise AdapterError("invalid_configuration")
+
+    proc = subprocess.Popen(
+        [sys.executable, "-m", "growasist.adapters.rtsp_stream_worker"],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        assert proc.stdin is not None and proc.stdout is not None
+        proc.stdin.write(payload)
+        proc.stdin.close()
+        while True:
+            header = proc.stdout.read(4)
+            if len(header) < 4:
+                break
+            (size,) = struct.unpack(">I", header)
+            if size <= 0 or size > 8_000_000:
+                break
+            frame = proc.stdout.read(size)
+            if len(frame) < size:
+                break
+            yield frame
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+
+
 def poll(device: dict, connection: dict) -> list[dict]:
     channels = device.get("channels") or [{"id": connection.get("profile_token") or "snapshot", "name": device.get("name") or "Kamera"}]
     result = []
@@ -143,3 +205,74 @@ def poll(device: dict, connection: dict) -> list[dict]:
             result.append(reading(device, channel_id, channel.get("name") or "Kamera", None, kind="camera",
                                   quality="unavailable", error_code=exc.code))
     return result
+
+
+def _ptz_url(connection: dict, device: dict) -> tuple[str, str]:
+    base = str(connection.get("onvif_url") or device.get("onvif_url") or f"{endpoint(connection, device)}/onvif/device_service")
+    checked_url(base)
+    ptz_xaddr = ""
+    try:
+        root = _soap(base, connection, _DEVICE, "GetCapabilities", "<m:Category>PTZ</m:Category>")
+        for element in root.iter():
+            if element.tag.rsplit("}", 1)[-1] == "PTZ":
+                for child in element:
+                    if child.tag.rsplit("}", 1)[-1] == "XAddr" and child.text:
+                        ptz_xaddr = same_camera_host(base, child.text.strip())
+                        break
+    except AdapterError:
+        ptz_xaddr = ""
+    if not ptz_xaddr:
+        ptz_xaddr = base.replace("/onvif/device_service", "/onvif/ptz_service")
+    token = str(
+        connection.get("profile_token")
+        or ((device.get("channels") or [{}])[0].get("id"))
+        or "profile_1"
+    )
+    return ptz_xaddr, token
+
+
+def ptz_control(
+    device: dict,
+    connection: dict,
+    *,
+    action: str = "move",
+    pan: float = 0.0,
+    tilt: float = 0.0,
+    zoom: float = 0.0,
+    duration: float = 0.45,
+) -> dict:
+    """Execute ONVIF PTZ ContinuousMove, Stop, or GotoHomePosition."""
+    import time as _time
+    ptz_url, token = _ptz_url(connection, device)
+    tok_esc = escape(token)
+    if action == "home":
+        _soap(ptz_url, connection, _PTZ, "GotoHomePosition", f"<m:ProfileToken>{tok_esc}</m:ProfileToken>")
+        return {"ok": True, "action": "home", "profile_token": token}
+    if action == "stop" or (pan == 0.0 and tilt == 0.0 and zoom == 0.0):
+        _soap(
+            ptz_url,
+            connection,
+            _PTZ,
+            "Stop",
+            f"<m:ProfileToken>{tok_esc}</m:ProfileToken><m:PanTilt>true</m:PanTilt><m:Zoom>true</m:Zoom>",
+        )
+        return {"ok": True, "action": "stop", "profile_token": token}
+    px = max(-1.0, min(1.0, float(pan)))
+    py = max(-1.0, min(1.0, float(tilt)))
+    pz = max(-1.0, min(1.0, float(zoom)))
+    body = (
+        f"<m:ProfileToken>{tok_esc}</m:ProfileToken>"
+        f'<m:Velocity><tt:PanTilt xmlns:tt="{_TT}" x="{px:.2f}" y="{py:.2f}"/>'
+        f'<tt:Zoom xmlns:tt="{_TT}" x="{pz:.2f}"/></m:Velocity>'
+    )
+    _soap(ptz_url, connection, _PTZ, "ContinuousMove", body)
+    dur = max(0.1, min(2.0, float(duration)))
+    _time.sleep(dur)
+    _soap(
+        ptz_url,
+        connection,
+        _PTZ,
+        "Stop",
+        f"<m:ProfileToken>{tok_esc}</m:ProfileToken><m:PanTilt>true</m:PanTilt><m:Zoom>true</m:Zoom>",
+    )
+    return {"ok": True, "action": "move", "pan": px, "tilt": py, "zoom": pz, "profile_token": token}

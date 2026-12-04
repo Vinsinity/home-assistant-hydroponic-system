@@ -124,6 +124,101 @@ def _ec_to_ms(value: float, unit: str) -> float:
     return float(value)
 
 
+_ACTUATOR_ROLES = {"humidifier", "dehumidifier", "heater", "cooler", "fan", "actuator", "climate_actuator"}
+_ACTUATOR_ADAPTERS = {"dreo", "acfreedom"}
+
+
+def _is_external_env_sensor(row: dict[str, Any], devices: dict[str, Any]) -> bool:
+    """Return True if reading comes from an external environment sensor, not an actuator (e.g. Dreo)."""
+    dev = devices.get(row.get("device_id", ""), {}) if isinstance(devices, dict) else {}
+    role = str(dev.get("role") or row.get("role") or "").strip().lower()
+    adapter = str(dev.get("adapter") or dev.get("type") or dev.get("driver") or row.get("adapter") or "").strip().lower()
+    dev_name = str(dev.get("name") or row.get("device_name") or row.get("name") or "").strip().lower()
+    if role in _ACTUATOR_ROLES:
+        return False
+    if adapter in _ACTUATOR_ADAPTERS or "dreo" in dev_name:
+        return False
+    return True
+
+
+def evaluate_environment_coverage(
+    readings: list[dict[str, Any]], state: dict[str, Any]
+) -> dict[str, Any]:
+    """Check external environment sensor coverage (min 1, recommended 4 corners: Temp + RH + CO2)."""
+    devices = state.get("device_registry", {}).get("devices", {})
+    external_devices: dict[str, dict[str, Any]] = {}
+    ignored_actuators: list[str] = []
+    seen_ignored: set[str] = set()
+
+    def _classify_channel(row: dict[str, Any]) -> str | None:
+        ch = str(row.get("channel_id") or "").lower()
+        unit = str(row.get("unit") or "").lower()
+        name = str(row.get("name") or "").lower()
+        if ch in {"air_temperature", "temperature"} or ch.endswith(".tc") or (unit == "°c" and ch not in {"water_temperature", "internal_temperature"}):
+            return "temperature"
+        if ch in {"humidity", "rh", "hum"} or ch.endswith(".rh") or (unit == "%" and ("humidity" in name or "nem" in name)):
+            return "humidity"
+        if ch == "co2" or "co2" in ch:
+            return "co2"
+        return None
+
+    for row in readings:
+        if row.get("kind", "sensor") != "sensor":
+            continue
+        metric_type = _classify_channel(row)
+        if not metric_type:
+            continue
+        dev_id = str(row.get("device_id") or row.get("name") or "unknown")
+        if not _is_external_env_sensor(row, devices):
+            if dev_id not in seen_ignored:
+                seen_ignored.add(dev_id)
+                dev = devices.get(dev_id, {}) if isinstance(devices, dict) else {}
+                label = str(dev.get("name") or row.get("name") or dev_id)
+                ignored_actuators.append(label)
+            continue
+        dev = devices.get(dev_id, {}) if isinstance(devices, dict) else {}
+        entry = external_devices.setdefault(
+            dev_id,
+            {
+                "device_id": dev_id,
+                "name": str(dev.get("name") or row.get("name") or dev_id),
+                "corner": str(dev.get("corner") or dev.get("zone") or ""),
+                "metrics": {},
+                "quality": row.get("quality", "unavailable"),
+            },
+        )
+        if _is_usable_number(row):
+            entry["metrics"][metric_type] = float(row["value"])
+            entry["quality"] = "valid"
+
+    ext_list = list(external_devices.values())
+    has_temp = any("temperature" in d["metrics"] for d in ext_list)
+    has_hum = any("humidity" in d["metrics"] for d in ext_list)
+    has_co2 = any("co2" in d["metrics"] for d in ext_list)
+    temp_count = sum(1 for d in ext_list if "temperature" in d["metrics"])
+    hum_count = sum(1 for d in ext_list if "humidity" in d["metrics"])
+    co2_count = sum(1 for d in ext_list if "co2" in d["metrics"])
+    active_count = len(ext_list)
+
+    return {
+        "minimum_required": 1,
+        "recommended_corners": 4,
+        "external_device_count": active_count,
+        "has_minimum_external": active_count >= 1 and has_temp and has_hum,
+        "has_recommended_corners": temp_count >= 4 and hum_count >= 4 and co2_count >= 4,
+        "coverage_by_metric": {
+            "temperature": temp_count,
+            "humidity": hum_count,
+            "co2": co2_count,
+        },
+        "has_temperature": has_temp,
+        "has_humidity": has_hum,
+        "has_co2": has_co2,
+        "ignored_actuator_sources": ignored_actuators,
+        "devices": ext_list,
+    }
+
+
 def extract_live_metrics(readings: list[dict[str, Any]], state: dict[str, Any]) -> dict[str, dict[str, Any]]:
     """Build canonical sensor metrics from latest telemetry, including computed VPD."""
     devices = state.get("device_registry", {}).get("devices", {})
@@ -136,22 +231,22 @@ def extract_live_metrics(readings: list[dict[str, Any]], state: dict[str, Any]) 
     tds_row = _pick_metric(readings, lambda r: r.get("channel_id") == "tds")
     water_temp_row = _pick_metric(readings, lambda r: r.get("channel_id") == "water_temperature")
     do_row = _pick_metric(readings, lambda r: r.get("channel_id") == "dissolved_oxygen")
-    co2_row = _pick_metric(readings, lambda r: r.get("channel_id") == "co2" or "co2" in str(r.get("channel_id") or "").lower())
+    co2_row = _pick_metric(readings, lambda r: _is_external_env_sensor(r, devices) and (r.get("channel_id") == "co2" or "co2" in str(r.get("channel_id") or "").lower()))
     air_temp_row = _pick_metric(
         readings,
-        lambda r: (
+        lambda r: _is_external_env_sensor(r, devices) and (
             r.get("channel_id") in {"air_temperature", "temperature"}
             or str(r.get("channel_id") or "").endswith(".tC")
-            or (r.get("unit") == "°C" and r.get("channel_id") not in {"water_temperature", "internal_temperature"} and role_of(r) in {"", "environment_sensor", "sensor", "humidifier"})
+            or (r.get("unit") == "°C" and r.get("channel_id") not in {"water_temperature", "internal_temperature"} and role_of(r) in {"", "environment_sensor", "sensor"})
         ),
     )
     hum_row = _pick_metric(
         readings,
-        lambda r: (
+        lambda r: _is_external_env_sensor(r, devices) and (
             r.get("channel_id") in {"humidity", "rh"}
             or str(r.get("channel_id") or "").endswith(".rh")
             or str(r.get("channel_id") or "") == "hum"
-            or (r.get("unit") == "%" and "humidity" in str(r.get("name") or "").lower() or "nem" in str(r.get("name") or "").lower())
+            or (r.get("unit") == "%" and ("humidity" in str(r.get("name") or "").lower() or "nem" in str(r.get("name") or "").lower()))
         ),
     )
     vpd_row = _pick_metric(readings, lambda r: r.get("channel_id") == "vpd")
@@ -305,4 +400,5 @@ def evaluate_targets(
         "has_stage_targets": bool(stage),
         "metrics": items,
         "live_map": live,
+        "environment_coverage": evaluate_environment_coverage(readings, state),
     }
