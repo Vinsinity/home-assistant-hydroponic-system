@@ -163,7 +163,12 @@ export function AutomationView({
               <div key={p.id} style={{ padding: "12px 0", borderBottom: "1px solid var(--border-subtle)" }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
                   <div>
-                    <strong style={{ fontSize: 13.5 }}>{p.nutrientName}</strong>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                      <strong style={{ fontSize: 13.5 }}>{p.nutrientName}</strong>
+                      <span className={`pill ${p.online === false ? "warn" : "ok"}`} style={{ fontSize: 10 }}>
+                        {p.online === false ? "Çevrimdışı" : "Aktif"}
+                      </span>
+                    </div>
                     <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
                       {p.name} · Günlük: {p.dailyUsedMl} / {p.dailyLimitMl} mL
                     </div>
@@ -172,13 +177,14 @@ export function AutomationView({
                     <button
                       className="btn btn-sm"
                       onClick={() => onDosePump(p.id, 2)}
-                      disabled={p.dailyUsedMl + 2 > p.dailyLimitMl || data.estopActive}
-                      title="Güvenli 2 mL test dozu uygula"
+                      disabled={p.online === false || p.dailyUsedMl + 2 > p.dailyLimitMl || data.estopActive}
+                      title={p.online === false ? "Cihaz çevrimdışı" : "Güvenli 2 mL test dozu uygula"}
                     >
                       <Play size={11} /> +2 mL
                     </button>
                     <button
                       className="btn btn-sm"
+                      disabled={p.online === false}
                       onClick={() => {
                         setCalPump(p);
                         setC1(false);

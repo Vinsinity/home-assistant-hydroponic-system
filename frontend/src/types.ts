@@ -107,6 +107,7 @@ export interface DosingPump {
   dailyLimitMl: number;
   calibrated: boolean;
   locked: boolean;
+  online?: boolean;
 }
 
 export interface JournalEntry {

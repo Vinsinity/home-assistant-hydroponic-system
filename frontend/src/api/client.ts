@@ -372,40 +372,61 @@ export function mapBackendToOsState(bootstrap: any, cockpit: any, historySamples
     : [];
   const pumps: GrowOsState["pumps"] = [];
   const seenPumpIds = new Set<string>();
+  const formatFluid = (fid?: string) => {
+    if (!fid) return "Atanmamış Kanal";
+    if (fid === "ph_up") return "pH Up";
+    if (fid === "ph_down") return "pH Down";
+    return fid
+      .replace(/^fluid_/, "")
+      .split("_")
+      .filter(Boolean)
+      .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+      .join(" ");
+  };
+
   for (const d of [...hwAssignments, ...i2cEnrolledList]) {
     const drv = String(d.driver || d.kind || d.role || d.type || "").toLowerCase();
     const mdl = String(d.model || d.name || "").toLowerCase();
     if (!drv.includes("pump") && !drv.includes("pmp") && !drv.includes("motor_hat") && !mdl.includes("pmp")) {
       continue;
     }
+    const addrNum = d.address !== undefined ? Number(d.address) : NaN;
+    const addrHex = !Number.isNaN(addrNum)
+      ? `0x${addrNum.toString(16).padStart(2, "0")}`
+      : String(d.address_hex || "");
+    const cand = !Number.isNaN(addrNum) ? enrolledByAddr.get(addrNum) : undefined;
+    const isOnline = cand !== undefined ? Boolean(cand.online) : Boolean(d.online ?? false);
     const chs = Array.isArray(d.channels) && d.channels.length > 0 ? d.channels : null;
     if (chs && drv.includes("motor_hat")) {
       chs.forEach((ch: any, idx: number) => {
-        const pid = `${d.id || d.address_hex || "hat"}_${ch.channel || idx + 1}`;
+        const chId = String(ch.id || ch.channel || idx + 1);
+        const pid = `${d.id || addrHex || "hat"}_${chId}`;
         if (seenPumpIds.has(pid)) return;
         seenPumpIds.add(pid);
         pumps.push({
           id: pid,
-          name: `${d.name || d.address_hex || "Motor HAT"} · Kanal ${ch.channel || idx + 1}`,
-          nutrientName: String(ch.nutrient_name || ch.label || "Atanmamış Kanal"),
+          name: `${d.name || addrHex || "Motor HAT"} · ${ch.name || `Kanal ${chId}`}`,
+          nutrientName: String(ch.nutrient_name || ch.label || formatFluid(ch.fluid_id)),
           dailyUsedMl: Number(ch.daily_used_ml || 0),
           dailyLimitMl: Number(ch.daily_limit_ml || 50),
-          calibrated: Boolean(ch.calibrated ?? false),
+          calibrated: Boolean(ch.calibrated ?? (ch.calibration_status === "verified")),
           locked: Boolean(ch.locked),
+          online: isOnline,
         });
       });
     } else {
-      const pid = String(d.id || d.address_hex || `pmp-${pumps.length}`);
+      const pid = String(d.id || addrHex || `pmp-${pumps.length}`);
       if (seenPumpIds.has(pid)) continue;
       seenPumpIds.add(pid);
       pumps.push({
         id: pid,
-        name: String(d.name || d.model || d.address_hex || `Pompa ${pumps.length + 1}`),
-        nutrientName: String(d.nutrient_name || d.label || "Atanmış Besin"),
+        name: String(d.name || d.model || addrHex || `Pompa ${pumps.length + 1}`),
+        nutrientName: String(d.nutrient_name || d.label || formatFluid(d.fluid_id) || "Atanmış Besin"),
         dailyUsedMl: Number(d.daily_used_ml || 0),
         dailyLimitMl: Number(d.daily_limit_ml || 50),
         calibrated: Boolean(d.calibrated ?? true),
         locked: Boolean(d.locked),
+        online: isOnline,
       });
     }
   }
