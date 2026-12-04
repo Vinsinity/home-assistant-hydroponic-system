@@ -511,7 +511,7 @@ export function App() {
               item.id === "cockpit" && state.alarms.length > 0
                 ? state.alarms.length
                 : item.id === "monitoring"
-                  ? `${state.coverage.external_device_count}/4`
+                  ? `${state.coverage.corners.filter((c) => c.quality === "valid").length}/4`
                   : item.id === "local"
                     ? state.i2cDevices.filter((d) => d.status === "enrolled").length
                     : item.id === "iot"

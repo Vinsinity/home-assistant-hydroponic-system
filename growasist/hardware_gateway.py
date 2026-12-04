@@ -7,8 +7,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from functools import wraps
 import math
+import shutil
+import subprocess
 from threading import Event, Lock, RLock
-from time import monotonic
+from time import monotonic, sleep
 from typing import Any, Callable
 from uuid import uuid4
 
@@ -87,6 +89,7 @@ class I2CHardwareGateway:
         self._atlas_factory = atlas_factory
         self._motor_inventory_factory = motor_inventory_factory
         self._motor_controller_factory = motor_controller_factory
+        self._last_i2c_recovery_at = 0.0
 
     @staticmethod
     def _candidate_id(bus_number: int, address: int) -> str:
@@ -456,6 +459,30 @@ class I2CHardwareGateway:
                     # A failed close must not erase other devices' measurements.
                     pass
 
+    def _recover_i2c_bus(self) -> bool:
+        """Pulse SCL (GPIO3) 16 times via pinctrl to release a stuck SDA line on /dev/i2c-1."""
+        if self.bus_number != 1 or self.device_path != Path("/dev/i2c-1"):
+            return False
+        now = monotonic()
+        if now - self._last_i2c_recovery_at < 30.0:
+            return False
+        pinctrl = shutil.which("pinctrl")
+        if not pinctrl:
+            return False
+        self._last_i2c_recovery_at = now
+        try:
+            subprocess.run([pinctrl, "set", "3", "op", "dh"], check=False, timeout=2, capture_output=True)
+            for _ in range(16):
+                subprocess.run([pinctrl, "set", "3", "op", "dl"], check=False, timeout=2, capture_output=True)
+                sleep(0.002)
+                subprocess.run([pinctrl, "set", "3", "op", "dh"], check=False, timeout=2, capture_output=True)
+                sleep(0.002)
+            subprocess.run([pinctrl, "set", "2", "a3", "pu"], check=False, timeout=2, capture_output=True)
+            subprocess.run([pinctrl, "set", "3", "a3", "pu"], check=False, timeout=2, capture_output=True)
+            return True
+        except Exception:
+            return False
+
     @_serialized
     def read_devices(self, assignments: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """Read enrolled sensors with fresh identities and per-probe quality.
@@ -468,15 +495,27 @@ class I2CHardwareGateway:
                     and item.get("driver") in ATLAS_DRIVERS
                     and ATLAS_DRIVERS[item["driver"]].kind == "sensor"]
         selected.sort(key=lambda item: item["driver"] != "atlas_rtd")
-        rows = []
-        temperatures = {}
-        for item in selected:
-            model = ATLAS_DRIVERS[item["driver"]]
-            current = self._read_probe(item, model, temperatures)
-            rows.extend(current)
-            for row in current:
-                if row["channel_id"] == "water_temperature" and row["quality"] == "valid":
-                    temperatures[row["device_id"]] = row["value"]
+
+        def _poll_once() -> list[dict[str, Any]]:
+            out = []
+            temperatures: dict[str, float] = {}
+            for item in selected:
+                model = ATLAS_DRIVERS[item["driver"]]
+                current = self._read_probe(item, model, temperatures)
+                out.extend(current)
+                for row in current:
+                    if row["channel_id"] == "water_temperature" and row["quality"] == "valid":
+                        temperatures[row["device_id"]] = row["value"]
+            return out
+
+        rows = _poll_once()
+        if selected and rows and all(
+            r.get("quality") == "unavailable"
+            and any(tag in str(r.get("error", "")) for tag in ("Input/output error", "Connection timed out", "Errno 5", "Errno 110"))
+            for r in rows
+        ):
+            if self._recover_i2c_bus():
+                rows = _poll_once()
         return rows
 
     @_serialized

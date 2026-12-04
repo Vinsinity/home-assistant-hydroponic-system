@@ -30,14 +30,17 @@ export function CockpitView({ data, token, onNavigate, onToggleSwitch, onQuickNo
   const [cockpitTab, setCockpitTab] = useState<"tracking" | "cameras" | "dosing">("tracking");
   const progressPct = data.totalDays > 0 ? Math.min(100, Math.round((data.dayNumber / data.totalDays) * 100)) : 0;
 
+  const validCornerCount = data.coverage.corners.filter((c) => c.quality === "valid").length;
   const readinessChecks = [
     {
       label: "Harici Ortam Sensörü (Min 1 · Önerilen 4 Köşe T+RH+CO₂)",
       ok: data.coverage.has_minimum_external,
-      detail: data.coverage.has_recommended_corners
+      detail: validCornerCount >= 4
         ? "4/4 köşe aktif"
         : data.coverage.has_minimum_external
-          ? `${data.coverage.external_device_count}/4 köşe bağlı`
+          ? validCornerCount > 0
+            ? `${validCornerCount}/4 köşe bağlı`
+            : `${data.coverage.external_device_count} harici sensör (köşe atanmamış)`
           : "Eksik (Dreo dahili nemi referans alınmaz)",
       action: () => onNavigate("monitoring"),
     },
