@@ -557,6 +557,11 @@ export function mapBackendToOsState(bootstrap: any, cockpit: any, historySamples
   genetics.sort((a, b) => a.breeder.localeCompare(b.breeder, "tr") || a.name.localeCompare(b.name, "tr"));
 
   const invRecords = bootstrap?.nutrient_inventory?.records || {};
+  const invCatalogIds = new Set(
+    (Object.values(invRecords) as any[])
+      .map((r: any) => String(r?.catalog_id || r?.id || ""))
+      .filter(Boolean)
+  );
   const catRecords = Object.values(bootstrap?.nutrient_catalog?.products || {}) as any[];
   const nutrients = catRecords
     .map((n: any) => ({
@@ -570,7 +575,7 @@ export function mapBackendToOsState(bootstrap: any, cockpit: any, historySamples
       form: n.form ? String(n.form) : undefined,
       npk: n.npk ? String(n.npk) : undefined,
       description: n.description ? String(n.description) : undefined,
-      inInventory: Boolean(invRecords[n.id]),
+      inInventory: invCatalogIds.has(String(n.id)) || Boolean(invRecords[n.id]),
     }))
     .sort(
       (a, b) =>
