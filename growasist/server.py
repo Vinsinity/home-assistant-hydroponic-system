@@ -199,8 +199,11 @@ def build_handler(
                         return
                     self._send_json(HTTPStatus.OK, {"users": auth.list_users()})
                     return
+                if path == "/api/v1/catalogs":
+                    self._send_json(HTTPStatus.OK, application.catalogs())
+                    return
                 if path == "/api/v1/bootstrap":
-                    boot = application.bootstrap()
+                    boot = application.bootstrap(lite=query.get("lite") == "1")
                     boot["current_user"] = self._current_user(query.get("token", ""))
                     self._send_json(HTTPStatus.OK, boot)
                     return

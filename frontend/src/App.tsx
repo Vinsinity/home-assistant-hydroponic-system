@@ -177,15 +177,19 @@ export function App() {
   };
 
   const bootstrapRef = useRef<any>(null);
+  const catalogsRef = useRef<any>(null);
   const historyRef = useRef<any[]>([]);
 
   const refreshLive = useCallback(async (authToken: string) => {
     setBusyCount((c) => c + 1);
     try {
-      const [bootstrap, cockpit] = await Promise.all([
-        apiGet<any>("/api/v1/bootstrap", authToken),
+      const [bootstrapLite, cockpit, catalogs] = await Promise.all([
+        apiGet<any>("/api/v1/bootstrap?lite=1", authToken),
         apiGet<any>("/api/v1/cockpit", authToken),
+        catalogsRef.current ? Promise.resolve(catalogsRef.current) : apiGet<any>("/api/v1/catalogs", authToken),
       ]);
+      catalogsRef.current = catalogs;
+      const bootstrap = { ...catalogs, ...bootstrapLite };
       bootstrapRef.current = bootstrap;
       historyRef.current = [];
       if (bootstrap?.current_user) {

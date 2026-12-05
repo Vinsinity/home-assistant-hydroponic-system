@@ -164,7 +164,18 @@ class GrowAsistService(GrowFeatures):
             raise ValueError(f"{field} gelecekte olamaz")
         return parsed.isoformat()
 
-    def bootstrap(self) -> dict[str, Any]:
+    def catalogs(self) -> dict[str, Any]:
+        """Return static plant, nutrient, and hardware support catalogs."""
+        from .atlas_catalog import atlas_catalog
+        from .iot import connector_catalog
+        state = self.store.load_state()
+        return {
+            "plant_catalog": deepcopy(state.get("plant_catalog", {})),
+            "nutrient_catalog": deepcopy(state.get("nutrient_catalog", {})),
+            "support_catalog": {"atlas": atlas_catalog(), "iot": connector_catalog()},
+        }
+
+    def bootstrap(self, *, lite: bool = False) -> dict[str, Any]:
         """Return the authenticated standalone UI bootstrap payload."""
         state = self.store.load_state()
         for group in ("candidates", "devices"):
@@ -172,7 +183,7 @@ class GrowAsistService(GrowFeatures):
                 _normalize_network_record(device)
         active = active_cultivation(state)
         info = build_info()
-        return {
+        payload = {
             "service": "growasist-core",
             "version": __version__,
             "build": info,
@@ -182,9 +193,7 @@ class GrowAsistService(GrowFeatures):
             "active_cultivation": deepcopy(active),
             "cultivations": cultivation_summaries(state),
             "events": deepcopy(state.get("events", [])[-150:]),
-            "plant_catalog": deepcopy(state.get("plant_catalog", {})),
             "grow_profiles": deepcopy(state.get("grow_profiles", {})),
-            "nutrient_catalog": deepcopy(state.get("nutrient_catalog", {})),
             "nutrient_inventory": deepcopy(state.get("nutrient_inventory", {})),
             "system_profile": deepcopy(state.get("system_profile", {})),
             "hardware": deepcopy(state.get("hardware", {})),
@@ -197,6 +206,12 @@ class GrowAsistService(GrowFeatures):
             "storage": self.store.health(),
             **self.feature_bootstrap(state),
         }
+        if lite:
+            payload.pop("support_catalog", None)
+        else:
+            payload["plant_catalog"] = deepcopy(state.get("plant_catalog", {}))
+            payload["nutrient_catalog"] = deepcopy(state.get("nutrient_catalog", {}))
+        return payload
 
     @staticmethod
     def _selected_plant(
