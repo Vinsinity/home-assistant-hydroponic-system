@@ -202,6 +202,19 @@ def build_handler(
                 if path == "/api/v1/catalogs":
                     self._send_json(HTTPStatus.OK, application.catalogs())
                     return
+                if path == "/api/v1/tracking/overview":
+                    self._send_json(HTTPStatus.OK, application.tracking_overview_state())
+                    return
+                if path == "/api/v1/devices/state":
+                    self._send_json(HTTPStatus.OK, application.devices_state())
+                    return
+                if path == "/api/v1/automation/state":
+                    self._send_json(HTTPStatus.OK, application.automation_state())
+                    return
+                if path == "/api/v1/journal/recent":
+                    limit = int(query.get("limit", 100))
+                    self._send_json(HTTPStatus.OK, application.journal_recent(limit))
+                    return
                 if path == "/api/v1/bootstrap":
                     boot = application.bootstrap(lite=query.get("lite") == "1")
                     boot["current_user"] = self._current_user(query.get("token", ""))

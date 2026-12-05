@@ -183,13 +183,24 @@ export function App() {
   const refreshLive = useCallback(async (authToken: string) => {
     setBusyCount((c) => c + 1);
     try {
-      const [bootstrapLite, cockpit, catalogs] = await Promise.all([
-        apiGet<any>("/api/v1/bootstrap?lite=1", authToken),
+      const [meRes, cockpit, trackingState, devicesState, automationState, journalState, catalogs] = await Promise.all([
+        apiGet<any>("/api/v1/auth/me", authToken),
         apiGet<any>("/api/v1/cockpit", authToken),
+        apiGet<any>("/api/v1/tracking/overview", authToken),
+        apiGet<any>("/api/v1/devices/state", authToken),
+        apiGet<any>("/api/v1/automation/state", authToken),
+        apiGet<any>("/api/v1/journal/recent?limit=100", authToken),
         catalogsRef.current ? Promise.resolve(catalogsRef.current) : apiGet<any>("/api/v1/catalogs", authToken),
       ]);
       catalogsRef.current = catalogs;
-      const bootstrap = { ...catalogs, ...bootstrapLite };
+      const bootstrap = {
+        ...catalogs,
+        ...trackingState,
+        ...devicesState,
+        ...automationState,
+        ...journalState,
+        current_user: meRes?.user || null,
+      };
       bootstrapRef.current = bootstrap;
       historyRef.current = [];
       if (bootstrap?.current_user) {

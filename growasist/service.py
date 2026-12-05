@@ -175,6 +175,70 @@ class GrowAsistService(GrowFeatures):
             "support_catalog": {"atlas": atlas_catalog(), "iot": connector_catalog()},
         }
 
+    def tracking_overview_state(self) -> dict[str, Any]:
+        """Return cultivation, tracking, area, tasks, and media state."""
+        from .areas import workspace
+        from .journal_workflows import METRICS, task_projection
+        state = self.store.load_state()
+        active = active_cultivation(state)
+        return {
+            "active_cultivation": deepcopy(active),
+            "active_stage": state.get("active_stage"),
+            "cultivations": cultivation_summaries(state),
+            "tracking": self.tracking.overview(_state=state),
+            "growing_area": workspace(state["tracking"]),
+            "care_tasks": task_projection(state),
+            "manual_metrics": {k: {"label": v[0], "unit": v[1], "min": v[2], "max": v[3]} for k, v in METRICS.items()},
+            "media": self.media.list(),
+            "stage_labels": STAGE_LABELS,
+            "system_profile": deepcopy(state.get("system_profile", {})),
+        }
+
+    def devices_state(self) -> dict[str, Any]:
+        """Return local I2C, network IoT devices, connections, and hardware assignments."""
+        from .probe_setup import current_setup, probe_devices
+        state = self.store.load_state()
+        for group in ("candidates", "devices"):
+            for device in state.get("device_registry", {}).get(group, {}).values():
+                _normalize_network_record(device)
+        readings = self.latest_readings(state)
+        registry = deepcopy(state.get("device_registry", {}))
+        for device_id, device in registry.get("devices", {}).items():
+            device_readings = [row for row in readings if row["device_id"] == device_id]
+            valid = [row for row in device_readings if row.get("quality") == "valid"]
+            if device.get("connection_id"):
+                device["verified"] = bool(valid)
+                device["online"] = bool(valid)
+                device["connection_status"] = "connected" if valid else ("unavailable" if device_readings else "awaiting_telemetry")
+                device["verified_capabilities"] = sorted({row.get("kind", "sensor") for row in valid})
+        return {
+            "device_registry": registry,
+            "i2c_registry": deepcopy(state.get("i2c_registry", {})),
+            "hardware": deepcopy(state.get("hardware", {})),
+            "connections": self.connections.list(),
+            "channel_bindings": deepcopy(state.get("channel_bindings", {})),
+            "probe_setups": {key: current_setup(state, key) for key in probe_devices(state)},
+            "monitoring": dict(self.monitoring.status),
+        }
+
+    def automation_state(self) -> dict[str, Any]:
+        """Return automation rules, grow profiles, nutrient inventory, and notifications."""
+        state = self.store.load_state()
+        return {
+            "engine_enabled": bool(state.get("engine_enabled", False)),
+            "automation": deepcopy(state.get("automation", {})),
+            "grow_profiles": deepcopy(state.get("grow_profiles", {})),
+            "nutrient_inventory": deepcopy(state.get("nutrient_inventory", {})),
+            "notifications": self.notifications.list(),
+            "alarms": deepcopy(state.get("alarms", {})),
+        }
+
+    def journal_recent(self, limit: int = 100) -> dict[str, Any]:
+        """Return recent journal events without full historical dump."""
+        state = self.store.load_state()
+        events = state.get("events", [])
+        return {"events": deepcopy(events[-max(1, min(limit, 500)):])}
+
     def bootstrap(self, *, lite: bool = False) -> dict[str, Any]:
         """Return the authenticated standalone UI bootstrap payload."""
         state = self.store.load_state()
