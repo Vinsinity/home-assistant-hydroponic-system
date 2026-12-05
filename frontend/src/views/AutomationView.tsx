@@ -10,6 +10,7 @@ interface Props {
   onTriggerEstop: () => void;
   onToggleRule: (ruleId: string) => void;
   onDosePump: (pump: DosingPump, ml: number) => Promise<void> | void;
+  onAssignPumpFluid: (pump: DosingPump, fluidId: string) => Promise<void> | void;
   onStartCalibration: (pump: DosingPump, seconds: number, speed: number) => Promise<string | null>;
   onCompleteCalibration: (runToken: string, measuredMl: number) => Promise<void> | void;
 }
@@ -21,6 +22,7 @@ export function AutomationView({
   onTriggerEstop,
   onToggleRule,
   onDosePump,
+  onAssignPumpFluid,
   onStartCalibration,
   onCompleteCalibration,
 }: Props) {
@@ -245,7 +247,23 @@ export function AutomationView({
                       {p.flowMlS ? `${p.flowMlS.toFixed(2)} mL/sn` : "Kalibrasyon Gerekli"}
                     </div>
                   </div>
-                  <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                  <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap", justifyContent: "flex-end" }}>
+                    <select
+                      className="input"
+                      style={{ fontSize: 12, padding: "5px 8px", minWidth: 185, maxWidth: 230 }}
+                      value={p.fluidId || "unassigned"}
+                      onChange={(e) => void onAssignPumpFluid(p, e.target.value)}
+                      title="Bu motor kanalına bağlı sıvıyı/besini seçin"
+                    >
+                      <option value="unassigned">Atanmamış</option>
+                      <option value="ph_up">pH Up</option>
+                      <option value="ph_down">pH Down</option>
+                      {(data.inventoryFluids || []).map((fl) => (
+                        <option key={fl.id} value={fl.id}>
+                          {fl.name}{fl.phase ? ` (${fl.phase})` : ""}
+                        </option>
+                      ))}
+                    </select>
                     <button
                       className="btn btn-sm"
                       onClick={() => void onDosePump(p, 2)}

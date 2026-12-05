@@ -110,6 +110,7 @@ export interface DosingPump {
   online?: boolean;
   address?: number;
   channelId?: string;
+  fluidId?: string;
   flowMlS?: number | null;
 }
 
@@ -293,6 +294,7 @@ export interface GrowOsState {
   connections: ConnectionItem[];
   cameras: CameraDevice[];
   pumps: DosingPump[];
+  inventoryFluids?: Array<{ id: string; name: string; brand?: string; phase?: string; category?: string }>;
   rules: AutomationRule[];
   automationConfig?: {
     lightingEnabled: boolean;

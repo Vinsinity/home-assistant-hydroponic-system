@@ -794,6 +794,28 @@ export function App() {
                   showToast(err?.message || "Pompa komutu başarısız.");
                 }
               }}
+              onAssignPumpFluid={async (pump, fluidId) => {
+                try {
+                  const hw = bootstrapRef.current?.hardware || {};
+                  const assignments = JSON.parse(JSON.stringify(hw.device_assignments || []));
+                  const target = assignments.find((a: any) => Number(a.address) === Number(pump.address));
+                  if (!target) {
+                    showToast("Motor kartı ataması bulunamadı.");
+                    return;
+                  }
+                  if (Array.isArray(target.channels) && pump.channelId) {
+                    const ch = target.channels.find((c: any) => String(c.id).toUpperCase() === String(pump.channelId).toUpperCase());
+                    if (ch) ch.fluid_id = fluidId;
+                  } else {
+                    target.fluid_id = fluidId;
+                  }
+                  await apiPost("/api/v1/hardware", { device_assignments: assignments }, token);
+                  await refreshLive(token);
+                  showToast(`${pump.name} besin ataması güncellendi.`);
+                } catch (err: any) {
+                  showToast(err?.message || "Besin ataması kaydedilemedi.");
+                }
+              }}
               onStartCalibration={async (pump, seconds, speed) => {
                 if (pump.address === undefined || !pump.channelId) {
                   showToast("Bu kanal için fiziksel motor adresi bulunamadı.");

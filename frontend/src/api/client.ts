@@ -372,8 +372,10 @@ export function mapBackendToOsState(bootstrap: any, cockpit: any, historySamples
     : [];
   const pumps: GrowOsState["pumps"] = [];
   const seenPumpIds = new Set<string>();
+  const invMapForPumps = bootstrap?.nutrient_inventory?.records || {};
   const formatFluid = (fid?: string) => {
-    if (!fid) return "Atanmamış Kanal";
+    if (!fid || fid === "unassigned") return "Atanmamış Kanal";
+    if (invMapForPumps[fid]?.name) return String(invMapForPumps[fid].name);
     if (fid === "ph_up") return "pH Up";
     if (fid === "ph_down") return "pH Down";
     return fid
@@ -414,6 +416,7 @@ export function mapBackendToOsState(bootstrap: any, cockpit: any, historySamples
           online: isOnline,
           address: Number.isNaN(addrNum) ? undefined : addrNum,
           channelId: chId,
+          fluidId: String(ch.fluid_id || "unassigned"),
           flowMlS: typeof ch.calibration?.flow_ml_s === "number" ? ch.calibration.flow_ml_s : null,
         });
       });
@@ -608,6 +611,17 @@ export function mapBackendToOsState(bootstrap: any, cockpit: any, historySamples
     })
     .sort((a, b) => a.brand.localeCompare(b.brand, "tr") || a.name.localeCompare(b.name, "tr"));
 
+  const inventoryFluids = (Object.values(invRecords) as any[])
+    .filter((r: any) => r && r.id && !["ph_up", "ph_down"].includes(String(r.id)))
+    .map((r: any) => ({
+      id: String(r.id),
+      name: String(r.name || r.id),
+      brand: r.brand ? String(r.brand) : undefined,
+      phase: r.phase ? String(r.phase) : undefined,
+      category: r.category ? String(r.category) : undefined,
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name, "tr"));
+
   const profileRecords = Object.values(bootstrap?.grow_profiles?.records || {}) as any[];
   const profiles = profileRecords.map((pr: any) => {
     const stages = pr.stages || {};
@@ -753,6 +767,7 @@ export function mapBackendToOsState(bootstrap: any, cockpit: any, historySamples
     connections,
     cameras,
     pumps,
+    inventoryFluids,
     rules,
     automationConfig: {
       lightingEnabled: Boolean(autoRaw.lighting_enabled),
