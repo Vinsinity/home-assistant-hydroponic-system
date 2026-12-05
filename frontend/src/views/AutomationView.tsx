@@ -182,7 +182,11 @@ export function AutomationView({
               </button>
             </div>
           </div>
-          {data.rules.length === 0 ? (
+          {!data.hasActiveCycle ? (
+            <p style={{ color: "var(--text-muted)", fontSize: 13 }}>
+              Aktif yetiştirme profili bekleniyor. <strong>Yetiştirme → + Döngü Başlat</strong> ile profil seçtiğinizde ışık, iklim ve dozaj hedefleri profilden otomatik gelir.
+            </p>
+          ) : data.rules.length === 0 ? (
             <p style={{ color: "var(--text-muted)", fontSize: 13 }}>
               Henüz iklim/VPD histerezis kuralı tanımlanmamış. "Kural Ekle" ile nemlendirici, klima veya fan kuralı ekleyebilirsiniz.
             </p>

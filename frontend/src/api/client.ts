@@ -749,9 +749,10 @@ export function mapBackendToOsState(bootstrap: any, cockpit: any, historySamples
     engineEnabled: engineOn,
     estopActive: Boolean(cockpit?.automation?.estop_active || autoRaw.emergency_stopped),
     isDay: Boolean(targets?.photoperiod?.is_day ?? true),
-    photoperiodText: targets?.photoperiod
-      ? `${targets.photoperiod.photoperiod_hours}s · ${targets.photoperiod.on_time} – ${targets.photoperiod.off_time}`
-      : "—",
+    photoperiodText:
+      active && targets?.photoperiod
+        ? `${targets.photoperiod.photoperiod_hours}s · ${targets.photoperiod.on_time} – ${targets.photoperiod.off_time}`
+        : "Profil Bekleniyor",
     metrics: Array.isArray(targets?.metrics) ? targets.metrics : [],
     coverage: {
       ...coverage,
