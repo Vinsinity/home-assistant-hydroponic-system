@@ -283,7 +283,7 @@ def build_handler(
                 if path == "/api/v1/cockpit":
                     self._send_json(HTTPStatus.OK, application.cockpit_snapshot())
                     return
-                if path == "/api/v1/ws/charts":
+                if path in {"/api/v1/ws/charts", "/api/v1/ws/live"}:
                     if not accept_websocket(self):
                         self._send_json(HTTPStatus.BAD_REQUEST, {"error": "WebSocket upgrade required"})
                         return
@@ -291,8 +291,13 @@ def build_handler(
                     hours = float(query.get("hours", 24))
                     points = int(query.get("points", 48))
                     charts = application.all_charts(hours=hours, points=points)
-                    send_ws_text(self.connection, json.dumps({"type": "snapshot", "charts": charts}, separators=(",", ":")))
-                    while poll_ws_control(self.connection, timeout=15.0):
+                    cockpit = application.cockpit_snapshot()
+                    send_ws_text(
+                        self.connection,
+                        json.dumps({"type": "snapshot", "charts": charts, "cockpit": cockpit}, separators=(",", ":")),
+                    )
+                    while poll_ws_control(self.connection, timeout=10.0):
+                        cockpit = application.cockpit_snapshot()
                         readings = [
                             {
                                 "device_id": r.get("device_id"),
@@ -300,12 +305,15 @@ def build_handler(
                                 "value": r.get("value"),
                                 "quality": r.get("quality"),
                             }
-                            for r in application.latest_readings()
+                            for r in (cockpit.get("readings") or [])
                             if r.get("kind", "sensor") == "sensor" and r.get("quality") == "valid"
                         ]
                         send_ws_text(
                             self.connection,
-                            json.dumps({"type": "tick", "timestamp": int(time.time()), "readings": readings}, separators=(",", ":")),
+                            json.dumps(
+                                {"type": "tick", "timestamp": int(time.time()), "cockpit": cockpit, "readings": readings},
+                                separators=(",", ":"),
+                            ),
                         )
                     send_ws_close(self.connection)
                     return

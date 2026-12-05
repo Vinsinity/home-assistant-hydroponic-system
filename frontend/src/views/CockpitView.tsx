@@ -15,20 +15,20 @@ import {
 } from "lucide-react";
 import type { GrowOsState, NavSection } from "../types";
 import { CornerCoverageCard } from "../components/CornerCoverageCard";
-import { InlineMetricChart, useChartsWebSocket } from "../components/InlineMetricChart";
+import { type ChartsMap, InlineMetricChart } from "../components/InlineMetricChart";
 import { CameraGridCard } from "../components/CameraGridCard";
 
 interface Props {
   data: GrowOsState;
   token: string;
+  chartsMap: ChartsMap;
   onNavigate: (sec: NavSection) => void;
   onToggleSwitch: (id: string) => void;
   onQuickNote: () => void;
 }
 
-export function CockpitView({ data, token, onNavigate, onToggleSwitch, onQuickNote }: Props) {
+export function CockpitView({ data, token, chartsMap, onNavigate, onToggleSwitch, onQuickNote }: Props) {
   const [cockpitTab, setCockpitTab] = useState<"tracking" | "cameras" | "dosing">("tracking");
-  const chartsMap = useChartsWebSocket(token);
   const progressPct = data.totalDays > 0 ? Math.min(100, Math.round((data.dayNumber / data.totalDays) * 100)) : 0;
 
   const validCornerCount = data.coverage.corners.filter((c) => c.quality === "valid").length;

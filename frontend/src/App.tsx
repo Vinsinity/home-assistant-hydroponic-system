@@ -25,6 +25,7 @@ import {
 } from "./api/client";
 import type { CornerSlot, GrowOsState, NavSection } from "./types";
 import { CockpitView } from "./views/CockpitView";
+import type { ChartsMap } from "./components/InlineMetricChart";
 import { GrowView } from "./views/GrowView";
 import { AutomationView } from "./views/AutomationView";
 import { MonitoringView } from "./views/MonitoringView";
@@ -144,6 +145,7 @@ export function App() {
   const [toastMsg, setToastMsg] = useState<string>("");
   const [initialLoading, setInitialLoading] = useState<boolean>(() => Boolean(getStoredToken()));
   const [busyCount, setBusyCount] = useState(0);
+  const [chartsMap, setChartsMap] = useState<ChartsMap>({});
   const [state, setState] = useState<GrowOsState>(INITIAL_EMPTY_STATE);
 
   const navigate = useCallback((nextSection: NavSection, subtab?: string, replace = false) => {
@@ -277,53 +279,56 @@ export function App() {
     if (!token) return;
     let cancelled = false;
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
-    const controller = new AbortController();
+    let ws: WebSocket | null = null;
 
-    async function connectSse() {
-      try {
-        const res = await fetch("/api/v1/events", {
-          headers: { Authorization: `Bearer ${token}` },
-          signal: controller.signal,
-        });
-        if (!res.ok || !res.body) {
-          throw new Error(`SSE HTTP ${res.status}`);
-        }
-        const reader = res.body.getReader();
-        const decoder = new TextDecoder();
-        let buffer = "";
-        while (!cancelled) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          buffer += decoder.decode(value, { stream: true });
-          const frames = buffer.split("\n\n");
-          buffer = frames.pop() ?? "";
-          for (const frame of frames) {
-            const dataLine = frame
-              .split("\n")
-              .find((l) => l.startsWith("data:"));
-            if (!dataLine || !bootstrapRef.current) continue;
-            try {
-              const cockpit = JSON.parse(dataLine.slice(5).trim());
-              cockpitRef.current = cockpit;
-              setState(mapBackendToOsState(bootstrapRef.current, cockpit, historyRef.current));
-            } catch {
-              // ignore malformed SSE frame
-            }
+    function connectLiveWs() {
+      if (cancelled) return;
+      const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+      const url = `${proto}//${window.location.host}/api/v1/ws/live?hours=24&points=48&token=${encodeURIComponent(token)}`;
+      ws = new WebSocket(url);
+
+      ws.onmessage = (ev) => {
+        try {
+          const msg = JSON.parse(ev.data);
+          if (msg?.type === "snapshot" && msg.charts && typeof msg.charts === "object") {
+            setChartsMap(msg.charts);
+          } else if (msg?.type === "tick" && Array.isArray(msg.readings)) {
+            const ts = Number(msg.timestamp || Math.floor(Date.now() / 1000));
+            setChartsMap((prev) => {
+              const next: ChartsMap = { ...prev };
+              for (const r of msg.readings) {
+                if (typeof r?.value !== "number" || !Number.isFinite(r.value)) continue;
+                const key = `${r.device_id}:${r.channel_id}`;
+                const arr = next[key] || [];
+                const last = arr[arr.length - 1];
+                if (!last || ts - last.timestamp >= 25) {
+                  next[key] = [...arr.slice(-47), { timestamp: ts, value: r.value }];
+                }
+              }
+              return next;
+            });
           }
+          if (msg?.cockpit && bootstrapRef.current) {
+            cockpitRef.current = msg.cockpit;
+            setState(mapBackendToOsState(bootstrapRef.current, msg.cockpit, historyRef.current));
+          }
+        } catch {
+          // ignore malformed WS frame
         }
-      } catch {
-        // reconnect unless aborted
-      }
-      if (!cancelled) {
-        reconnectTimer = setTimeout(() => void connectSse(), 4000);
-      }
+      };
+
+      ws.onclose = () => {
+        if (!cancelled) {
+          reconnectTimer = setTimeout(connectLiveWs, 3000);
+        }
+      };
     }
 
     async function init() {
       try {
         await refreshLive(token);
         if (!cancelled) {
-          void connectSse();
+          connectLiveWs();
         }
       } catch {
         if (!cancelled) {
@@ -335,8 +340,8 @@ export function App() {
     void init();
     return () => {
       cancelled = true;
-      controller.abort();
       if (reconnectTimer) clearTimeout(reconnectTimer);
+      if (ws) ws.close();
     };
   }, [token, refreshLive]);
 
@@ -752,6 +757,7 @@ export function App() {
             <CockpitView
               data={state}
               token={token}
+              chartsMap={chartsMap}
               onNavigate={(sec) => navigate(sec)}
               onToggleSwitch={handleToggleSwitch}
               onQuickNote={() => navigate("grow", "journal")}
