@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { apiGet } from "../api/client";
 import type { GrowOsState } from "../types";
 
@@ -53,7 +53,21 @@ export function InlineMetricChart({
   token: string;
 }) {
   const matched = useMemo(() => matchChannels(metricKey, sensorChannels), [metricKey, sensorChannels]);
+  const channelSig = matched.map((m) => `${m.deviceId}:${m.channelId}`).join("|");
+  const tempHumSig = useMemo(() => {
+    if (metricKey !== "vpd") return "";
+    return [
+      ...matchChannels("air_temperature", sensorChannels),
+      ...matchChannels("humidity", sensorChannels),
+    ]
+      .map((m) => `${m.deviceId}:${m.channelId}`)
+      .join("|");
+  }, [metricKey, sensorChannels]);
   const [seriesList, setSeriesList] = useState<SeriesData[]>([]);
+  const matchedRef = useRef(matched);
+  matchedRef.current = matched;
+  const channelsRef = useRef(sensorChannels);
+  channelsRef.current = sensorChannels;
 
   useEffect(() => {
     if (!token) {
@@ -63,8 +77,8 @@ export function InlineMetricChart({
     let cancelled = false;
 
     if (metricKey === "vpd") {
-      const tempChs = matchChannels("air_temperature", sensorChannels);
-      const humChs = matchChannels("humidity", sensorChannels);
+      const tempChs = matchChannels("air_temperature", channelsRef.current);
+      const humChs = matchChannels("humidity", channelsRef.current);
       if (tempChs.length === 0 || humChs.length === 0) {
         setSeriesList([]);
         return;
@@ -138,12 +152,13 @@ export function InlineMetricChart({
       };
     }
 
-    if (matched.length === 0) {
+    const currentMatched = matchedRef.current;
+    if (currentMatched.length === 0) {
       setSeriesList([]);
       return;
     }
     Promise.all(
-      matched.map(async (ch, idx) => {
+      currentMatched.map(async (ch, idx) => {
         try {
           const url = `/api/v1/telemetry/chart?device_id=${encodeURIComponent(ch.deviceId)}&channel_id=${encodeURIComponent(ch.channelId)}&hours=24&points=48`;
           const res = await apiGet<{ points?: Array<ChartPointRaw | null> }>(url, token);
@@ -173,7 +188,49 @@ export function InlineMetricChart({
     return () => {
       cancelled = true;
     };
-  }, [matched, metricKey, sensorChannels, token]);
+  }, [channelSig, tempHumSig, metricKey, token]);
+
+  // Append live SSE values in-memory without re-fetching chart history.
+  useEffect(() => {
+    if (seriesList.length === 0) return;
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (metricKey === "vpd") {
+      const temps = matchChannels("air_temperature", sensorChannels)
+        .map((c) => c.value)
+        .filter((v): v is number => typeof v === "number" && Number.isFinite(v));
+      const hums = matchChannels("humidity", sensorChannels)
+        .map((c) => c.value)
+        .filter((v): v is number => typeof v === "number" && Number.isFinite(v));
+      if (temps.length === 0 || hums.length === 0) return;
+      const t = temps.reduce((a, b) => a + b, 0) / temps.length;
+      const rh = hums.reduce((a, b) => a + b, 0) / hums.length;
+      const svp = 0.6108 * Math.exp((17.27 * t) / (t + 237.3));
+      const vpd = Number((svp * (1 - rh / 100)).toFixed(2));
+      setSeriesList((prev) =>
+        prev.map((s) => {
+          const last = s.points[s.points.length - 1];
+          const nextPts =
+            !last || nowSec - last.timestamp >= 30
+              ? [...s.points.slice(-47), { timestamp: nowSec, value: vpd }]
+              : s.points;
+          return { ...s, latest: vpd, points: nextPts };
+        })
+      );
+      return;
+    }
+    setSeriesList((prev) =>
+      prev.map((s) => {
+        const ch = sensorChannels.find((c) => `${c.deviceId}:${c.channelId}` === s.id);
+        if (!ch || typeof ch.value !== "number" || !Number.isFinite(ch.value)) return s;
+        const last = s.points[s.points.length - 1];
+        const nextPts =
+          !last || nowSec - last.timestamp >= 30
+            ? [...s.points.slice(-47), { timestamp: nowSec, value: ch.value }]
+            : s.points;
+        return { ...s, latest: ch.value, points: nextPts };
+      })
+    );
+  }, [sensorChannels, metricKey]);
 
   const nonEmpty = seriesList.filter((s) => s.points.length > 1);
   if (matched.length === 0 && metricKey !== "vpd") return null;

@@ -178,41 +178,100 @@ export function App() {
 
   const bootstrapRef = useRef<any>(null);
   const catalogsRef = useRef<any>(null);
+  const cockpitRef = useRef<any>(null);
   const historyRef = useRef<any[]>([]);
+  const sectionRef = useRef<NavSection>(section);
+  sectionRef.current = section;
+
+  const mergeAndSetState = useCallback((patch: Record<string, any>, nextCockpit?: any) => {
+    const merged = { ...(bootstrapRef.current || {}), ...patch };
+    bootstrapRef.current = merged;
+    if (nextCockpit) cockpitRef.current = nextCockpit;
+    if (merged.current_user) setCurrentUser(merged.current_user);
+    setState(mapBackendToOsState(merged, cockpitRef.current || {}));
+  }, []);
 
   const refreshLive = useCallback(async (authToken: string) => {
     setBusyCount((c) => c + 1);
     try {
-      const [meRes, cockpit, trackingState, devicesState, automationState, journalState, catalogs] = await Promise.all([
+      const sec = sectionRef.current;
+      const [meRes, cockpit, trackingState, devicesState, autoState, journalState] = await Promise.all([
         apiGet<any>("/api/v1/auth/me", authToken),
         apiGet<any>("/api/v1/cockpit", authToken),
         apiGet<any>("/api/v1/tracking/overview", authToken),
         apiGet<any>("/api/v1/devices/state", authToken),
-        apiGet<any>("/api/v1/automation/state", authToken),
-        apiGet<any>("/api/v1/journal/recent?limit=100", authToken),
-        catalogsRef.current ? Promise.resolve(catalogsRef.current) : apiGet<any>("/api/v1/catalogs", authToken),
+        sec === "automation" || sec === "library" || sec === "grow"
+          ? apiGet<any>("/api/v1/automation/state", authToken)
+          : Promise.resolve(null),
+        sec === "grow"
+          ? apiGet<any>("/api/v1/journal/recent?limit=100", authToken)
+          : Promise.resolve(null),
       ]);
-      catalogsRef.current = catalogs;
-      const bootstrap = {
-        ...catalogs,
-        ...trackingState,
-        ...devicesState,
-        ...automationState,
-        ...journalState,
-        current_user: meRes?.user || null,
-      };
-      bootstrapRef.current = bootstrap;
-      historyRef.current = [];
-      if (bootstrap?.current_user) {
-        setCurrentUser(bootstrap.current_user);
-      }
-      setState(mapBackendToOsState(bootstrap, cockpit));
+      mergeAndSetState(
+        {
+          ...(catalogsRef.current || {}),
+          ...trackingState,
+          ...devicesState,
+          ...(autoState || {}),
+          ...(journalState || {}),
+          current_user: meRes?.user || null,
+        },
+        cockpit
+      );
       setAuthError("");
     } finally {
       setBusyCount((c) => Math.max(0, c - 1));
       setInitialLoading(false);
     }
-  }, []);
+  }, [mergeAndSetState]);
+
+  // Lazy-load section-specific data only when navigating to that section.
+  useEffect(() => {
+    if (!token) return;
+    let cancelled = false;
+    async function loadSectionData() {
+      const tasks: Array<Promise<Record<string, any>>> = [];
+      if (section === "grow") {
+        tasks.push(apiGet<any>("/api/v1/journal/recent?limit=100", token));
+        if (!bootstrapRef.current?.grow_profiles) {
+          tasks.push(apiGet<any>("/api/v1/automation/state", token));
+        }
+        if (!catalogsRef.current) {
+          tasks.push(
+            apiGet<any>("/api/v1/catalogs", token).then((c) => {
+              catalogsRef.current = c;
+              return c;
+            })
+          );
+        }
+      } else if (section === "automation") {
+        tasks.push(apiGet<any>("/api/v1/automation/state", token));
+      } else if (section === "library") {
+        tasks.push(apiGet<any>("/api/v1/automation/state", token));
+        if (!catalogsRef.current) {
+          tasks.push(
+            apiGet<any>("/api/v1/catalogs", token).then((c) => {
+              catalogsRef.current = c;
+              return c;
+            })
+          );
+        }
+      }
+      if (tasks.length === 0) return;
+      try {
+        const results = await Promise.all(tasks);
+        if (cancelled) return;
+        const patch = Object.assign({}, ...results);
+        mergeAndSetState(patch);
+      } catch {
+        // ignore transient errors; toast/SSE handles live state
+      }
+    }
+    void loadSectionData();
+    return () => {
+      cancelled = true;
+    };
+  }, [section, token, mergeAndSetState]);
 
   useEffect(() => {
     if (!token) return;
@@ -245,6 +304,7 @@ export function App() {
             if (!dataLine || !bootstrapRef.current) continue;
             try {
               const cockpit = JSON.parse(dataLine.slice(5).trim());
+              cockpitRef.current = cockpit;
               setState(mapBackendToOsState(bootstrapRef.current, cockpit, historyRef.current));
             } catch {
               // ignore malformed SSE frame

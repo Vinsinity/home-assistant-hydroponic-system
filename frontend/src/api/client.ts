@@ -335,7 +335,7 @@ export function mapBackendToOsState(bootstrap: any, cockpit: any, historySamples
         role: String(d.role || "unassigned"),
         corner: String(d.corner || d.zone || ""),
         connectionId: String(d.connection_id || ""),
-        online: devReadings.some((r) => r.quality === "valid") || Boolean(d.verified),
+        online: devReadings.length > 0 ? devReadings.some((r) => r.quality === "valid") : Boolean(d.verified),
         readings: devReadings,
       };
     });
