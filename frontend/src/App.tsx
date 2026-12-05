@@ -995,9 +995,16 @@ export function App() {
               onOpenOnboarding={() => setOnboardingOpen(true)}
               onToggleNutrientInventory={async (id) => {
                 try {
-                  await apiPost("/api/v1/nutrients/catalog/add", { catalog_id: id, product_id: id }, token);
-                  await refreshLive(token);
-                  showToast("Besin envanteri güncellendi.");
+                  const owned = state.nutrients.find((n) => n.id === id)?.inInventory;
+                  if (owned) {
+                    await apiPost("/api/v1/nutrients/inventory/remove", { catalog_id: id, id }, token);
+                    await refreshLive(token);
+                    showToast("Ürün envanterden çıkarıldı.");
+                  } else {
+                    await apiPost("/api/v1/nutrients/catalog/add", { catalog_id: id, product_id: id }, token);
+                    await refreshLive(token);
+                    showToast("Ürün envantere eklendi.");
+                  }
                 } catch (err: any) {
                   showToast(err?.message || "Besin envanteri güncellenemedi.");
                 }

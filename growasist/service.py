@@ -181,7 +181,7 @@ class GrowAsistService(GrowFeatures):
             "active_stage": state.get("active_stage"),
             "active_cultivation": deepcopy(active),
             "cultivations": cultivation_summaries(state),
-            "events": deepcopy(state.get("events", [])),
+            "events": deepcopy(state.get("events", [])[-150:]),
             "plant_catalog": deepcopy(state.get("plant_catalog", {})),
             "grow_profiles": deepcopy(state.get("grow_profiles", {})),
             "nutrient_catalog": deepcopy(state.get("nutrient_catalog", {})),
@@ -936,6 +936,43 @@ class GrowAsistService(GrowFeatures):
             state["engine_enabled"] = False
             saved = self.store.save_state(state)
             return deepcopy(saved["nutrient_inventory"])
+
+    def remove_inventory_nutrient(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Remove one product from local nutrient inventory by id or catalog_id."""
+        target_id = str(payload.get("id") or "").strip()
+        catalog_id = str(payload.get("catalog_id") or "").strip()
+        if not target_id and not catalog_id:
+            raise ValueError("Silinecek ürün kimliği gerekli")
+        with self._mutation_lock:
+            state = self.store.load_state()
+            records = state.get("nutrient_inventory", {}).get("records", {})
+            to_remove = [
+                k for k, v in records.items()
+                if k == target_id or (catalog_id and str(v.get("catalog_id") or "") == catalog_id)
+            ]
+            if not to_remove:
+                raise ValueError("Ürün envanterde bulunamadı")
+            assigned_ids = {
+                str(channel.get("fluid_id"))
+                for assignment in state.get("hardware", {}).get("device_assignments", [])
+                if isinstance(assignment, dict)
+                for channel in assignment.get("channels", [])
+                if isinstance(channel, dict)
+                and channel.get("fluid_id") not in {None, "", "unassigned"}
+            } | {
+                str(assignment.get("fluid_id"))
+                for assignment in state.get("hardware", {}).get("device_assignments", [])
+                if isinstance(assignment, dict)
+                and assignment.get("driver") in {"atlas_pmp", "atlas_pmpl"}
+                and assignment.get("fluid_id") not in {None, "", "unassigned"}
+            }
+            blocked = [k for k in to_remove if k in assigned_ids]
+            if blocked:
+                raise ValueError("Silmeden önce ürünü dozaj pompasından kaldırın")
+            for k in to_remove:
+                records.pop(k, None)
+            saved = self.store.save_state(state)
+            return {"removed": to_remove, "records": deepcopy(saved["nutrient_inventory"]["records"])}
 
     @staticmethod
     def _normalize_calibration(value: Any) -> dict[str, Any] | None:

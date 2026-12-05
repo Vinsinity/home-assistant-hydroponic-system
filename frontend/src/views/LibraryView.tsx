@@ -757,8 +757,9 @@ export function LibraryView({
                                   <button
                                     className={`btn btn-sm ${n.inInventory ? "btn-primary" : ""}`}
                                     onClick={() => onToggleNutrientInventory(n.id)}
+                                    title={n.inInventory ? "Envanterden çıkarmak için tıklayın" : "Envantere ekle"}
                                   >
-                                    {n.inInventory ? "Envanterimde ✓" : <><Plus size={12} /> Envantere Ekle</>}
+                                    {n.inInventory ? "Envanterde ✓ · Çıkar" : <><Plus size={12} /> Envantere Ekle</>}
                                   </button>
                                 </div>
                               );
