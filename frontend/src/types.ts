@@ -108,6 +108,9 @@ export interface DosingPump {
   calibrated: boolean;
   locked: boolean;
   online?: boolean;
+  address?: number;
+  channelId?: string;
+  flowMlS?: number | null;
 }
 
 export interface JournalEntry {

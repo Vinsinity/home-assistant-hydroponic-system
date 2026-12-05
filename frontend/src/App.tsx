@@ -776,11 +776,55 @@ export function App() {
                   showToast(err?.message || "Kural güncellenemedi.");
                 }
               }}
-              onDosePump={async (pumpId, ml) => {
-                await apiPost("/api/v1/dosing/atlas", { pump_id: pumpId, volume_ml: ml }, token).catch(() => {});
-                await refreshLive(token);
+              onDosePump={async (pump, ml) => {
+                try {
+                  if (pump.address !== undefined && pump.channelId) {
+                    await apiPost(
+                      "/api/v1/dosing/test",
+                      { address: pump.address, channel: pump.channelId, seconds: 2, speed: 80, confirmed: true },
+                      token
+                    );
+                    showToast(`${pump.name} 2 sn test edildi.`);
+                  } else {
+                    await apiPost("/api/v1/dosing/atlas", { pump_id: pump.id, volume_ml: ml }, token);
+                    showToast(`${pump.name} +${ml} mL dozajlandı.`);
+                  }
+                  await refreshLive(token);
+                } catch (err: any) {
+                  showToast(err?.message || "Pompa komutu başarısız.");
+                }
               }}
-              onCalibratePump={() => showToast("Kalibrasyon cihaza gönderildi.")}
+              onStartCalibration={async (pump, seconds, speed) => {
+                if (pump.address === undefined || !pump.channelId) {
+                  showToast("Bu kanal için fiziksel motor adresi bulunamadı.");
+                  return null;
+                }
+                try {
+                  const res: any = await apiPost(
+                    "/api/v1/dosing/calibration/start",
+                    { address: pump.address, channel: pump.channelId, seconds, speed, confirmed: true },
+                    token
+                  );
+                  showToast(`${pump.name} ${seconds} sn çalıştırıldı. Ölçülen mL değerini girin.`);
+                  return res?.result?.token || null;
+                } catch (err: any) {
+                  showToast(err?.message || "Kalibrasyon başlatılamadı.");
+                  return null;
+                }
+              }}
+              onCompleteCalibration={async (runToken, volumeMl) => {
+                try {
+                  await apiPost(
+                    "/api/v1/dosing/calibration/complete",
+                    { token: runToken, volume_ml: volumeMl },
+                    token
+                  );
+                  await refreshLive(token);
+                  showToast("Pompa kalibrasyonu kaydedildi.");
+                } catch (err: any) {
+                  showToast(err?.message || "Kalibrasyon kaydedilemedi.");
+                }
+              }}
             />
           )}
           {section === "monitoring" && (

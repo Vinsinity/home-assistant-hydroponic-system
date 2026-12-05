@@ -409,9 +409,12 @@ export function mapBackendToOsState(bootstrap: any, cockpit: any, historySamples
           nutrientName: String(ch.nutrient_name || ch.label || formatFluid(ch.fluid_id)),
           dailyUsedMl: Number(ch.daily_used_ml || 0),
           dailyLimitMl: Number(ch.daily_limit_ml || 50),
-          calibrated: Boolean(ch.calibrated ?? (ch.calibration_status === "verified")),
+          calibrated: Boolean(ch.calibrated ?? (ch.calibration_status === "measured" || ch.calibration_status === "verified")),
           locked: Boolean(ch.locked),
           online: isOnline,
+          address: Number.isNaN(addrNum) ? undefined : addrNum,
+          channelId: chId,
+          flowMlS: typeof ch.calibration?.flow_ml_s === "number" ? ch.calibration.flow_ml_s : null,
         });
       });
     } else {

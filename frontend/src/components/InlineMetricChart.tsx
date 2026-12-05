@@ -56,11 +56,92 @@ export function InlineMetricChart({
   const [seriesList, setSeriesList] = useState<SeriesData[]>([]);
 
   useEffect(() => {
-    if (!token || matched.length === 0) {
+    if (!token) {
       setSeriesList([]);
       return;
     }
     let cancelled = false;
+
+    if (metricKey === "vpd") {
+      const tempChs = matchChannels("air_temperature", sensorChannels);
+      const humChs = matchChannels("humidity", sensorChannels);
+      if (tempChs.length === 0 || humChs.length === 0) {
+        setSeriesList([]);
+        return;
+      }
+      Promise.all([
+        Promise.all(
+          tempChs.map((ch) =>
+            apiGet<{ points?: Array<ChartPointRaw | null> }>(
+              `/api/v1/telemetry/chart?device_id=${encodeURIComponent(ch.deviceId)}&channel_id=${encodeURIComponent(ch.channelId)}&hours=24&points=48`,
+              token
+            ).catch(() => ({ points: [] }))
+          )
+        ),
+        Promise.all(
+          humChs.map((ch) =>
+            apiGet<{ points?: Array<ChartPointRaw | null> }>(
+              `/api/v1/telemetry/chart?device_id=${encodeURIComponent(ch.deviceId)}&channel_id=${encodeURIComponent(ch.channelId)}&hours=24&points=48`,
+              token
+            ).catch(() => ({ points: [] }))
+          )
+        ),
+      ]).then(([tempRes, humRes]) => {
+        if (cancelled) return;
+        const buckets = new Map<number, { temps: number[]; hums: number[] }>();
+        const addBucket = (ts: number, kind: "temps" | "hums", val: number) => {
+          const key = Math.round(ts / 900) * 900;
+          const b = buckets.get(key) || { temps: [], hums: [] };
+          b[kind].push(val);
+          buckets.set(key, b);
+        };
+        tempRes.forEach((r) =>
+          (r?.points || []).forEach((p) => {
+            if (p && typeof p.value === "number" && Number.isFinite(p.value)) {
+              addBucket(p.timestamp, "temps", p.value);
+            }
+          })
+        );
+        humRes.forEach((r) =>
+          (r?.points || []).forEach((p) => {
+            if (p && typeof p.value === "number" && Number.isFinite(p.value)) {
+              addBucket(p.timestamp, "hums", p.value);
+            }
+          })
+        );
+        const vpdPoints: ChartPointRaw[] = Array.from(buckets.entries())
+          .sort((a, b) => a[0] - b[0])
+          .filter(([, b]) => b.temps.length > 0 && b.hums.length > 0)
+          .map(([ts, b]) => {
+            const t = b.temps.reduce((a, c) => a + c, 0) / b.temps.length;
+            const rh = b.hums.reduce((a, c) => a + c, 0) / b.hums.length;
+            const svp = 0.6108 * Math.exp((17.27 * t) / (t + 237.3));
+            const vpd = Number((svp * (1 - rh / 100)).toFixed(2));
+            return { timestamp: ts, value: vpd };
+          });
+        setSeriesList(
+          vpdPoints.length > 0
+            ? [
+                {
+                  id: "vpd:computed",
+                  label: "Hesaplanan VPD",
+                  color: "#34d399",
+                  latest: vpdPoints[vpdPoints.length - 1].value,
+                  points: vpdPoints,
+                },
+              ]
+            : []
+        );
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    if (matched.length === 0) {
+      setSeriesList([]);
+      return;
+    }
     Promise.all(
       matched.map(async (ch, idx) => {
         try {
@@ -92,10 +173,10 @@ export function InlineMetricChart({
     return () => {
       cancelled = true;
     };
-  }, [matched, token]);
+  }, [matched, metricKey, sensorChannels, token]);
 
   const nonEmpty = seriesList.filter((s) => s.points.length > 1);
-  if (matched.length === 0) return null;
+  if (matched.length === 0 && metricKey !== "vpd") return null;
 
   const width = 260;
   const height = 52;

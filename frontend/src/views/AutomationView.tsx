@@ -9,8 +9,9 @@ interface Props {
   onSaveAutomationConfig: (payload: Record<string, any>) => void;
   onTriggerEstop: () => void;
   onToggleRule: (ruleId: string) => void;
-  onDosePump: (pumpId: string, ml: number) => void;
-  onCalibratePump: (pumpId: string, measuredMl: number) => void;
+  onDosePump: (pump: DosingPump, ml: number) => Promise<void> | void;
+  onStartCalibration: (pump: DosingPump, seconds: number, speed: number) => Promise<string | null>;
+  onCompleteCalibration: (runToken: string, measuredMl: number) => Promise<void> | void;
 }
 
 export function AutomationView({
@@ -20,12 +21,17 @@ export function AutomationView({
   onTriggerEstop,
   onToggleRule,
   onDosePump,
-  onCalibratePump,
+  onStartCalibration,
+  onCompleteCalibration,
 }: Props) {
   const [calPump, setCalPump] = useState<DosingPump | null>(null);
   const [c1, setC1] = useState(false);
   const [c2, setC2] = useState(false);
   const [c3, setC3] = useState(false);
+  const [calSeconds, setCalSeconds] = useState("10");
+  const [calSpeed, setCalSpeed] = useState("80");
+  const [calToken, setCalToken] = useState<string | null>(null);
+  const [calBusy, setCalBusy] = useState(false);
   const [measuredMl, setMeasuredMl] = useState("10.0");
 
   const [ruleOpen, setRuleOpen] = useState(false);
@@ -170,17 +176,18 @@ export function AutomationView({
                       </span>
                     </div>
                     <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
-                      {p.name} · Günlük: {p.dailyUsedMl} / {p.dailyLimitMl} mL
+                      {p.name} · Günlük: {p.dailyUsedMl} / {p.dailyLimitMl} mL ·{" "}
+                      {p.flowMlS ? `${p.flowMlS.toFixed(2)} mL/sn` : "Kalibrasyon Gerekli"}
                     </div>
                   </div>
                   <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
                     <button
                       className="btn btn-sm"
-                      onClick={() => onDosePump(p.id, 2)}
+                      onClick={() => void onDosePump(p, 2)}
                       disabled={p.online === false || p.dailyUsedMl + 2 > p.dailyLimitMl || data.estopActive}
-                      title={p.online === false ? "Cihaz çevrimdışı" : "Güvenli 2 mL test dozu uygula"}
+                      title={p.online === false ? "Cihaz çevrimdışı" : p.address !== undefined ? "2 sn güvenli pompa testi" : "Güvenli 2 mL test dozu uygula"}
                     >
-                      <Play size={11} /> +2 mL
+                      <Play size={11} /> {p.address !== undefined ? "Test (2 sn)" : "+2 mL"}
                     </button>
                     <button
                       className="btn btn-sm"
@@ -190,6 +197,9 @@ export function AutomationView({
                         setC1(false);
                         setC2(false);
                         setC3(false);
+                        setCalToken(null);
+                        setCalSeconds("10");
+                        setCalSpeed("80");
                         setMeasuredMl("10.0");
                       }}
                     >
@@ -226,25 +236,59 @@ export function AutomationView({
             <input type="checkbox" checked={c3} onChange={(e) => setC3(e.target.checked)} />
             Çıkış ucu ayrı bir dereceli ölçüm kabına yönlendirildi
           </label>
-          <label style={{ display: "grid", gap: 5, fontSize: 12, marginTop: 4 }}>
-            Ölçülen Gerçek Hacim (mL)
-            <input className="input" value={measuredMl} onChange={(e) => setMeasuredMl(e.target.value)} />
-          </label>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginTop: 4 }}>
+            <label style={{ display: "grid", gap: 5, fontSize: 12 }}>
+              Çalıştırma Süresi (sn)
+              <input className="input" type="number" min={2} max={30} value={calSeconds} onChange={(e) => setCalSeconds(e.target.value)} disabled={Boolean(calToken)} />
+            </label>
+            <label style={{ display: "grid", gap: 5, fontSize: 12 }}>
+              Motor Hızı (%)
+              <input className="input" type="number" min={20} max={100} value={calSpeed} onChange={(e) => setCalSpeed(e.target.value)} disabled={Boolean(calToken)} />
+            </label>
+          </div>
+          {calToken && (
+            <label style={{ display: "grid", gap: 5, fontSize: 12, marginTop: 4 }}>
+              Ölçülen Gerçek Hacim (mL)
+              <input className="input" value={measuredMl} onChange={(e) => setMeasuredMl(e.target.value)} />
+            </label>
+          )}
         </div>
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
           <button className="btn" onClick={() => setCalPump(null)}>İptal</button>
-          <button
-            className="btn btn-primary"
-            disabled={!(c1 && c2 && c3)}
-            onClick={() => {
-              if (calPump) {
-                onCalibratePump(calPump.id, Number(measuredMl) || 10);
-              }
-              setCalPump(null);
-            }}
-          >
-            Kalibrasyonu Kaydet
-          </button>
+          {!calToken ? (
+            <button
+              className="btn btn-primary"
+              disabled={!(c1 && c2 && c3) || calBusy}
+              onClick={async () => {
+                if (!calPump) return;
+                setCalBusy(true);
+                try {
+                  const tok = await onStartCalibration(calPump, Number(calSeconds) || 10, Number(calSpeed) || 80);
+                  if (tok) setCalToken(tok);
+                } finally {
+                  setCalBusy(false);
+                }
+              }}
+            >
+              {calBusy ? "Pompa Çalışıyor..." : "1. Pompayı Çalıştır (Ölçüm)"}
+            </button>
+          ) : (
+            <button
+              className="btn btn-primary"
+              disabled={calBusy}
+              onClick={async () => {
+                setCalBusy(true);
+                try {
+                  await onCompleteCalibration(calToken, Number(measuredMl) || 10);
+                  setCalPump(null);
+                } finally {
+                  setCalBusy(false);
+                }
+              }}
+            >
+              2. Kalibrasyonu Kaydet
+            </button>
+          )}
         </div>
       </ActionModal>
 
