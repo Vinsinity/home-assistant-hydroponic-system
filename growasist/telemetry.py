@@ -8,6 +8,8 @@ import json
 import math
 from pathlib import Path
 import sqlite3
+import threading
+import time as _clock
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -30,6 +32,8 @@ class TelemetryStore:
 
     def __init__(self, database_path: str | Path) -> None:
         self.database_path = Path(database_path)
+        self._batch_cache_lock = threading.Lock()
+        self._batch_cache: dict[tuple, tuple[float, dict[str, list[dict[str, float]]]]] = {}
         self.database_path.parent.mkdir(parents=True, exist_ok=True)
         self.database_path.touch(mode=0o600, exist_ok=True)
         self.database_path.chmod(0o600)
@@ -325,6 +329,79 @@ class TelemetryStore:
                 'from': start, 'to': end, 'bucket_seconds': width, 'points': list(buckets.values()),
                 'summary': {'count': count, 'invalid_count': invalid, 'excluded_unit_count': excluded,
                             'min': low, 'max': high, 'mean': total / count if count else None, 'last': last}}
+
+    def batch_charts(
+        self,
+        pairs: list[tuple[str, str]],
+        *,
+        hours: float = 24.0,
+        points: int = 48,
+        ttl_seconds: float = 10.0,
+    ) -> dict[str, list[dict[str, float]]]:
+        """Aggregate 24h chart series for multiple channels in one C-level SQL query."""
+        unique_pairs = sorted({(str(d), str(c)) for d, c in pairs if d and c})
+        if not unique_pairs:
+            return {}
+        hours = max(0.1, min(2160.0, float(hours)))
+        points = max(12, min(480, int(points)))
+        cache_key = (tuple(unique_pairs), round(hours, 2), points)
+        now_mono = _clock.monotonic()
+        if ttl_seconds > 0:
+            with self._batch_cache_lock:
+                cached = self._batch_cache.get(cache_key)
+                if cached is not None and (now_mono - cached[0]) < ttl_seconds:
+                    return {k: list(v) for k, v in cached[1].items()}
+
+        end = datetime.now(timezone.utc).timestamp()
+        start = end - hours * 3600.0
+        width = (hours * 3600.0) / points
+        max_bucket = points - 1
+
+        values_sql = ",".join("(?,?)" for _ in unique_pairs)
+        sql = f"""
+            WITH targets(dev, ch) AS (VALUES {values_sql})
+            SELECT
+                s.device_id AS dev,
+                s.channel_id AS ch,
+                MIN(?, MAX(0, CAST((s.observed_epoch - ?) / ? AS INTEGER))) AS bucket,
+                MAX(s.observed_epoch) AS ts,
+                AVG(CAST(json_extract(s.payload, '$.value') AS REAL)) AS val
+            FROM targets
+            JOIN telemetry_samples s
+              ON s.device_id = targets.dev
+             AND s.channel_id = targets.ch
+             AND s.observed_epoch >= ?
+             AND s.observed_epoch <= ?
+            WHERE s.quality IN ('valid', 'test')
+              AND json_type(s.payload, '$.value') IN ('integer', 'real')
+            GROUP BY s.device_id, s.channel_id, bucket
+            ORDER BY s.device_id, s.channel_id, bucket ASC
+        """
+        params: list[Any] = []
+        for dev, ch in unique_pairs:
+            params.extend((dev, ch))
+        params.extend((max_bucket, start, width, start, end))
+
+        result: dict[str, list[dict[str, float]]] = {
+            f"{dev}:{ch}": [] for dev, ch in unique_pairs
+        }
+        with self.connection() as db:
+            rows = db.execute(sql, params).fetchall()
+        for row in rows:
+            val = row["val"]
+            ts = row["ts"]
+            if val is None or ts is None or not math.isfinite(float(val)):
+                continue
+            result[f"{row['dev']}:{row['ch']}"].append(
+                {"timestamp": round(float(ts), 3), "value": round(float(val), 4)}
+            )
+
+        if ttl_seconds > 0:
+            with self._batch_cache_lock:
+                if len(self._batch_cache) > 16:
+                    self._batch_cache.clear()
+                self._batch_cache[cache_key] = (_clock.monotonic(), result)
+        return {k: list(v) for k, v in result.items()}
 
     def days(self, *, timezone_name="Europe/Istanbul", cultivation_id="", before="", placements=None, area_id=""):
         tz = ZoneInfo(timezone_name)

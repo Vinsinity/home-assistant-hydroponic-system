@@ -20,7 +20,6 @@ import {
   apiPost,
   clearStoredToken,
   getStoredToken,
-  mapBackendToOsState,
   setStoredToken,
 } from "./api/client";
 import type { CornerSlot, GrowOsState, NavSection } from "./types";
@@ -144,9 +143,13 @@ export function App() {
   const [onboardingOpen, setOnboardingOpen] = useState(false);
   const [toastMsg, setToastMsg] = useState<string>("");
   const [initialLoading, setInitialLoading] = useState<boolean>(() => Boolean(getStoredToken()));
+  const [hasLoadedCockpit, setHasLoadedCockpit] = useState<boolean>(false);
   const [busyCount, setBusyCount] = useState(0);
   const [chartsMap, setChartsMap] = useState<ChartsMap>({});
   const [state, setState] = useState<GrowOsState>(INITIAL_EMPTY_STATE);
+
+  const plantsCatalogLoadedRef = useRef<boolean>(false);
+  const nutrientsCatalogLoadedRef = useRef<boolean>(false);
 
   const navigate = useCallback((nextSection: NavSection, subtab?: string, replace = false) => {
     const nextPath = buildPath(nextSection, subtab);
@@ -178,108 +181,88 @@ export function App() {
     }, 3200);
   };
 
-  const bootstrapRef = useRef<any>(null);
-  const catalogsRef = useRef<any>(null);
-  const cockpitRef = useRef<any>(null);
-  const historyRef = useRef<any[]>([]);
-  const sectionRef = useRef<NavSection>(section);
-  sectionRef.current = section;
-
-  const mergeAndSetState = useCallback((patch: Record<string, any>, nextCockpit?: any) => {
-    const merged = { ...(bootstrapRef.current || {}), ...patch };
-    bootstrapRef.current = merged;
-    if (nextCockpit) cockpitRef.current = nextCockpit;
-    if (merged.current_user) setCurrentUser(merged.current_user);
-    setState(mapBackendToOsState(merged, cockpitRef.current || {}));
+  const applyDtoPatch = useCallback((patch: Partial<GrowOsState>) => {
+    setState((prev) => ({
+      ...prev,
+      ...patch,
+      counts: patch.counts ? { ...(prev.counts || { i2cEnrolled: 0, iotEnrolled: 0 }), ...patch.counts } : prev.counts,
+    }));
   }, []);
 
-  const refreshLive = useCallback(async (authToken: string) => {
+  const runWithBusy = useCallback(async <T,>(fn: () => Promise<T>): Promise<T> => {
     setBusyCount((c) => c + 1);
     try {
-      const sec = sectionRef.current;
-      const [meRes, cockpit, trackingState, devicesState, autoState, journalState] = await Promise.all([
-        apiGet<any>("/api/v1/auth/me", authToken),
-        apiGet<any>("/api/v1/cockpit", authToken),
-        apiGet<any>("/api/v1/tracking/overview", authToken),
-        apiGet<any>("/api/v1/devices/state", authToken),
-        sec === "automation" || sec === "library" || sec === "grow"
-          ? apiGet<any>("/api/v1/automation/state", authToken)
-          : Promise.resolve(null),
-        sec === "grow"
-          ? apiGet<any>("/api/v1/journal/recent?limit=100", authToken)
-          : Promise.resolve(null),
-      ]);
-      mergeAndSetState(
-        {
-          ...(catalogsRef.current || {}),
-          ...trackingState,
-          ...devicesState,
-          ...(autoState || {}),
-          ...(journalState || {}),
-          current_user: meRes?.user || null,
-        },
-        cockpit
-      );
-      setAuthError("");
+      return await fn();
     } finally {
       setBusyCount((c) => Math.max(0, c - 1));
-      setInitialLoading(false);
     }
-  }, [mergeAndSetState]);
+  }, []);
 
-  // Lazy-load section-specific data only when navigating to that section.
-  useEffect(() => {
+  const refreshCockpit = useCallback(async (authToken: string) => {
+    const dto = await runWithBusy(() => apiGet<Partial<GrowOsState>>("/api/v1/views/cockpit", authToken));
+    applyDtoPatch(dto);
+    setHasLoadedCockpit(true);
+    setInitialLoading(false);
+  }, [applyDtoPatch, runWithBusy]);
+
+  const refreshGrow = useCallback(async (authToken: string) => {
+    const [growDto, journalDto] = await runWithBusy(() =>
+      Promise.all([
+        apiGet<Partial<GrowOsState>>("/api/v1/views/grow", authToken),
+        apiGet<{ journal: GrowOsState["journal"] }>("/api/v1/journal/entries?limit=60", authToken),
+      ])
+    );
+    applyDtoPatch({ ...growDto, journal: journalDto.journal || [] });
+  }, [applyDtoPatch, runWithBusy]);
+
+  const refreshAutomation = useCallback(async (authToken: string) => {
+    const dto = await runWithBusy(() => apiGet<Partial<GrowOsState>>("/api/v1/views/automation", authToken));
+    applyDtoPatch(dto);
+  }, [applyDtoPatch, runWithBusy]);
+
+  const refreshLocal = useCallback(async (authToken: string) => {
+    const dto = await runWithBusy(() => apiGet<Partial<GrowOsState>>("/api/v1/views/local-devices", authToken));
+    applyDtoPatch(dto);
+  }, [applyDtoPatch, runWithBusy]);
+
+  const refreshIoT = useCallback(async (authToken: string) => {
+    const dto = await runWithBusy(() => apiGet<Partial<GrowOsState>>("/api/v1/views/iot-devices", authToken));
+    applyDtoPatch(dto);
+  }, [applyDtoPatch, runWithBusy]);
+
+  const refreshPlantsCatalog = useCallback(async (authToken: string, force = false) => {
+    if (plantsCatalogLoadedRef.current && !force) return;
+    const dto = await runWithBusy(() => apiGet<Partial<GrowOsState>>("/api/v1/catalogs/plants", authToken));
+    plantsCatalogLoadedRef.current = true;
+    applyDtoPatch(dto);
+  }, [applyDtoPatch, runWithBusy]);
+
+  const refreshNutrientsCatalog = useCallback(async (authToken: string, force = false) => {
+    if (nutrientsCatalogLoadedRef.current && !force) return;
+    const dto = await runWithBusy(() => apiGet<Partial<GrowOsState>>("/api/v1/catalogs/nutrients", authToken));
+    nutrientsCatalogLoadedRef.current = true;
+    applyDtoPatch(dto);
+  }, [applyDtoPatch, runWithBusy]);
+
+  const refreshProfiles = useCallback(async (authToken: string) => {
+    const dto = await runWithBusy(() => apiGet<Partial<GrowOsState>>("/api/v1/views/profiles", authToken));
+    applyDtoPatch(dto);
+  }, [applyDtoPatch, runWithBusy]);
+
+  const ensureCycleCatalogs = useCallback(() => {
     if (!token) return;
-    let cancelled = false;
-    async function loadSectionData() {
-      const tasks: Array<Promise<Record<string, any>>> = [];
-      if (section === "grow") {
-        tasks.push(apiGet<any>("/api/v1/journal/recent?limit=100", token));
-        if (!bootstrapRef.current?.grow_profiles) {
-          tasks.push(apiGet<any>("/api/v1/automation/state", token));
-        }
-        if (!catalogsRef.current) {
-          tasks.push(
-            apiGet<any>("/api/v1/catalogs", token).then((c) => {
-              catalogsRef.current = c;
-              return c;
-            })
-          );
-        }
-      } else if (section === "automation") {
-        tasks.push(apiGet<any>("/api/v1/automation/state", token));
-      } else if (section === "library") {
-        tasks.push(apiGet<any>("/api/v1/automation/state", token));
-        if (!catalogsRef.current) {
-          tasks.push(
-            apiGet<any>("/api/v1/catalogs", token).then((c) => {
-              catalogsRef.current = c;
-              return c;
-            })
-          );
-        }
-      }
-      if (tasks.length === 0) return;
-      try {
-        const results = await Promise.all(tasks);
-        if (cancelled) return;
-        const patch = Object.assign({}, ...results);
-        mergeAndSetState(patch);
-      } catch {
-        // ignore transient errors; toast/SSE handles live state
-      }
-    }
-    void loadSectionData();
-    return () => {
-      cancelled = true;
-    };
-  }, [section, token, mergeAndSetState]);
+    void refreshPlantsCatalog(token);
+    void refreshNutrientsCatalog(token);
+  }, [token, refreshPlantsCatalog, refreshNutrientsCatalog]);
 
+  // Boot: ONLY GET /api/v1/auth/me + WS /api/v1/ws/live (zero duplicate HTTP cockpit/state/overview calls!)
   useEffect(() => {
     if (!token) return;
     let cancelled = false;
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
     let ws: WebSocket | null = null;
+    let gotFirstFrame = false;
 
     function connectLiveWs() {
       if (cancelled) return;
@@ -290,27 +273,40 @@ export function App() {
       ws.onmessage = (ev) => {
         try {
           const msg = JSON.parse(ev.data);
-          if (msg?.type === "snapshot" && msg.charts && typeof msg.charts === "object") {
+          if (msg?.type === "cockpit" && msg.data) {
+            gotFirstFrame = true;
+            if (fallbackTimer) {
+              clearTimeout(fallbackTimer);
+              fallbackTimer = null;
+            }
+            applyDtoPatch(msg.data);
+            setHasLoadedCockpit(true);
+            setInitialLoading(false);
+          } else if (msg?.type === "charts" && msg.charts && typeof msg.charts === "object") {
             setChartsMap(msg.charts);
-          } else if (msg?.type === "tick" && Array.isArray(msg.readings)) {
-            const ts = Number(msg.timestamp || Math.floor(Date.now() / 1000));
-            setChartsMap((prev) => {
-              const next: ChartsMap = { ...prev };
-              for (const r of msg.readings) {
-                if (typeof r?.value !== "number" || !Number.isFinite(r.value)) continue;
-                const key = `${r.device_id}:${r.channel_id}`;
-                const arr = next[key] || [];
-                const last = arr[arr.length - 1];
-                if (!last || ts - last.timestamp >= 25) {
-                  next[key] = [...arr.slice(-47), { timestamp: ts, value: r.value }];
+          } else if (msg?.type === "tick") {
+            if (msg.data) {
+              gotFirstFrame = true;
+              applyDtoPatch(msg.data);
+              setHasLoadedCockpit(true);
+              setInitialLoading(false);
+            }
+            if (Array.isArray(msg.points)) {
+              const ts = Number(msg.timestamp || Math.floor(Date.now() / 1000));
+              setChartsMap((prev) => {
+                const next: ChartsMap = { ...prev };
+                for (const r of msg.points) {
+                  if (typeof r?.value !== "number" || !Number.isFinite(r.value)) continue;
+                  const key = `${r.device_id}:${r.channel_id}`;
+                  const arr = next[key] || [];
+                  const last = arr[arr.length - 1];
+                  if (!last || ts - last.timestamp >= 25) {
+                    next[key] = [...arr.slice(-47), { timestamp: ts, value: r.value }];
+                  }
                 }
-              }
-              return next;
-            });
-          }
-          if (msg?.cockpit && bootstrapRef.current) {
-            cockpitRef.current = msg.cockpit;
-            setState(mapBackendToOsState(bootstrapRef.current, msg.cockpit, historyRef.current));
+                return next;
+              });
+            }
           }
         } catch {
           // ignore malformed WS frame
@@ -326,13 +322,23 @@ export function App() {
 
     async function init() {
       try {
-        await refreshLive(token);
-        if (!cancelled) {
-          connectLiveWs();
-        }
+        const meRes = await apiGet<{ user?: any }>("/api/v1/auth/me", token);
+        if (cancelled) return;
+        setCurrentUser(meRes?.user || null);
+        setAuthError("");
+        connectLiveWs();
+        // Safety net only if WS proxy blocks upgrade for >2.5s
+        fallbackTimer = setTimeout(() => {
+          if (!cancelled && !gotFirstFrame) {
+            void refreshCockpit(token).catch(() => {});
+          }
+        }, 2500);
       } catch {
         if (!cancelled) {
-          setAuthError("Oturum doğrulanamadı. Erişim anahtarını kontrol edin.");
+          clearStoredToken();
+          setToken("");
+          setInitialLoading(false);
+          setAuthError("Oturum doğrulanamadı. Lütfen yeniden giriş yapın.");
         }
       }
     }
@@ -340,10 +346,47 @@ export function App() {
     void init();
     return () => {
       cancelled = true;
+      if (fallbackTimer) clearTimeout(fallbackTimer);
       if (reconnectTimer) clearTimeout(reconnectTimer);
       if (ws) ws.close();
     };
-  }, [token, refreshLive]);
+  }, [token, applyDtoPatch, refreshCockpit]);
+
+  // Lazy-load ONLY the visited section / library sub-tab DTO
+  useEffect(() => {
+    if (!token) return;
+    if (section === "cockpit" || section === "monitoring") {
+      return;
+    }
+    if (section === "grow") {
+      void refreshGrow(token).catch(() => {});
+    } else if (section === "automation") {
+      void refreshAutomation(token).catch(() => {});
+    } else if (section === "local") {
+      void refreshLocal(token).catch(() => {});
+    } else if (section === "iot") {
+      void refreshIoT(token).catch(() => {});
+    } else if (section === "library") {
+      if (route.libraryTab === "genetics") {
+        void refreshPlantsCatalog(token).catch(() => {});
+      } else if (route.libraryTab === "nutrients") {
+        void refreshNutrientsCatalog(token).catch(() => {});
+      } else if (route.libraryTab === "profiles") {
+        void refreshProfiles(token).catch(() => {});
+      }
+    }
+  }, [
+    token,
+    section,
+    route.libraryTab,
+    refreshGrow,
+    refreshAutomation,
+    refreshLocal,
+    refreshIoT,
+    refreshPlantsCatalog,
+    refreshNutrientsCatalog,
+    refreshProfiles,
+  ]);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -351,8 +394,9 @@ export function App() {
       const trimmed = tokenInput.trim();
       if (!trimmed) return;
       try {
-        await apiGet("/api/v1/system", trimmed);
+        await apiGet("/api/v1/auth/me", trimmed);
         setStoredToken(trimmed);
+        setInitialLoading(true);
         setToken(trimmed);
         setAuthError("");
       } catch {
@@ -373,6 +417,7 @@ export function App() {
       }
       setStoredToken(data.result.token);
       if (data.result.user) setCurrentUser(data.result.user);
+      setInitialLoading(true);
       setToken(data.result.token);
       setPasswordInput("");
       setAuthError("");
@@ -386,7 +431,7 @@ export function App() {
     if (!target || !token) return;
     try {
       await apiPost("/api/v1/devices/switch", { device_id: id, state: !target.state }, token);
-      await refreshLive(token);
+      await refreshCockpit(token);
       showToast(`${target.name} ${!target.state ? "açıldı" : "kapatıldı"}.`);
     } catch (err: any) {
       showToast(err?.message || "Anahtar komutu gönderilemedi.");
@@ -397,7 +442,10 @@ export function App() {
     if (!token) return;
     try {
       await apiPost("/api/v1/automation/estop", { turn_off_switches: true }, token);
-      await refreshLive(token);
+      await Promise.all([
+        refreshCockpit(token),
+        section === "automation" ? refreshAutomation(token) : Promise.resolve(),
+      ]);
       showToast("E-STOP komutu cihaza gönderildi.");
     } catch (err: any) {
       showToast(err?.message || "E-STOP gönderilemedi.");
@@ -412,7 +460,7 @@ export function App() {
         { type: type === "note" ? "user_note" : "reservoir_volume", note },
         token
       );
-      await refreshLive(token);
+      await refreshGrow(token);
       showToast("Günlük kaydı cihaza işlendi.");
     } catch (err: any) {
       showToast(err?.message || "Kayıt eklenemedi.");
@@ -430,7 +478,7 @@ export function App() {
         },
         token
       );
-      await refreshLive(token);
+      await refreshGrow(token);
       showToast("Ölçüm günlüğe kaydedildi.");
     } catch (err: any) {
       showToast(err?.message || "Ölçüm kaydedilemedi.");
@@ -451,7 +499,7 @@ export function App() {
         },
         token
       );
-      await refreshLive(token);
+      await refreshGrow(token);
       showToast(`${name} (${slot}) kaydedildi.`);
     } catch (err: any) {
       showToast(err?.message || "Bitki kaydedilemedi.");
@@ -480,7 +528,7 @@ export function App() {
       if (slot && slot !== prevSlot) {
         await apiPost("/api/v1/tracking/plants/move", { plant_id: plantId, slot }, token);
       }
-      await refreshLive(token);
+      await refreshGrow(token);
       showToast(`${label} güncellendi.`);
     } catch (err: any) {
       showToast(err?.message || "Bitki güncellenemedi.");
@@ -491,7 +539,7 @@ export function App() {
     if (!token) return;
     try {
       await apiPost("/api/v1/tracking/plants/remove", { plant_id: plantId }, token);
-      await refreshLive(token);
+      await refreshGrow(token);
       showToast("Bitki kalıcı olarak silindi.");
     } catch (err: any) {
       showToast(err?.message || "Bitki silinemedi.");
@@ -502,7 +550,7 @@ export function App() {
     if (!token) return;
     try {
       await apiPost("/api/v1/tracking/plants/move", { plant_id: plantId, slot: newSlot }, token);
-      await refreshLive(token);
+      await refreshGrow(token);
       showToast(`Bitki konumu güncellendi: ${newSlot}`);
     } catch (err: any) {
       showToast(err?.message || "Bitki taşınamadı.");
@@ -512,7 +560,7 @@ export function App() {
   const handleAssignCornerSensor = async (corner: CornerSlot | "", deviceId: string) => {
     try {
       await apiPost("/api/v1/devices/corner", { device_id: deviceId, corner }, token);
-      await refreshLive(token);
+      await Promise.all([refreshIoT(token), refreshCockpit(token)]);
       showToast(corner ? `${corner.toUpperCase()} köşesi güncellendi.` : "Köşe ataması kaldırıldı.");
     } catch (err: any) {
       showToast(err?.message || "Köşe ataması kaydedilemedi.");
@@ -632,7 +680,7 @@ export function App() {
     },
   };
 
-  if (initialLoading && !bootstrapRef.current) {
+  if (initialLoading && !hasLoadedCockpit) {
     return (
       <div className="os-loading-screen">
         <div style={{ display: "grid", justifyItems: "center", gap: 12 }}>
@@ -642,6 +690,9 @@ export function App() {
       </div>
     );
   }
+
+  const i2cBadgeCount = state.counts?.i2cEnrolled ?? state.i2cDevices.filter((d) => d.status === "enrolled").length;
+  const iotBadgeCount = state.counts?.iotEnrolled ?? state.iotDevices.length;
 
   return (
     <div className="os-shell">
@@ -666,9 +717,9 @@ export function App() {
                 : item.id === "monitoring"
                   ? `${state.coverage.corners.filter((c) => c.quality === "valid").length}/4`
                   : item.id === "local"
-                    ? state.i2cDevices.filter((d) => d.status === "enrolled").length
+                    ? i2cBadgeCount
                     : item.id === "iot"
-                      ? state.iotDevices.length
+                      ? iotBadgeCount
                       : null;
             return (
               <button
@@ -716,6 +767,9 @@ export function App() {
                 void fetch("/api/v1/auth/logout", { method: "POST", headers: { Authorization: `Bearer ${token}` } }).catch(() => {});
               }
               clearStoredToken();
+              plantsCatalogLoadedRef.current = false;
+              nutrientsCatalogLoadedRef.current = false;
+              setHasLoadedCockpit(false);
               setCurrentUser(null);
               setToken("");
             }}
@@ -768,6 +822,7 @@ export function App() {
               data={state}
               activeTab={route.growTab}
               onTabChange={(t) => navigate("grow", t)}
+              onEnsureCatalogs={ensureCycleCatalogs}
               onAddJournalNote={handleAddNote}
               onAddMeasurement={handleAddMeasurement}
               onAddPlant={handleAddPlant}
@@ -778,7 +833,7 @@ export function App() {
               onStartCycle={async (payload) => {
                 try {
                   await apiPost("/api/v1/cultivations/start", payload, token);
-                  await refreshLive(token);
+                  await Promise.all([refreshGrow(token), refreshCockpit(token)]);
                   showToast("Yeni yetiştirme döngüsü başlatıldı.");
                 } catch (err: any) {
                   showToast(err?.message || "Döngü başlatılamadı.");
@@ -791,7 +846,7 @@ export function App() {
                     { cultivation_id: state.cycleId, grow_profile_id: growProfileId, stage },
                     token
                   );
-                  await refreshLive(token);
+                  await Promise.all([refreshGrow(token), refreshCockpit(token)]);
                   showToast("Profil aktif döngüye bağlandı.");
                 } catch (err: any) {
                   showToast(err?.message || "Profil döngüye bağlanamadı.");
@@ -800,7 +855,7 @@ export function App() {
               onSelectStage={async (stage) => {
                 try {
                   await apiPost("/api/v1/cultivations/stage", { stage }, token);
-                  await refreshLive(token);
+                  await Promise.all([refreshGrow(token), refreshCockpit(token)]);
                   showToast("Döngü aşaması güncellendi.");
                 } catch (err: any) {
                   showToast(err?.message || "Aşama değiştirilemedi.");
@@ -809,7 +864,7 @@ export function App() {
               onFinishCycle={async () => {
                 try {
                   await apiPost("/api/v1/cultivations/finish", {}, token);
-                  await refreshLive(token);
+                  await Promise.all([refreshGrow(token), refreshCockpit(token)]);
                   showToast("Döngü tamamlandı ve arşivlendi.");
                 } catch (err: any) {
                   showToast(err?.message || "Döngü sonlandırılamadı.");
@@ -828,7 +883,7 @@ export function App() {
                     { lighting_enabled: next, climate_enabled: next, dosing_enabled: next },
                     token
                   );
-                  await refreshLive(token);
+                  await refreshAutomation(token);
                   showToast(next ? "Otonom motor başlatıldı." : "Otonom motor durduruldu.");
                 } catch (err: any) {
                   showToast(err?.message || "Otonom motor değiştirilemedi.");
@@ -837,7 +892,7 @@ export function App() {
               onSaveAutomationConfig={async (payload) => {
                 try {
                   await apiPost("/api/v1/automation/config", payload, token);
-                  await refreshLive(token);
+                  await refreshAutomation(token);
                   showToast("Otomasyon ayarları kaydedildi.");
                 } catch (err: any) {
                   showToast(err?.message || "Otomasyon ayarları kaydedilemedi.");
@@ -851,7 +906,7 @@ export function App() {
                 );
                 try {
                   await apiPost("/api/v1/automation/config", { climate_rules: nextRules }, token);
-                  await refreshLive(token);
+                  await refreshAutomation(token);
                   showToast("Kural durumu güncellendi.");
                 } catch (err: any) {
                   showToast(err?.message || "Kural güncellenemedi.");
@@ -870,28 +925,23 @@ export function App() {
                     await apiPost("/api/v1/dosing/atlas", { pump_id: pump.id, volume_ml: ml }, token);
                     showToast(`${pump.name} +${ml} mL dozajlandı.`);
                   }
-                  await refreshLive(token);
+                  await refreshAutomation(token);
                 } catch (err: any) {
                   showToast(err?.message || "Pompa komutu başarısız.");
                 }
               }}
               onAssignPumpFluid={async (pump, fluidId) => {
+                if (pump.address === undefined || !pump.channelId) {
+                  showToast("Motor kartı adresi bulunamadı.");
+                  return;
+                }
                 try {
-                  const hw = bootstrapRef.current?.hardware || {};
-                  const assignments = JSON.parse(JSON.stringify(hw.device_assignments || []));
-                  const target = assignments.find((a: any) => Number(a.address) === Number(pump.address));
-                  if (!target) {
-                    showToast("Motor kartı ataması bulunamadı.");
-                    return;
-                  }
-                  if (Array.isArray(target.channels) && pump.channelId) {
-                    const ch = target.channels.find((c: any) => String(c.id).toUpperCase() === String(pump.channelId).toUpperCase());
-                    if (ch) ch.fluid_id = fluidId;
-                  } else {
-                    target.fluid_id = fluidId;
-                  }
-                  await apiPost("/api/v1/hardware", { device_assignments: assignments }, token);
-                  await refreshLive(token);
+                  await apiPost(
+                    "/api/v1/dosing/assign-fluid",
+                    { address: pump.address, channel: pump.channelId, fluid_id: fluidId },
+                    token
+                  );
+                  await refreshAutomation(token);
                   showToast(`${pump.name} besin ataması güncellendi.`);
                 } catch (err: any) {
                   showToast(err?.message || "Besin ataması kaydedilemedi.");
@@ -922,7 +972,7 @@ export function App() {
                     { token: runToken, volume_ml: volumeMl },
                     token
                   );
-                  await refreshLive(token);
+                  await refreshAutomation(token);
                   showToast("Pompa kalibrasyonu kaydedildi.");
                 } catch (err: any) {
                   showToast(err?.message || "Kalibrasyon kaydedilemedi.");
@@ -934,6 +984,7 @@ export function App() {
             <MonitoringView
               data={state}
               token={token}
+              chartsMap={chartsMap}
               onNavigate={(sec) => navigate(sec)}
             />
           )}
@@ -943,7 +994,7 @@ export function App() {
               onDiscoverI2C={async () => {
                 try {
                   await apiPost("/api/v1/i2c/discover", { automatic: false }, token);
-                  await refreshLive(token);
+                  await refreshLocal(token);
                   showToast("I²C veri yolu tarandı.");
                 } catch (err: any) {
                   showToast(err?.message || "I²C taraması başarısız.");
@@ -952,7 +1003,7 @@ export function App() {
               onEnrollI2C={async (candidateId, driver) => {
                 try {
                   await apiPost("/api/v1/i2c/enroll", { candidate_id: candidateId, driver }, token);
-                  await refreshLive(token);
+                  await refreshLocal(token);
                   showToast("I²C cihazı sisteme eklendi.");
                 } catch (err: any) {
                   showToast(err?.message || "I²C cihazı eklenemedi.");
@@ -961,7 +1012,7 @@ export function App() {
               onRemoveI2C={async (address) => {
                 try {
                   await apiPost("/api/v1/i2c/remove", { address }, token);
-                  await refreshLive(token);
+                  await refreshLocal(token);
                   showToast("I²C cihazı kaldırıldı.");
                 } catch (err: any) {
                   showToast(err?.message || "I²C cihazı kaldırılamadı.");
@@ -970,7 +1021,7 @@ export function App() {
               onCalibrateI2C={async (address) => {
                 try {
                   await apiPost("/api/v1/i2c/calibrate", { address, command: "status" }, token);
-                  await refreshLive(token);
+                  await refreshLocal(token);
                   showToast("I²C kalibrasyon komutu gönderildi.");
                 } catch (err: any) {
                   showToast(err?.message || "Kalibrasyon başarısız.");
@@ -985,7 +1036,7 @@ export function App() {
               onDiscoverNetwork={async () => {
                 try {
                   await apiPost("/api/v1/network/discover", { timeout: 4, mode: "iot" }, token);
-                  await refreshLive(token);
+                  await refreshIoT(token);
                   showToast("Yerel ağ tarandı.");
                 } catch (err: any) {
                   showToast(err?.message || "Ağ taraması başarısız.");
@@ -994,7 +1045,7 @@ export function App() {
               onEnrollNetwork={async (candidateId, role) => {
                 try {
                   await apiPost("/api/v1/network/enroll", { candidate_id: candidateId, role, confirm_identity: true }, token);
-                  await refreshLive(token);
+                  await refreshIoT(token);
                   showToast("IoT cihazı sisteme eklendi.");
                 } catch (err: any) {
                   showToast(err?.message || "IoT cihazı eklenemedi.");
@@ -1006,7 +1057,7 @@ export function App() {
                   if (connectionId) {
                     await apiPost("/api/v1/connections/remove", { connection_id: connectionId, id: connectionId }, token).catch(() => {});
                   }
-                  await refreshLive(token);
+                  await refreshIoT(token);
                   showToast("IoT cihazı kaldırıldı.");
                 } catch (err: any) {
                   showToast(err?.message || "IoT cihazı kaldırılamadı.");
@@ -1024,7 +1075,7 @@ export function App() {
                       await apiPost("/api/v1/connections/enroll", { connection_id: connId, device_ids: ids }, token);
                     }
                   }
-                  await refreshLive(token);
+                  await refreshIoT(token);
                   showToast("IoT cihazı eklendi ve entityleri tarandı.");
                 } catch (err: any) {
                   showToast(err?.message || "IoT cihazı eklenemedi.");
@@ -1038,7 +1089,7 @@ export function App() {
                   if (ids.length > 0) {
                     await apiPost("/api/v1/connections/enroll", { connection_id: connectionId, device_ids: ids }, token);
                   }
-                  await refreshLive(token);
+                  await refreshIoT(token);
                   showToast("Cihaz entityleri güncellendi.");
                 } catch (err: any) {
                   showToast(err?.message || "Cihaz taranamadı.");
@@ -1047,7 +1098,7 @@ export function App() {
               onSwitchDevice={async (deviceId, channelId, on) => {
                 try {
                   await apiPost("/api/v1/devices/switch", { device_id: deviceId, channel_id: channelId, on, confirmed: true }, token);
-                  await refreshLive(token);
+                  await refreshIoT(token);
                 } catch (err: any) {
                   showToast(err?.message || "Anahtar komutu uygulanamadı.");
                 }
@@ -1055,7 +1106,7 @@ export function App() {
               onControlDevice={async (deviceId, values) => {
                 try {
                   await apiPost("/api/v1/devices/control", { device_id: deviceId, values }, token);
-                  await refreshLive(token);
+                  await refreshIoT(token);
                   showToast("Cihaz ayarı uygulandı.");
                 } catch (err: any) {
                   showToast(err?.message || "Cihaz ayarı uygulanamadı.");
@@ -1079,11 +1130,11 @@ export function App() {
                   const owned = state.nutrients.find((n) => n.id === id)?.inInventory;
                   if (owned) {
                     await apiPost("/api/v1/nutrients/inventory/remove", { catalog_id: id, id }, token);
-                    await refreshLive(token);
+                    await refreshNutrientsCatalog(token, true);
                     showToast("Ürün envanterden çıkarıldı.");
                   } else {
                     await apiPost("/api/v1/nutrients/catalog/add", { catalog_id: id, product_id: id }, token);
-                    await refreshLive(token);
+                    await refreshNutrientsCatalog(token, true);
                     showToast("Ürün envantere eklendi.");
                   }
                 } catch (err: any) {
@@ -1097,8 +1148,12 @@ export function App() {
                     { program_id: programId, scope },
                     token
                   );
-                  await refreshLive(token);
-                  const addedCount = Array.isArray(res?.added) ? res.added.length : 0;
+                  await refreshNutrientsCatalog(token, true);
+                  const addedCount = Array.isArray(res?.result?.added)
+                    ? res.result.added.length
+                    : Array.isArray(res?.added)
+                      ? res.added.length
+                      : 0;
                   showToast(
                     addedCount > 0
                       ? `Programdan ${addedCount} yeni ürün envantere eklendi.`
@@ -1140,7 +1195,7 @@ export function App() {
                     },
                     token
                   );
-                  await refreshLive(token);
+                  await refreshProfiles(token);
                   showToast(`"${p.name}" profili oluşturuldu.`);
                 } catch (err: any) {
                   showToast(err?.message || "Profil oluşturulamadı.");
@@ -1149,7 +1204,7 @@ export function App() {
               onUpdateProfile={async (profileId, values) => {
                 try {
                   await apiPost("/api/v1/grow-profiles", { profile_id: profileId, values }, token);
-                  await refreshLive(token);
+                  await refreshProfiles(token);
                   showToast(`"${values.name || profileId}" profili güncellendi.`);
                 } catch (err: any) {
                   showToast(err?.message || "Profil güncellenemedi.");
@@ -1165,7 +1220,7 @@ export function App() {
                     },
                     token
                   );
-                  await refreshLive(token);
+                  await refreshPlantsCatalog(token, true);
                   showToast(`"${cultivar.name}" genetik detayları kaydedildi.`);
                 } catch (err: any) {
                   showToast(err?.message || "Genetik detayları kaydedilemedi.");
@@ -1174,7 +1229,7 @@ export function App() {
               onDeleteProfile={async (id) => {
                 try {
                   await apiPost("/api/v1/grow-profiles/remove", { profile_id: id }, token);
-                  await refreshLive(token);
+                  await refreshProfiles(token);
                   showToast("Profil silindi.");
                 } catch (err: any) {
                   showToast(err?.message || "Profil silinemedi.");
@@ -1187,7 +1242,7 @@ export function App() {
                     { cultivation_id: state.cycleId, grow_profile_id: id },
                     token
                   );
-                  await refreshLive(token);
+                  await Promise.all([refreshProfiles(token), refreshCockpit(token)]);
                   showToast("Profil aktif döngüye bağlandı.");
                 } catch (err: any) {
                   showToast(err?.message || "Profil döngüye bağlanamadı.");
@@ -1195,7 +1250,7 @@ export function App() {
               }}
               onUpdateArea={async (name) => {
                 await apiPost("/api/v1/settings/growing-area", { name }, token).catch(() => {});
-                await refreshLive(token);
+                await refreshCockpit(token);
                 showToast("Alan ayarları kaydedildi.");
               }}
               onExportBackup={() => {
@@ -1217,7 +1272,7 @@ export function App() {
         onClose={() => setOnboardingOpen(false)}
         onSaveArea={async (areaName) => {
           await apiPost("/api/v1/settings/growing-area", { name: areaName }, token).catch(() => {});
-          await refreshLive(token);
+          await refreshCockpit(token);
         }}
         onOpenDevices={() => navigate("iot")}
         onComplete={() => {

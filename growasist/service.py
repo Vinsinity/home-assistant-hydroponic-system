@@ -1213,6 +1213,30 @@ class GrowAsistService(GrowFeatures):
             saved = self.store.save_state(state)
             return deepcopy(saved["hardware"])
 
+    def assign_pump_fluid(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Assign or clear a single pump channel's fluid reference atomically."""
+        address = _bounded_number(payload.get("address"), -1, 0, 127, True)
+        if address < 0:
+            raise ValueError("Geçerli I²C kart adresi belirtilmelidir")
+        channel_id = _text(payload.get("channel"), 16).upper()
+        fluid_id = _text(payload.get("fluid_id"), 64, "unassigned") or "unassigned"
+        with self._mutation_lock:
+            state = self.store.load_state()
+            if fluid_id != "unassigned" and fluid_id not in (state.get("nutrient_inventory") or {}).get("records", {}):
+                raise ValueError("Seçilen sıvı envanterde bulunamadı")
+            assignments = deepcopy(state.get("hardware", {}).get("device_assignments", []))
+            target = next((item for item in assignments if int(item.get("address", -1)) == address), None)
+            if target is None:
+                raise ValueError("Motor kartı ataması bulunamadı")
+            if isinstance(target.get("channels"), list) and channel_id:
+                ch = next((c for c in target["channels"] if str(c.get("id") or "").upper() == channel_id), None)
+                if ch is None:
+                    raise ValueError(f"Kanal {channel_id} bulunamadı")
+                ch["fluid_id"] = fluid_id
+            else:
+                target["fluid_id"] = fluid_id
+        return self.update_hardware({"device_assignments": assignments})
+
     def discover_i2c(self, _payload: dict[str, Any]) -> dict[str, Any]:
         """Discover the Raspberry Pi bus without changing any device output."""
         initial = self.store.load_state()

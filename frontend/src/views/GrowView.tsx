@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { BookOpen, Camera, Leaf, MapPin, Pencil, Plus, Ruler, Trash2 } from "lucide-react";
 import type { GrowOsState, PlantInstance } from "../types";
 import { ActionModal } from "../components/ActionModal";
@@ -7,6 +7,7 @@ interface Props {
   data: GrowOsState;
   activeTab: "journal" | "plants" | "photos";
   onTabChange: (tab: "journal" | "plants" | "photos") => void;
+  onEnsureCatalogs?: () => void;
   onAddJournalNote: (note: string, type?: "note" | "measurement", title?: string) => void;
   onAddMeasurement: (ph: number, ec: number, waterTemp: number, note: string) => void;
   onAddPlant: (name: string, cultivar: string, slot: string) => void;
@@ -37,6 +38,7 @@ export function GrowView({
   data,
   activeTab,
   onTabChange,
+  onEnsureCatalogs,
   onAddJournalNote,
   onAddMeasurement,
   onAddPlant,
@@ -76,6 +78,24 @@ export function GrowView({
   const [scCultivarId, setScCultivarId] = useState(data.genetics[0]?.id || "");
   const [scMode, setScMode] = useState<"profile" | "journal">("profile");
   const [scProfileId, setScProfileId] = useState(data.profiles[0]?.id || "");
+
+  useEffect(() => {
+    if (plantOpen || startCycleOpen) {
+      onEnsureCatalogs?.();
+    }
+  }, [plantOpen, startCycleOpen, onEnsureCatalogs]);
+
+  useEffect(() => {
+    if (!scCultivarId && data.genetics.length > 0) {
+      setScCultivarId(data.genetics[0].id);
+    }
+  }, [scCultivarId, data.genetics]);
+
+  useEffect(() => {
+    if (!scProfileId && data.profiles.length > 0) {
+      setScProfileId(data.profiles[0].id);
+    }
+  }, [scProfileId, data.profiles]);
   const [scProgramId, setScProgramId] = useState("");
   const [scProgramScope, setScProgramScope] = useState<"core" | "complete">("core");
   const [scStage, setScStage] = useState("germination");

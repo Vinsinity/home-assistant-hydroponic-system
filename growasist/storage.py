@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 import shutil
 import sqlite3
+import threading
 from typing import Any
 
 from custom_components.hydroponic_system.const import (
@@ -50,6 +51,51 @@ from .nutrient_inventory import (
 
 
 DATABASE_SCHEMA_VERSION = 1
+MAX_STATE_REVISIONS = 25
+
+_STATIC_NUTRIENT_CATALOG: dict[str, Any] | None = None
+_STATIC_PLANT_CATALOG: dict[str, Any] | None = None
+_STATIC_GROW_PROFILES: dict[str, Any] | None = None
+_CATALOG_INIT_LOCK = threading.Lock()
+
+
+def static_nutrient_catalog() -> dict[str, Any]:
+    """Return the process-wide read-only manufacturer nutrient catalogue."""
+    global _STATIC_NUTRIENT_CATALOG
+    if _STATIC_NUTRIENT_CATALOG is None:
+        with _CATALOG_INIT_LOCK:
+            if _STATIC_NUTRIENT_CATALOG is None:
+                _STATIC_NUTRIENT_CATALOG = default_nutrient_catalog()
+    return _STATIC_NUTRIENT_CATALOG
+
+
+def _static_plant_catalog_copy() -> dict[str, Any]:
+    global _STATIC_PLANT_CATALOG
+    if _STATIC_PLANT_CATALOG is None:
+        with _CATALOG_INIT_LOCK:
+            if _STATIC_PLANT_CATALOG is None:
+                _STATIC_PLANT_CATALOG = default_plant_identity_catalog()
+    return deepcopy(_STATIC_PLANT_CATALOG)
+
+
+def _static_grow_profiles_copy() -> dict[str, Any]:
+    global _STATIC_GROW_PROFILES
+    if _STATIC_GROW_PROFILES is None:
+        with _CATALOG_INIT_LOCK:
+            if _STATIC_GROW_PROFILES is None:
+                _STATIC_GROW_PROFILES = default_grow_profile_catalog()
+    return deepcopy(_STATIC_GROW_PROFILES)
+
+
+def _copy_state(state: dict[str, Any]) -> dict[str, Any]:
+    """Copy mutable state while sharing immutable manufacturer product entries."""
+    copied: dict[str, Any] = {}
+    for key, val in state.items():
+        if key == "nutrient_catalog" and isinstance(val, dict):
+            copied[key] = dict(val)
+        else:
+            copied[key] = deepcopy(val)
+    return copied
 
 
 class StorageError(RuntimeError):
@@ -64,17 +110,14 @@ class ImportChecksumError(StorageError):
     """Raised when an imported journal does not match its checksum."""
 
 
-def default_state() -> dict[str, Any]:
-    """Return a complete initial state without an active cultivation."""
+def _state_skeleton() -> dict[str, Any]:
+    """Return mutable state defaults without building large read-only catalogues."""
     return {
         "schema_version": JOURNAL_SCHEMA_VERSION,
         "active_stage": None,
         "engine_enabled": False,
         "system_profile": deepcopy(DEFAULT_SYSTEM_PROFILE),
         "assistant_settings": deepcopy(DEFAULT_ASSISTANT_SETTINGS),
-        "plant_catalog": default_plant_identity_catalog(),
-        "grow_profiles": default_grow_profile_catalog(),
-        "nutrient_catalog": default_nutrient_catalog(),
         "nutrient_inventory": default_nutrient_inventory(),
         "cultivations": empty_cultivations(),
         "events": [],
@@ -160,6 +203,15 @@ def default_state() -> dict[str, Any]:
     }
 
 
+def default_state() -> dict[str, Any]:
+    """Return a complete initial state without an active cultivation."""
+    base = _state_skeleton()
+    base["plant_catalog"] = _static_plant_catalog_copy()
+    base["grow_profiles"] = _static_grow_profiles_copy()
+    base["nutrient_catalog"] = dict(static_nutrient_catalog())
+    return base
+
+
 def _json_text(value: dict[str, Any]) -> str:
     return json.dumps(
         value,
@@ -170,24 +222,68 @@ def _json_text(value: dict[str, Any]) -> str:
 
 
 class GrowAsistStore:
-    """SQLite state store with immutable revisions and journal events."""
+    """SQLite state store with rolling revisions, in-memory cache, and immutable journal events."""
 
     def __init__(self, database_path: str | Path) -> None:
         self.database_path = Path(database_path).expanduser().resolve()
+        self._cache_lock = threading.RLock()
+        self._initialized = False
+        self._cached_revision: int | None = None
+        self._cached_checksum: str | None = None
+        self._cached_state: dict[str, Any] | None = None
+
+    @staticmethod
+    def _hydrate_catalogs(state: dict[str, Any]) -> dict[str, Any]:
+        catalog = state.get("nutrient_catalog")
+        if (
+            isinstance(catalog, dict)
+            and catalog.get("catalog_version") == NUTRIENT_CATALOG_VERSION
+            and "products" not in catalog
+        ):
+            state["nutrient_catalog"] = dict(static_nutrient_catalog())
+        return state
+
+    @staticmethod
+    def _dehydrate_for_storage(state: dict[str, Any]) -> dict[str, Any]:
+        compact = dict(state)
+        compact["nutrient_catalog"] = {"catalog_version": NUTRIENT_CATALOG_VERSION}
+        return compact
+
+    @staticmethod
+    def _apply_workspace_sync(state: dict[str, Any]) -> dict[str, Any]:
+        from .tracking import _tracking
+        from .areas import sync_workspace
+
+        tracking = _tracking(state)
+        if tracking.get("single_environment_id"):
+            sync_workspace(state, tracking)
+        return state
 
     def initialize(self) -> None:
         """Create the database and seed it without replacing an existing state."""
         self.database_path.parent.mkdir(parents=True, exist_ok=True)
         with self._connect() as connection:
             self._create_schema(connection)
-            exists = connection.execute(
-                "SELECT 1 FROM current_state WHERE singleton = 1"
+            meta = connection.execute(
+                "SELECT revision, checksum FROM current_state WHERE singleton = 1"
             ).fetchone()
-        if exists is None:
+        if meta is None:
             self.save_state(default_state())
             return
+        with self._cache_lock:
+            if (
+                self._initialized
+                and self._cached_state is not None
+                and int(meta["revision"]) == self._cached_revision
+                and str(meta["checksum"]) == self._cached_checksum
+            ):
+                return
         with self._connect() as connection:
-            state = self._load_state_from_connection(connection)
+            loaded = self._load_state_with_meta(connection)
+        if loaded is None:
+            self.save_state(default_state())
+            return
+        revision, checksum, state = loaded
         catalog = state.get("nutrient_catalog") if isinstance(state, dict) else None
         profiles = state.get("grow_profiles") if isinstance(state, dict) else None
         plants = state.get("plant_catalog") if isinstance(state, dict) else None
@@ -224,7 +320,7 @@ class GrowAsistStore:
             # The manufacturer catalogue is versioned application data.  User
             # products live in a separate inventory and are never replaced.
             if nutrient_upgrade:
-                state["nutrient_catalog"] = default_nutrient_catalog()
+                state["nutrient_catalog"] = dict(static_nutrient_catalog())
             if not isinstance(profiles, dict):
                 state["grow_profiles"] = default_grow_profile_catalog(
                     state.get("plant_catalog")
@@ -236,6 +332,13 @@ class GrowAsistStore:
                     state.get("plant_catalog")
                 )
             self.save_state(state)
+            return
+        synced = self._apply_workspace_sync(state)
+        with self._cache_lock:
+            self._cached_revision = revision
+            self._cached_checksum = checksum
+            self._cached_state = synced
+            self._initialized = True
 
     def _connect(self) -> sqlite3.Connection:
         connection = sqlite3.connect(
@@ -304,11 +407,7 @@ class GrowAsistStore:
                 SELECT RAISE(ABORT, 'state revisions are immutable');
             END;
 
-            CREATE TRIGGER IF NOT EXISTS state_revisions_no_delete
-            BEFORE DELETE ON state_revisions
-            BEGIN
-                SELECT RAISE(ABORT, 'state revisions are immutable');
-            END;
+            DROP TRIGGER IF EXISTS state_revisions_no_delete;
             """
         )
 
@@ -319,42 +418,72 @@ class GrowAsistStore:
             raise StorageError("Stored state checksum mismatch")
         return value
 
-    def _load_state_from_connection(
+    def _load_state_with_meta(
         self, connection: sqlite3.Connection
-    ) -> dict[str, Any] | None:
+    ) -> tuple[int, str, dict[str, Any]] | None:
         row = connection.execute(
-            "SELECT payload, checksum FROM current_state WHERE singleton = 1"
+            "SELECT revision, payload, checksum FROM current_state WHERE singleton = 1"
         ).fetchone()
         if row is None:
             return None
         try:
-            return self._decode_checked(row["payload"], row["checksum"])
+            decoded = self._decode_checked(row["payload"], row["checksum"])
+            return int(row["revision"]), str(row["checksum"]), self._hydrate_catalogs(decoded)
         except (json.JSONDecodeError, StorageError):
             revisions = connection.execute(
-                "SELECT payload, checksum FROM state_revisions ORDER BY revision DESC"
+                "SELECT revision, payload, checksum FROM state_revisions ORDER BY revision DESC"
             ).fetchall()
             for revision in revisions:
                 try:
-                    return self._decode_checked(
+                    decoded = self._decode_checked(
                         revision["payload"], revision["checksum"]
+                    )
+                    return (
+                        int(revision["revision"]),
+                        str(revision["checksum"]),
+                        self._hydrate_catalogs(decoded),
                     )
                 except (json.JSONDecodeError, StorageError):
                     continue
             raise StorageError("No valid state revision remains")
 
-    def load_state(self) -> dict[str, Any]:
-        """Load and verify the latest complete state."""
-        self.initialize()
+    def _load_state_from_connection(
+        self, connection: sqlite3.Connection
+    ) -> dict[str, Any] | None:
+        loaded = self._load_state_with_meta(connection)
+        return loaded[2] if loaded is not None else None
+
+    def _ensure_cached_state(self) -> dict[str, Any]:
+        if not self._initialized or not self.database_path.exists():
+            self.initialize()
         with self._connect() as connection:
-            state = self._load_state_from_connection(connection)
-        if state is None:
-            raise StorageError("Standalone state was not initialized")
-        from .tracking import _tracking
-        from .areas import sync_workspace
-        tracking = _tracking(state)
-        if tracking.get("single_environment_id"):
-            sync_workspace(state, tracking)
-        return state
+            meta = connection.execute(
+                "SELECT revision, checksum FROM current_state WHERE singleton = 1"
+            ).fetchone()
+            if meta is None:
+                raise StorageError("Standalone state was not initialized")
+            with self._cache_lock:
+                if (
+                    self._cached_state is not None
+                    and int(meta["revision"]) == self._cached_revision
+                    and str(meta["checksum"]) == self._cached_checksum
+                ):
+                    return self._cached_state
+        # External SQL update or cache miss: run full initialize/upgrade check
+        self._initialized = False
+        self.initialize()
+        with self._cache_lock:
+            if self._cached_state is None:
+                raise StorageError("Standalone state was not initialized")
+            return self._cached_state
+
+    def peek_state(self) -> dict[str, Any]:
+        """Return a read-only view of the latest state without deep-copying (~0.05 ms)."""
+        return self._ensure_cached_state()
+
+    def load_state(self) -> dict[str, Any]:
+        """Load and verify the latest complete state (mutable copy)."""
+        return _copy_state(self._ensure_cached_state())
 
     @staticmethod
     def _journal_part(state: dict[str, Any]) -> dict[str, Any]:
@@ -365,8 +494,12 @@ class GrowAsistStore:
     def _normalize_state(value: dict[str, Any]) -> dict[str, Any]:
         if not isinstance(value, dict):
             raise StorageError("State must be a JSON object")
-        result = deepcopy(default_state())
-        result.update(deepcopy(value))
+        skeleton = _state_skeleton()
+        result = dict(skeleton)
+        for key, val in value.items():
+            if key == "nutrient_catalog":
+                continue
+            result[key] = deepcopy(val)
         journal, _ = migrate_journal(value)
         result.update(journal)
         result["system_profile"] = normalize_system_profile(
@@ -380,18 +513,26 @@ class GrowAsistStore:
         result["grow_profiles"] = (
             normalize_grow_profile_catalog(raw_grow_profiles)
             if isinstance(raw_grow_profiles, dict)
-            else default_grow_profile_catalog(raw_plant_catalog)
+            else (
+                _static_grow_profiles_copy()
+                if raw_plant_catalog is None
+                else default_grow_profile_catalog(raw_plant_catalog)
+            )
         )
-        result["plant_catalog"] = normalize_plant_identity_catalog(raw_plant_catalog)
+        result["plant_catalog"] = (
+            _static_plant_catalog_copy()
+            if raw_plant_catalog is None
+            else normalize_plant_identity_catalog(raw_plant_catalog)
+        )
         # Built-in manufacturer facts are read-only and upgraded as a unit.
         # Imported state must not be able to replace official catalogue data.
-        result["nutrient_catalog"] = default_nutrient_catalog()
+        result["nutrient_catalog"] = dict(static_nutrient_catalog())
         raw_hardware = value.get("hardware") if isinstance(value.get("hardware"), dict) else {}
         result["nutrient_inventory"] = normalize_nutrient_inventory(
             value.get("nutrient_inventory"),
             legacy_fluids=raw_hardware.get("dosing_fluids"),
         )
-        normalized_hardware = deepcopy(default_state()["hardware"])
+        normalized_hardware = deepcopy(skeleton["hardware"])
         normalized_hardware.update(deepcopy(raw_hardware))
         result["hardware"] = normalized_hardware
         result["hardware"].pop("dosing_fluids", None)
@@ -405,7 +546,7 @@ class GrowAsistStore:
         )
         # Preserve explicit automation arming while imports reset it below.
         result["engine_enabled"] = bool(value.get("engine_enabled", False))
-        base_auto = deepcopy(default_state()["automation"])
+        base_auto = deepcopy(skeleton["automation"])
         raw_auto = value.get("automation")
         if isinstance(raw_auto, dict):
             for key in ("lighting_enabled", "climate_enabled", "dosing_enabled", "emergency_stopped", "fault_locked"):
@@ -427,7 +568,7 @@ class GrowAsistStore:
             if isinstance(raw_auto.get("manual_overrides"), dict):
                 base_auto["manual_overrides"] = deepcopy(raw_auto["manual_overrides"])
         result["automation"] = base_auto
-        base_alarms = deepcopy(default_state()["alarms"])
+        base_alarms = deepcopy(skeleton["alarms"])
         raw_alarms = value.get("alarms")
         if isinstance(raw_alarms, dict):
             for key in ("enabled",):
@@ -445,7 +586,7 @@ class GrowAsistStore:
         return result
 
     def save_state(self, value: dict[str, Any], *, media_assets: tuple = ()) -> dict[str, Any]:
-        """Atomically save state while retaining every prior event and revision."""
+        """Atomically save state while retaining every prior event and a rolling revision window."""
         self.database_path.parent.mkdir(parents=True, exist_ok=True)
         incoming = self._normalize_state(value)
         with self._connect() as connection:
@@ -457,7 +598,20 @@ class GrowAsistStore:
                     connection.execute("INSERT INTO media_assets VALUES(?,?,?,?,?,?)",
                         (item["id"], item["cultivation_id"], item["plant_id"], item["circuit_id"],
                          item["created_at"], _json_text(item)))
-                current = self._load_state_from_connection(connection)
+                meta = connection.execute(
+                    "SELECT revision, checksum FROM current_state WHERE singleton = 1"
+                ).fetchone()
+                current: dict[str, Any] | None = None
+                if meta is not None:
+                    with self._cache_lock:
+                        if (
+                            self._cached_state is not None
+                            and int(meta["revision"]) == self._cached_revision
+                            and str(meta["checksum"]) == self._cached_checksum
+                        ):
+                            current = self._cached_state
+                    if current is None:
+                        current = self._load_state_from_connection(connection)
                 if current is not None:
                     merged, _ = merge_journal_recovery(
                         self._journal_part(incoming), self._journal_part(current)
@@ -469,17 +623,20 @@ class GrowAsistStore:
                         transitions[-1].get("stage") if transitions else None
                     )
 
+                existing_event_checksums = {
+                    str(row["event_id"]): str(row["checksum"])
+                    for row in connection.execute(
+                        "SELECT event_id, checksum FROM journal_events"
+                    ).fetchall()
+                }
                 for event in incoming.get("events", []):
                     event_id = str(event.get("id") or "")
                     if not event_id:
                         raise StorageError("Journal event id is required")
                     event_checksum = journal_checksum(event)
-                    existing = connection.execute(
-                        "SELECT checksum FROM journal_events WHERE event_id = ?",
-                        (event_id,),
-                    ).fetchone()
-                    if existing is not None:
-                        if existing["checksum"] != event_checksum:
+                    existing_checksum = existing_event_checksums.get(event_id)
+                    if existing_checksum is not None:
+                        if existing_checksum != event_checksum:
                             raise JournalConflictError(
                                 f"Journal event {event_id} cannot be changed"
                             )
@@ -498,10 +655,12 @@ class GrowAsistStore:
                             _json_text(event),
                         ),
                     )
+                    existing_event_checksums[event_id] = event_checksum
 
                 saved_at = utc_now()
-                payload = _json_text(incoming)
-                checksum = journal_checksum(incoming)
+                stored_doc = self._dehydrate_for_storage(incoming)
+                payload = _json_text(stored_doc)
+                checksum = journal_checksum(stored_doc)
                 cursor = connection.execute(
                     """
                     INSERT INTO state_revisions(created_at, checksum, payload)
@@ -523,11 +682,28 @@ class GrowAsistStore:
                     """,
                     (revision, saved_at, checksum, payload),
                 )
+                connection.execute(
+                    """
+                    DELETE FROM state_revisions
+                    WHERE revision NOT IN (
+                        SELECT revision FROM state_revisions
+                        ORDER BY revision DESC
+                        LIMIT ?
+                    )
+                    """,
+                    (MAX_STATE_REVISIONS,),
+                )
                 connection.commit()
             except Exception:
                 connection.rollback()
                 raise
-        return deepcopy(incoming)
+        synced = self._apply_workspace_sync(_copy_state(incoming))
+        with self._cache_lock:
+            self._cached_revision = revision
+            self._cached_checksum = checksum
+            self._cached_state = synced
+            self._initialized = True
+        return _copy_state(incoming)
 
     def import_home_assistant_export(
         self, export: dict[str, Any]

@@ -117,7 +117,7 @@ export interface DosingPump {
 export interface JournalEntry {
   id: string;
   date: string;
-  type: "note" | "measurement" | "dose" | "photo" | "stage";
+  type: "note" | "measurement" | "dose" | "photo" | "stage" | "alarm";
   title: string;
   detail: string;
   author: string;
@@ -318,4 +318,8 @@ export interface GrowOsState {
   profiles: GrowProfileItem[];
   chart24h: ChartPoint[];
   dreoRawHumidity?: number;
+  counts?: {
+    i2cEnrolled: number;
+    iotEnrolled: number;
+  };
 }

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Activity, Loader2 } from "lucide-react";
 import { apiGet } from "../api/client";
 import type { GrowOsState } from "../types";
+import type { ChartsMap } from "./InlineMetricChart";
 
 interface ChannelInfo {
   deviceId: string;
@@ -12,12 +13,9 @@ interface ChannelInfo {
   value: number | null;
 }
 
-interface ChartPointRaw {
+interface ChartPointSimple {
   timestamp: number;
-  min: number;
-  max: number;
   value: number;
-  count: number;
 }
 
 const COLOR_MAP: Record<string, string> = {
@@ -34,37 +32,14 @@ const COLOR_MAP: Record<string, string> = {
 
 function SingleChannelChart({
   ch,
-  hours,
-  token,
+  points,
+  loading,
 }: {
   ch: ChannelInfo;
-  hours: number;
-  token: string;
+  points: ChartPointSimple[];
+  loading: boolean;
 }) {
-  const [points, setPoints] = useState<ChartPointRaw[]>([]);
-  const [loading, setLoading] = useState(true);
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    const url = `/api/v1/telemetry/chart?device_id=${encodeURIComponent(ch.deviceId)}&channel_id=${encodeURIComponent(ch.channelId)}&hours=${hours}&points=72`;
-    apiGet<{ points?: Array<ChartPointRaw | null> }>(url, token)
-      .then((res) => {
-        if (cancelled) return;
-        const valid = (res?.points || []).filter((p): p is ChartPointRaw => p !== null && typeof p.value === "number");
-        setPoints(valid);
-      })
-      .catch(() => {
-        if (!cancelled) setPoints([]);
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [ch.deviceId, ch.channelId, hours, token]);
 
   const color = COLOR_MAP[ch.channelId.toLowerCase()] || "#34d399";
   const fmtTime = (ts: number) => {
@@ -73,8 +48,8 @@ function SingleChannelChart({
   };
 
   const active = hoverIdx !== null && points[hoverIdx] ? points[hoverIdx] : points[points.length - 1];
-  const minVal = points.length ? Math.min(...points.map((p) => p.min ?? p.value)) : null;
-  const maxVal = points.length ? Math.max(...points.map((p) => p.max ?? p.value)) : null;
+  const minVal = points.length ? Math.min(...points.map((p) => p.value)) : null;
+  const maxVal = points.length ? Math.max(...points.map((p) => p.value)) : null;
 
   const width = 460;
   const height = 110;
@@ -153,12 +128,46 @@ function SingleChannelChart({
   );
 }
 
-export function ChannelChartsGrid({ data, token }: { data: GrowOsState; token: string }) {
+export function ChannelChartsGrid({
+  data,
+  token,
+  chartsMap = {},
+}: {
+  data: GrowOsState;
+  token: string;
+  chartsMap?: ChartsMap;
+}) {
   const [hours, setHours] = useState<number>(24);
+  const [customCharts, setCustomCharts] = useState<ChartsMap>({});
+  const [loading, setLoading] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (hours === 24) {
+      setLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setLoading(true);
+    apiGet<{ charts?: ChartsMap }>(`/api/v1/telemetry/charts?hours=${hours}&points=72`, token)
+      .then((res) => {
+        if (!cancelled) setCustomCharts(res?.charts || {});
+      })
+      .catch(() => {
+        if (!cancelled) setCustomCharts({});
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [hours, token]);
 
   if (data.sensorChannels.length === 0) {
     return null;
   }
+
+  const activeMap = hours === 24 ? chartsMap : customCharts;
 
   return (
     <div style={{ display: "grid", gap: 12 }}>
@@ -189,14 +198,17 @@ export function ChannelChartsGrid({ data, token }: { data: GrowOsState; token: s
       </div>
 
       <div className="grid-equal-2">
-        {data.sensorChannels.map((ch) => (
-          <SingleChannelChart
-            key={`${ch.deviceId}:${ch.channelId}`}
-            ch={ch}
-            hours={hours}
-            token={token}
-          />
-        ))}
+        {data.sensorChannels.map((ch) => {
+          const key = `${ch.deviceId}:${ch.channelId}`;
+          return (
+            <SingleChannelChart
+              key={key}
+              ch={ch}
+              points={activeMap[key] || []}
+              loading={loading}
+            />
+          );
+        })}
       </div>
     </div>
   );

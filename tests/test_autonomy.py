@@ -146,8 +146,9 @@ def test_light_and_climate_automation_hysteresis_and_manual_override(tmp_path, m
 def test_dosing_automation_interlocks_budget_and_estop(tmp_path, monkeypatch):
     service = _setup_service(tmp_path)
     state = service.store.load_state()
-    ph_down_id = next(iter(state["nutrient_inventory"]["records"]))
-    state["nutrient_inventory"]["records"][ph_down_id].update({"category": "ph", "ph_direction": "down", "name": "pH Down"})
+    records = state["nutrient_inventory"]["records"]
+    ph_down_id = "ph_down" if "ph_down" in records else next(iter(records))
+    records[ph_down_id].update({"category": "ph", "ph_direction": "down", "name": "pH Down"})
     state["hardware"]["device_assignments"] = [{
         "address": 0x40,
         "driver": "waveshare_motor_hat",

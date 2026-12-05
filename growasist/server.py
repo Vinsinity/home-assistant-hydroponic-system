@@ -17,6 +17,17 @@ from custom_components.hydroponic_system.journal import active_cultivation
 
 from . import __version__, build_info
 from .auth import AuthManager, has_role
+from .dto import (
+    build_automation_dto,
+    build_cockpit_dto,
+    build_grow_dto,
+    build_iot_devices_dto,
+    build_journal_entries_dto,
+    build_local_devices_dto,
+    build_nutrients_catalog_dto,
+    build_plants_catalog_dto,
+    build_profiles_dto,
+)
 from .service import GrowAsistService
 from .storage import GrowAsistStore
 from .ws import accept_websocket, poll_ws_control, send_ws_close, send_ws_text
@@ -200,6 +211,52 @@ def build_handler(
                         return
                     self._send_json(HTTPStatus.OK, {"users": auth.list_users()})
                     return
+                if path == "/api/v1/views/cockpit":
+                    self._send_json(HTTPStatus.OK, build_cockpit_dto(application))
+                    return
+                if path == "/api/v1/views/grow":
+                    self._send_json(HTTPStatus.OK, build_grow_dto(application))
+                    return
+                if path == "/api/v1/journal/entries":
+                    self._send_json(
+                        HTTPStatus.OK,
+                        build_journal_entries_dto(
+                            store.peek_state(),
+                            category=query.get("category", "all"),
+                            limit=int(query.get("limit", 30)),
+                            offset=int(query.get("offset", 0)),
+                        ),
+                    )
+                    return
+                if path == "/api/v1/views/automation":
+                    self._send_json(HTTPStatus.OK, build_automation_dto(application))
+                    return
+                if path == "/api/v1/views/local-devices":
+                    self._send_json(HTTPStatus.OK, build_local_devices_dto(application))
+                    return
+                if path == "/api/v1/views/iot-devices":
+                    self._send_json(HTTPStatus.OK, build_iot_devices_dto(application))
+                    return
+                if path == "/api/v1/views/profiles":
+                    self._send_json(HTTPStatus.OK, build_profiles_dto(store.peek_state()))
+                    return
+                if path == "/api/v1/catalogs/plants":
+                    self._send_json(HTTPStatus.OK, build_plants_catalog_dto(store.peek_state()))
+                    return
+                if path == "/api/v1/catalogs/nutrients":
+                    self._send_json(HTTPStatus.OK, build_nutrients_catalog_dto(store.peek_state()))
+                    return
+                if path == "/api/v1/telemetry/charts":
+                    self._send_json(
+                        HTTPStatus.OK,
+                        {
+                            "charts": application.all_charts(
+                                hours=float(query.get("hours", 24)),
+                                points=int(query.get("points", 72)),
+                            )
+                        },
+                    )
+                    return
                 if path == "/api/v1/catalogs":
                     self._send_json(HTTPStatus.OK, application.catalogs())
                     return
@@ -222,7 +279,7 @@ def build_handler(
                     self._send_json(HTTPStatus.OK, boot)
                     return
                 if path == "/api/v1/system":
-                    self._send_json(HTTPStatus.OK, _system_summary(store.load_state()))
+                    self._send_json(HTTPStatus.OK, _system_summary(store.peek_state()))
                     return
                 if path == "/api/v1/journal/export":
                     self._send_json(HTTPStatus.OK, store.export_journal())
@@ -290,28 +347,47 @@ def build_handler(
                     import time
                     hours = float(query.get("hours", 24))
                     points = int(query.get("points", 48))
-                    charts = application.all_charts(hours=hours, points=points)
-                    cockpit = application.cockpit_snapshot()
+                    st = store.peek_state()
+                    rows = application.latest_readings(st)
+                    cockpit_dto = build_cockpit_dto(application, st, rows)
+                    # Frame 1: Instant lean cockpit DTO (~4.5 KB, < 10 ms)
                     send_ws_text(
                         self.connection,
-                        json.dumps({"type": "snapshot", "charts": charts, "cockpit": cockpit}, separators=(",", ":")),
+                        json.dumps({"type": "cockpit", "data": cockpit_dto}, ensure_ascii=False, separators=(",", ":")),
                     )
+                    # Frame 2: C-level SQL batch 24h charts (~18 KB, < 50 ms)
+                    charts = application.all_charts(hours=hours, points=points, readings=rows)
+                    send_ws_text(
+                        self.connection,
+                        json.dumps({"type": "charts", "charts": charts}, ensure_ascii=False, separators=(",", ":")),
+                    )
+                    # Live 10s ticks: lean cockpit DTO + valid sensor point deltas
                     while poll_ws_control(self.connection, timeout=10.0):
-                        cockpit = application.cockpit_snapshot()
-                        readings = [
+                        st = store.peek_state()
+                        rows = application.latest_readings(st)
+                        cockpit_dto = build_cockpit_dto(application, st, rows)
+                        point_deltas = [
                             {
                                 "device_id": r.get("device_id"),
                                 "channel_id": r.get("channel_id"),
                                 "value": r.get("value"),
-                                "quality": r.get("quality"),
                             }
-                            for r in (cockpit.get("readings") or [])
-                            if r.get("kind", "sensor") == "sensor" and r.get("quality") == "valid"
+                            for r in rows
+                            if r.get("kind", "sensor") == "sensor"
+                            and r.get("quality") == "valid"
+                            and isinstance(r.get("value"), (int, float))
+                            and not isinstance(r.get("value"), bool)
                         ]
                         send_ws_text(
                             self.connection,
                             json.dumps(
-                                {"type": "tick", "timestamp": int(time.time()), "cockpit": cockpit, "readings": readings},
+                                {
+                                    "type": "tick",
+                                    "timestamp": int(time.time()),
+                                    "data": cockpit_dto,
+                                    "points": point_deltas,
+                                },
+                                ensure_ascii=False,
                                 separators=(",", ":"),
                             ),
                         )
@@ -415,6 +491,7 @@ def build_handler(
                 "/api/v1/automation/estop",
                 "/api/v1/automation/evaluate",
                 "/api/v1/dosing/test",
+                "/api/v1/dosing/assign-fluid",
                 "/api/v1/dosing/calibration/start",
                 "/api/v1/dosing/calibration/complete",
                 "/api/v1/dosing/atlas",
@@ -468,6 +545,7 @@ def build_handler(
                     "/api/v1/network/enroll": application.enroll_network_device,
                     "/api/v1/network/remove": application.remove_network_device,
                     "/api/v1/dosing/test": application.test_pump,
+                    "/api/v1/dosing/assign-fluid": application.assign_pump_fluid,
                     "/api/v1/dosing/calibration/start": application.start_pump_calibration,
                     "/api/v1/dosing/calibration/complete": application.complete_pump_calibration,
                     "/api/v1/settings/growing-area": lambda p: application.tracking_operation("save_settings", p),
