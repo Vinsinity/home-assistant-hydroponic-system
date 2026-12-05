@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { AlertOctagon, FlaskConical, Play, Plus, ShieldCheck, Sliders, Sun, Trash2 } from "lucide-react";
+import { AlertOctagon, FlaskConical, Play, Plus, ShieldCheck, Sliders, Sparkles, Sun, Trash2 } from "lucide-react";
 import type { DosingPump, GrowOsState } from "../types";
 import { ActionModal } from "../components/ActionModal";
 
@@ -103,6 +103,71 @@ export function AutomationView({
                 }}
               >
                 {data.photoperiodText}
+              </button>
+              <button
+                className="btn btn-sm"
+                onClick={() => {
+                  const existing = Array.isArray(data.automationConfig?.rawRules)
+                    ? [...data.automationConfig.rawRules]
+                    : [];
+                  const humMetric = data.metrics.find((m) => m.key === "humidity");
+                  const tempMetric = data.metrics.find((m) => m.key === "air_temperature");
+                  const targetHum = Number(humMetric?.target_ideal ?? 58);
+                  const targetTemp = Number(tempMetric?.target_ideal ?? 25);
+
+                  const humSwitch = data.switches.find(
+                    (s) =>
+                      s.role === "humidifier" ||
+                      s.name.toLowerCase().includes("nem") ||
+                      s.name.toLowerCase().includes("dreo")
+                  );
+                  const acSwitch = data.switches.find(
+                    (s) =>
+                      s.name.toLowerCase().includes("klima") ||
+                      s.name.toLowerCase().includes("baymak") ||
+                      s.name.toLowerCase().includes("ac")
+                  );
+
+                  const generated: any[] = [];
+                  if (humSwitch && !existing.some((r: any) => r.target_device_id === humSwitch.id)) {
+                    generated.push({
+                      id: `rule_hum_${Date.now()}`,
+                      name: `${humSwitch.name} · Profil Nem Kontrolü`,
+                      enabled: true,
+                      source_metric: "humidity",
+                      mode: "below_on",
+                      on_threshold: Math.max(20, Number((targetHum - 3).toFixed(1))),
+                      off_threshold: Math.min(90, Number((targetHum + 2).toFixed(1))),
+                      target_device_id: humSwitch.id,
+                      target_channel_id: humSwitch.channelId || "switch",
+                      min_dwell_seconds: 60,
+                      fail_safe: "off",
+                      respect_photoperiod: "always",
+                    });
+                  }
+                  if (acSwitch && !existing.some((r: any) => r.target_device_id === acSwitch.id)) {
+                    generated.push({
+                      id: `rule_temp_${Date.now() + 1}`,
+                      name: `${acSwitch.name} · Profil Sıcaklık Kontrolü`,
+                      enabled: true,
+                      source_metric: "air_temperature",
+                      mode: "above_on",
+                      on_threshold: Number((targetTemp + 1.5).toFixed(1)),
+                      off_threshold: Number((targetTemp - 0.5).toFixed(1)),
+                      target_device_id: acSwitch.id,
+                      target_channel_id: acSwitch.channelId || "switch",
+                      min_dwell_seconds: 120,
+                      fail_safe: "off",
+                      respect_photoperiod: "always",
+                    });
+                  }
+                  if (generated.length > 0) {
+                    onSaveAutomationConfig({ climate_rules: [...existing, ...generated] });
+                  }
+                }}
+                title="Aktif profil hedeflerine göre nemlendirici ve klima kurallarını otomatik oluştur"
+              >
+                <Sparkles size={12} /> Profilden Oluştur
               </button>
               <button
                 className="btn btn-sm btn-primary"
