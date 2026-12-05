@@ -19,6 +19,7 @@ from . import __version__, build_info
 from .auth import AuthManager, has_role
 from .service import GrowAsistService
 from .storage import GrowAsistStore
+from .ws import accept_websocket, poll_ws_control, send_ws_close, send_ws_text
 
 
 def _system_summary(state: dict[str, Any]) -> dict[str, Any]:
@@ -281,6 +282,32 @@ def build_handler(
                     return
                 if path == "/api/v1/cockpit":
                     self._send_json(HTTPStatus.OK, application.cockpit_snapshot())
+                    return
+                if path == "/api/v1/ws/charts":
+                    if not accept_websocket(self):
+                        self._send_json(HTTPStatus.BAD_REQUEST, {"error": "WebSocket upgrade required"})
+                        return
+                    import time
+                    hours = float(query.get("hours", 24))
+                    points = int(query.get("points", 48))
+                    charts = application.all_charts(hours=hours, points=points)
+                    send_ws_text(self.connection, json.dumps({"type": "snapshot", "charts": charts}, separators=(",", ":")))
+                    while poll_ws_control(self.connection, timeout=15.0):
+                        readings = [
+                            {
+                                "device_id": r.get("device_id"),
+                                "channel_id": r.get("channel_id"),
+                                "value": r.get("value"),
+                                "quality": r.get("quality"),
+                            }
+                            for r in application.latest_readings()
+                            if r.get("kind", "sensor") == "sensor" and r.get("quality") == "valid"
+                        ]
+                        send_ws_text(
+                            self.connection,
+                            json.dumps({"type": "tick", "timestamp": int(time.time()), "readings": readings}, separators=(",", ":")),
+                        )
+                    send_ws_close(self.connection)
                     return
                 if path == "/api/v1/events":
                     import time

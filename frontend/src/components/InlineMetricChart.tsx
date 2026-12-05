@@ -1,11 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { apiGet } from "../api/client";
+import { useEffect, useMemo, useState } from "react";
 import type { GrowOsState } from "../types";
 
-interface ChartPointRaw {
+export interface ChartPointRaw {
   timestamp: number;
   value: number;
 }
+
+export type ChartsMap = Record<string, ChartPointRaw[]>;
 
 interface SeriesData {
   id: string;
@@ -43,198 +44,136 @@ function matchChannels(metricKey: string, channels: GrowOsState["sensorChannels"
   });
 }
 
-export function InlineMetricChart({
-  metricKey,
-  sensorChannels,
-  token,
-}: {
-  metricKey: string;
-  sensorChannels: GrowOsState["sensorChannels"];
-  token: string;
-}) {
-  const matched = useMemo(() => matchChannels(metricKey, sensorChannels), [metricKey, sensorChannels]);
-  const channelSig = matched.map((m) => `${m.deviceId}:${m.channelId}`).join("|");
-  const tempHumSig = useMemo(() => {
-    if (metricKey !== "vpd") return "";
-    return [
-      ...matchChannels("air_temperature", sensorChannels),
-      ...matchChannels("humidity", sensorChannels),
-    ]
-      .map((m) => `${m.deviceId}:${m.channelId}`)
-      .join("|");
-  }, [metricKey, sensorChannels]);
-  const [seriesList, setSeriesList] = useState<SeriesData[]>([]);
-  const matchedRef = useRef(matched);
-  matchedRef.current = matched;
-  const channelsRef = useRef(sensorChannels);
-  channelsRef.current = sensorChannels;
+/** Single persistent WebSocket for all live 24h charts in Cockpit. */
+export function useChartsWebSocket(token: string): ChartsMap {
+  const [chartsMap, setChartsMap] = useState<ChartsMap>({});
 
   useEffect(() => {
     if (!token) {
-      setSeriesList([]);
+      setChartsMap({});
       return;
     }
-    let cancelled = false;
+    let closed = false;
+    let ws: WebSocket | null = null;
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 
-    if (metricKey === "vpd") {
-      const tempChs = matchChannels("air_temperature", channelsRef.current);
-      const humChs = matchChannels("humidity", channelsRef.current);
-      if (tempChs.length === 0 || humChs.length === 0) {
-        setSeriesList([]);
-        return;
-      }
-      Promise.all([
-        Promise.all(
-          tempChs.map((ch) =>
-            apiGet<{ points?: Array<ChartPointRaw | null> }>(
-              `/api/v1/telemetry/chart?device_id=${encodeURIComponent(ch.deviceId)}&channel_id=${encodeURIComponent(ch.channelId)}&hours=24&points=48`,
-              token
-            ).catch(() => ({ points: [] }))
-          )
-        ),
-        Promise.all(
-          humChs.map((ch) =>
-            apiGet<{ points?: Array<ChartPointRaw | null> }>(
-              `/api/v1/telemetry/chart?device_id=${encodeURIComponent(ch.deviceId)}&channel_id=${encodeURIComponent(ch.channelId)}&hours=24&points=48`,
-              token
-            ).catch(() => ({ points: [] }))
-          )
-        ),
-      ]).then(([tempRes, humRes]) => {
-        if (cancelled) return;
-        const buckets = new Map<number, { temps: number[]; hums: number[] }>();
-        const addBucket = (ts: number, kind: "temps" | "hums", val: number) => {
-          const key = Math.round(ts / 900) * 900;
-          const b = buckets.get(key) || { temps: [], hums: [] };
-          b[kind].push(val);
-          buckets.set(key, b);
-        };
-        tempRes.forEach((r) =>
-          (r?.points || []).forEach((p) => {
-            if (p && typeof p.value === "number" && Number.isFinite(p.value)) {
-              addBucket(p.timestamp, "temps", p.value);
-            }
-          })
-        );
-        humRes.forEach((r) =>
-          (r?.points || []).forEach((p) => {
-            if (p && typeof p.value === "number" && Number.isFinite(p.value)) {
-              addBucket(p.timestamp, "hums", p.value);
-            }
-          })
-        );
-        const vpdPoints: ChartPointRaw[] = Array.from(buckets.entries())
-          .sort((a, b) => a[0] - b[0])
-          .filter(([, b]) => b.temps.length > 0 && b.hums.length > 0)
-          .map(([ts, b]) => {
-            const t = b.temps.reduce((a, c) => a + c, 0) / b.temps.length;
-            const rh = b.hums.reduce((a, c) => a + c, 0) / b.hums.length;
-            const svp = 0.6108 * Math.exp((17.27 * t) / (t + 237.3));
-            const vpd = Number((svp * (1 - rh / 100)).toFixed(2));
-            return { timestamp: ts, value: vpd };
-          });
-        setSeriesList(
-          vpdPoints.length > 0
-            ? [
-                {
-                  id: "vpd:computed",
-                  label: "Hesaplanan VPD",
-                  color: "#34d399",
-                  latest: vpdPoints[vpdPoints.length - 1].value,
-                  points: vpdPoints,
-                },
-              ]
-            : []
-        );
-      });
-      return () => {
-        cancelled = true;
-      };
-    }
+    const connect = () => {
+      if (closed) return;
+      const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+      const url = `${proto}//${window.location.host}/api/v1/ws/charts?hours=24&points=48&token=${encodeURIComponent(token)}`;
+      ws = new WebSocket(url);
 
-    const currentMatched = matchedRef.current;
-    if (currentMatched.length === 0) {
-      setSeriesList([]);
-      return;
-    }
-    Promise.all(
-      currentMatched.map(async (ch, idx) => {
+      ws.onmessage = (ev) => {
         try {
-          const url = `/api/v1/telemetry/chart?device_id=${encodeURIComponent(ch.deviceId)}&channel_id=${encodeURIComponent(ch.channelId)}&hours=24&points=48`;
-          const res = await apiGet<{ points?: Array<ChartPointRaw | null> }>(url, token);
-          const valid = (res?.points || []).filter(
-            (p): p is ChartPointRaw => p !== null && typeof p.value === "number" && Number.isFinite(p.value)
-          );
-          return {
-            id: `${ch.deviceId}:${ch.channelId}`,
-            label: ch.deviceName,
-            color: SERIES_COLORS[idx % SERIES_COLORS.length],
-            latest: valid.length > 0 ? valid[valid.length - 1].value : ch.value,
-            points: valid,
-          };
+          const msg = JSON.parse(ev.data);
+          if (msg?.type === "snapshot" && msg.charts && typeof msg.charts === "object") {
+            setChartsMap(msg.charts);
+          } else if (msg?.type === "tick" && Array.isArray(msg.readings)) {
+            const ts = Number(msg.timestamp || Math.floor(Date.now() / 1000));
+            setChartsMap((prev) => {
+              const next: ChartsMap = { ...prev };
+              for (const r of msg.readings) {
+                if (typeof r?.value !== "number" || !Number.isFinite(r.value)) continue;
+                const key = `${r.device_id}:${r.channel_id}`;
+                const arr = next[key] || [];
+                const last = arr[arr.length - 1];
+                if (!last || ts - last.timestamp >= 25) {
+                  next[key] = [...arr.slice(-47), { timestamp: ts, value: r.value }];
+                }
+              }
+              return next;
+            });
+          }
         } catch {
-          return {
-            id: `${ch.deviceId}:${ch.channelId}`,
-            label: ch.deviceName,
-            color: SERIES_COLORS[idx % SERIES_COLORS.length],
-            latest: ch.value,
-            points: [],
-          };
+          // ignore malformed ws message
         }
-      })
-    ).then((results) => {
-      if (!cancelled) setSeriesList(results);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [channelSig, tempHumSig, metricKey, token]);
+      };
 
-  // Append live SSE values in-memory without re-fetching chart history.
-  useEffect(() => {
-    if (seriesList.length === 0) return;
-    const nowSec = Math.floor(Date.now() / 1000);
+      ws.onclose = () => {
+        if (!closed) {
+          reconnectTimer = setTimeout(connect, 3000);
+        }
+      };
+    };
+
+    connect();
+    return () => {
+      closed = true;
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      if (ws) ws.close();
+    };
+  }, [token]);
+
+  return chartsMap;
+}
+
+export function InlineMetricChart({
+  metricKey,
+  sensorChannels,
+  chartsMap,
+}: {
+  metricKey: string;
+  sensorChannels: GrowOsState["sensorChannels"];
+  chartsMap: ChartsMap;
+}) {
+  const seriesList: SeriesData[] = useMemo(() => {
     if (metricKey === "vpd") {
-      const temps = matchChannels("air_temperature", sensorChannels)
-        .map((c) => c.value)
-        .filter((v): v is number => typeof v === "number" && Number.isFinite(v));
-      const hums = matchChannels("humidity", sensorChannels)
-        .map((c) => c.value)
-        .filter((v): v is number => typeof v === "number" && Number.isFinite(v));
-      if (temps.length === 0 || hums.length === 0) return;
-      const t = temps.reduce((a, b) => a + b, 0) / temps.length;
-      const rh = hums.reduce((a, b) => a + b, 0) / hums.length;
-      const svp = 0.6108 * Math.exp((17.27 * t) / (t + 237.3));
-      const vpd = Number((svp * (1 - rh / 100)).toFixed(2));
-      setSeriesList((prev) =>
-        prev.map((s) => {
-          const last = s.points[s.points.length - 1];
-          const nextPts =
-            !last || nowSec - last.timestamp >= 30
-              ? [...s.points.slice(-47), { timestamp: nowSec, value: vpd }]
-              : s.points;
-          return { ...s, latest: vpd, points: nextPts };
-        })
-      );
-      return;
+      const tempChs = matchChannels("air_temperature", sensorChannels);
+      const humChs = matchChannels("humidity", sensorChannels);
+      if (tempChs.length === 0 || humChs.length === 0) return [];
+      const buckets = new Map<number, { temps: number[]; hums: number[] }>();
+      const addBucket = (ts: number, kind: "temps" | "hums", val: number) => {
+        const key = Math.round(ts / 900) * 900;
+        const b = buckets.get(key) || { temps: [], hums: [] };
+        b[kind].push(val);
+        buckets.set(key, b);
+      };
+      tempChs.forEach((ch) => {
+        const pts = chartsMap[`${ch.deviceId}:${ch.channelId}`] || [];
+        pts.forEach((p) => addBucket(p.timestamp, "temps", p.value));
+      });
+      humChs.forEach((ch) => {
+        const pts = chartsMap[`${ch.deviceId}:${ch.channelId}`] || [];
+        pts.forEach((p) => addBucket(p.timestamp, "hums", p.value));
+      });
+      const vpdPoints: ChartPointRaw[] = Array.from(buckets.entries())
+        .sort((a, b) => a[0] - b[0])
+        .filter(([, b]) => b.temps.length > 0 && b.hums.length > 0)
+        .map(([ts, b]) => {
+          const t = b.temps.reduce((a, c) => a + c, 0) / b.temps.length;
+          const rh = b.hums.reduce((a, c) => a + c, 0) / b.hums.length;
+          const svp = 0.6108 * Math.exp((17.27 * t) / (t + 237.3));
+          return { timestamp: ts, value: Number((svp * (1 - rh / 100)).toFixed(2)) };
+        });
+      return vpdPoints.length > 0
+        ? [
+            {
+              id: "vpd:computed",
+              label: "Hesaplanan VPD",
+              color: "#34d399",
+              latest: vpdPoints[vpdPoints.length - 1].value,
+              points: vpdPoints,
+            },
+          ]
+        : [];
     }
-    setSeriesList((prev) =>
-      prev.map((s) => {
-        const ch = sensorChannels.find((c) => `${c.deviceId}:${c.channelId}` === s.id);
-        if (!ch || typeof ch.value !== "number" || !Number.isFinite(ch.value)) return s;
-        const last = s.points[s.points.length - 1];
-        const nextPts =
-          !last || nowSec - last.timestamp >= 30
-            ? [...s.points.slice(-47), { timestamp: nowSec, value: ch.value }]
-            : s.points;
-        return { ...s, latest: ch.value, points: nextPts };
-      })
-    );
-  }, [sensorChannels, metricKey]);
+
+    const matched = matchChannels(metricKey, sensorChannels);
+    return matched.map((ch, idx) => {
+      const pts = chartsMap[`${ch.deviceId}:${ch.channelId}`] || [];
+      return {
+        id: `${ch.deviceId}:${ch.channelId}`,
+        label: ch.deviceName,
+        color: SERIES_COLORS[idx % SERIES_COLORS.length],
+        latest: ch.value !== null ? ch.value : pts.length > 0 ? pts[pts.length - 1].value : null,
+        points: pts,
+      };
+    });
+  }, [metricKey, sensorChannels, chartsMap]);
+
+  if (seriesList.length === 0) return null;
 
   const nonEmpty = seriesList.filter((s) => s.points.length > 1);
-  if (matched.length === 0 && metricKey !== "vpd") return null;
-
   const width = 260;
   const height = 52;
   const padX = 2;

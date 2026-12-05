@@ -67,6 +67,36 @@ class GrowFeatures:
         state = self.store.load_state() if state is None else state
         return self.telemetry.latest(device_ids=self._device_ids(state))
 
+    def all_charts(self, hours: float = 24.0, points: int = 48) -> dict[str, list[dict]]:
+        """Return 24h chart series keyed by 'device_id:channel_id' for all active sensor channels."""
+        readings = self.latest_readings()
+        charts: dict[str, list[dict]] = {}
+        skip = {"mode", "fan_speed", "target_temperature", "target_humidity", "mist_level", "salinity", "specific_gravity"}
+        for row in readings:
+            if row.get("kind", "sensor") != "sensor":
+                continue
+            dev_id = str(row.get("device_id") or "")
+            ch_id = str(row.get("channel_id") or "")
+            if not dev_id or not ch_id:
+                continue
+            ch_low = ch_id.lower()
+            if ch_low in skip or ch_low == "brightness" or ch_low.endswith(".brightness"):
+                continue
+            key = f"{dev_id}:{ch_id}"
+            if key in charts:
+                continue
+            try:
+                res = self.telemetry.chart(device_id=dev_id, channel_id=ch_id, hours=hours, points=points)
+                pts = [
+                    {"timestamp": p["timestamp"], "value": p["value"]}
+                    for p in (res.get("points") or [])
+                    if p is not None and isinstance(p.get("value"), (int, float))
+                ]
+                charts[key] = pts
+            except Exception:
+                charts[key] = []
+        return charts
+
     def save_probe_setup(self, payload):
         # Old browser tabs must not revive a retired override of instrument data.
         raise ValueError("Prob kullanım yeri seçimi kaldırıldı. Sayfayı yenileyin; cihaz ayarları Yerel donanımda.")
