@@ -29,6 +29,7 @@ import { CockpitView } from "./views/CockpitView";
 import type { ChartsMap } from "./components/InlineMetricChart";
 import { GrowView } from "./views/GrowView";
 import { AutomationView } from "./views/AutomationView";
+import { DosingView } from "./views/DosingView";
 import { MonitoringView } from "./views/MonitoringView";
 import { LocalDevicesView } from "./views/LocalDevicesView";
 import { IoTDevicesView } from "./views/IoTDevicesView";
@@ -43,7 +44,8 @@ import { OnboardingModal } from "./components/OnboardingModal";
 const NAV_ITEMS: Array<{ id: NavSection; label: string; icon: typeof Gauge }> = [
   { id: "cockpit", label: "Kokpit", icon: Gauge },
   { id: "grow", label: "Yetiştirme", icon: BookOpen },
-  { id: "automation", label: "Otomasyon & Dozaj", icon: FlaskConical },
+  { id: "automation", label: "Otomasyon", icon: Sparkles },
+  { id: "dosing", label: "Dozaj", icon: FlaskConical },
   { id: "monitoring", label: "İzleme", icon: Activity },
   { id: "local", label: "Yerel Cihazlar", icon: Cpu },
   { id: "iot", label: "IoT Cihazları", icon: Wifi },
@@ -120,6 +122,7 @@ function parseRoute(pathname: string): AppRoute {
   const section: NavSection =
     first === "grow" ||
     first === "automation" ||
+    first === "dosing" ||
     first === "monitoring" ||
     first === "local" ||
     first === "iot" ||
@@ -143,6 +146,7 @@ function buildPath(section: NavSection, subtab?: string): string {
   if (
     section === "cockpit" ||
     section === "automation" ||
+    section === "dosing" ||
     section === "local" ||
     section === "iot" ||
     section === "genetics" ||
@@ -390,7 +394,7 @@ export function App() {
     }
     if (section === "grow") {
       void refreshGrow(token).catch(() => {});
-    } else if (section === "automation") {
+    } else if (section === "automation" || section === "dosing") {
       void refreshAutomation(token).catch(() => {});
     } else if (section === "local") {
       void refreshLocal(token).catch(() => {});
@@ -687,8 +691,12 @@ export function App() {
       subtitle: "Kronolojik kayıtlar, bitki konumları ve fotoğraf arşivi",
     },
     automation: {
-      title: "Otomasyon & Dozaj Güvenliği",
-      subtitle: "Işık takvimi, VPD kuralları ve EZO-PMP günlük dozaj bütçesi",
+      title: "Otomasyon & Güvenlik",
+      subtitle: "Otonom motor, ışık takvimi ve iklim histerezis kuralları",
+    },
+    dosing: {
+      title: "Dozaj & Kalibrasyon",
+      subtitle: "Motor HAT / EZO-PMP pompa kanalları, besin ataması ve 2 aşamalı kalibrasyon",
     },
     monitoring: {
       title: "İzleme & Kameralar",
@@ -956,6 +964,11 @@ export function App() {
                   showToast(err?.message || "Kural güncellenemedi.");
                 }
               }}
+            />
+          )}
+          {section === "dosing" && (
+            <DosingView
+              data={state}
               onDosePump={async (pump, ml) => {
                 try {
                   if (pump.address !== undefined && pump.channelId) {

@@ -2,6 +2,7 @@ export type NavSection =
   | "cockpit"
   | "grow"
   | "automation"
+  | "dosing"
   | "monitoring"
   | "local"
   | "iot"
