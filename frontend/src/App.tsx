@@ -31,6 +31,7 @@ import { MonitoringView } from "./views/MonitoringView";
 import { LocalDevicesView } from "./views/LocalDevicesView";
 import { IoTDevicesView } from "./views/IoTDevicesView";
 import { LibraryView } from "./views/LibraryView";
+import { ProfileEditorView } from "./views/ProfileEditorView";
 import { OnboardingModal } from "./components/OnboardingModal";
 
 const NAV_ITEMS: Array<{ id: NavSection; label: string; icon: typeof Gauge }> = [
@@ -99,12 +100,14 @@ interface AppRoute {
   growTab: "journal" | "plants" | "photos";
   monitoringTab: "telemetry" | "devices";
   libraryTab: "genetics" | "nutrients" | "profiles" | "area";
+  profileId?: string;
 }
 
 function parseRoute(pathname: string): AppRoute {
   const parts = pathname.replace(/^\/+|\/+$/g, "").split("/").filter(Boolean);
   const first = parts[0] || "cockpit";
   const second = parts[1] || "";
+  const third = parts[2] || "";
 
   const section: NavSection =
     first === "grow" || first === "automation" || first === "monitoring" || first === "local" || first === "iot" || first === "library"
@@ -116,8 +119,9 @@ function parseRoute(pathname: string): AppRoute {
   const monitoringTab = second === "devices" ? "devices" : "telemetry";
   const libraryTab =
     second === "nutrients" || second === "profiles" || second === "area" ? second : "genetics";
+  const profileId = section === "library" && libraryTab === "profiles" && third ? decodeURIComponent(third) : undefined;
 
-  return { section, growTab, monitoringTab, libraryTab };
+  return { section, growTab, monitoringTab, libraryTab, profileId };
 }
 
 function buildPath(section: NavSection, subtab?: string): string {
@@ -1117,7 +1121,44 @@ export function App() {
               }}
             />
           )}
-          {section === "library" && (
+          {section === "library" && route.libraryTab === "profiles" && route.profileId ? (
+            <ProfileEditorView
+              isNew={route.profileId === "new"}
+              profile={
+                route.profileId === "new"
+                  ? undefined
+                  : state.profiles.find((p) => p.id === route.profileId)
+              }
+              hasActiveCycle={state.hasActiveCycle}
+              onBack={() => navigate("library", "profiles")}
+              onSave={async (profileId, values) => {
+                try {
+                  await apiPost("/api/v1/grow-profiles", { profile_id: profileId, values }, token);
+                  await Promise.all([
+                    refreshProfiles(token),
+                    state.hasActiveCycle ? refreshCockpit(token) : Promise.resolve(),
+                  ]);
+                  showToast(`"${values.name}" profili kaydedildi.`);
+                } catch (err: any) {
+                  showToast(err?.message || "Profil kaydedilemedi.");
+                  throw err;
+                }
+              }}
+              onApplyToCycle={async (id) => {
+                try {
+                  await apiPost(
+                    "/api/v1/cultivations/profile",
+                    { cultivation_id: state.cycleId, grow_profile_id: id },
+                    token
+                  );
+                  await Promise.all([refreshProfiles(token), refreshCockpit(token)]);
+                  showToast("Profil aktif döngüye bağlandı.");
+                } catch (err: any) {
+                  showToast(err?.message || "Profil döngüye bağlanamadı.");
+                }
+              }}
+            />
+          ) : section === "library" && (
             <LibraryView
               data={state}
               token={token}
@@ -1163,53 +1204,10 @@ export function App() {
                   showToast(err?.message || "Besin programı eklenemedi.");
                 }
               }}
-              onCreateProfile={async (p) => {
-                try {
-                  const profileId = `prof_${Date.now()}`;
-                  const baseStage = {
-                    enabled: true,
-                    day_temperature: p.day_temperature,
-                    night_temperature: p.night_temperature,
-                    humidity: p.humidity,
-                    vpd: p.vpd,
-                    ph_min: p.ph_min,
-                    ph_max: p.ph_max,
-                    ec_min: p.ec_min,
-                    ec_max: p.ec_max,
-                    water_temperature: 19.5,
-                    photoperiod: 18,
-                  };
-                  await apiPost(
-                    "/api/v1/grow-profiles",
-                    {
-                      profile_id: profileId,
-                      values: {
-                        name: p.name,
-                        stages: {
-                          germination: { ...baseStage, days: 7 },
-                          early_veg: { ...baseStage, days: 14 },
-                          veg: { ...baseStage, days: 21 },
-                          bloom: { ...baseStage, photoperiod: 12, days: 56 },
-                        },
-                      },
-                    },
-                    token
-                  );
-                  await refreshProfiles(token);
-                  showToast(`"${p.name}" profili oluşturuldu.`);
-                } catch (err: any) {
-                  showToast(err?.message || "Profil oluşturulamadı.");
-                }
-              }}
-              onUpdateProfile={async (profileId, values) => {
-                try {
-                  await apiPost("/api/v1/grow-profiles", { profile_id: profileId, values }, token);
-                  await refreshProfiles(token);
-                  showToast(`"${values.name || profileId}" profili güncellendi.`);
-                } catch (err: any) {
-                  showToast(err?.message || "Profil güncellenemedi.");
-                }
-              }}
+              onNewProfile={() => navigate("library", "profiles/new")}
+              onEditProfile={(profileId) =>
+                navigate("library", `profiles/${encodeURIComponent(profileId)}`)
+              }
               onSaveCultivar={async (cultivar) => {
                 try {
                   await apiPost(
