@@ -971,17 +971,61 @@ export function App() {
           {section === "dosing" && (
             <DosingView
               data={state}
+              onSaveAutomationConfig={async (payload) => {
+                try {
+                  await apiPost("/api/v1/automation/config", payload, token);
+                  await Promise.all([refreshAutomation(token), refreshCockpit(token)]);
+                  showToast("Dozaj otomasyon ayarları güncellendi.");
+                } catch (err: any) {
+                  showToast(err?.message || "Ayarlar kaydedilemedi.");
+                }
+              }}
+              onEvaluateNow={async () => {
+                try {
+                  await apiPost("/api/v1/automation/evaluate", {}, token);
+                  await Promise.all([refreshAutomation(token), refreshCockpit(token)]);
+                  showToast("Otonom dozaj değerlendirmesi çalıştırıldı.");
+                } catch (err: any) {
+                  showToast(err?.message || "Değerlendirme başarısız.");
+                }
+              }}
+              onLinkRtd={async (enabled) => {
+                try {
+                  await apiPost("/api/v1/i2c/link-rtd", { enabled }, token);
+                  await refreshAutomation(token);
+                  showToast(enabled ? "EZO RTD sıcaklık kompanzasyonu tüm problara bağlandı." : "RTD kompanzasyonu kaldırıldı.");
+                } catch (err: any) {
+                  showToast(err?.message || "RTD kompanzasyonu güncellenemedi.");
+                }
+              }}
+              onSaveChannelConfig={async (pump, payload) => {
+                if (pump.address === undefined) {
+                  showToast("Pompa adresi bulunamadı.");
+                  return;
+                }
+                try {
+                  await apiPost(
+                    "/api/v1/dosing/channel-config",
+                    { address: pump.address, channel: pump.channelId || "", ...payload },
+                    token
+                  );
+                  await refreshAutomation(token);
+                  showToast(`${pump.nutrientName} stok ve kota ayarları kaydedildi.`);
+                } catch (err: any) {
+                  showToast(err?.message || "Kanal ayarları kaydedilemedi.");
+                }
+              }}
               onDosePump={async (pump, ml) => {
                 try {
                   if (pump.address !== undefined && pump.channelId) {
                     await apiPost(
                       "/api/v1/dosing/test",
-                      { address: pump.address, channel: pump.channelId, seconds: 2, speed: 80, confirmed: true },
+                      { address: pump.address, channel: pump.channelId, seconds: 2, speed: 80, confirm: true, confirmed: true },
                       token
                     );
                     showToast(`${pump.name} 2 sn test edildi.`);
                   } else {
-                    await apiPost("/api/v1/dosing/atlas", { pump_id: pump.id, volume_ml: ml }, token);
+                    await apiPost("/api/v1/dosing/atlas", { pump_id: pump.id, volume_ml: ml, confirm: true, confirmed: true }, token);
                     showToast(`${pump.name} +${ml} mL dozajlandı.`);
                   }
                   await refreshAutomation(token);
@@ -990,14 +1034,14 @@ export function App() {
                 }
               }}
               onAssignPumpFluid={async (pump, fluidId) => {
-                if (pump.address === undefined || !pump.channelId) {
+                if (pump.address === undefined) {
                   showToast("Motor kartı adresi bulunamadı.");
                   return;
                 }
                 try {
                   await apiPost(
                     "/api/v1/dosing/assign-fluid",
-                    { address: pump.address, channel: pump.channelId, fluid_id: fluidId },
+                    { address: pump.address, channel: pump.channelId || "", fluid_id: fluidId },
                     token
                   );
                   await refreshAutomation(token);
@@ -1014,7 +1058,7 @@ export function App() {
                 try {
                   const res: any = await apiPost(
                     "/api/v1/dosing/calibration/start",
-                    { address: pump.address, channel: pump.channelId, seconds, speed, confirmed: true },
+                    { address: pump.address, channel: pump.channelId, seconds, speed, confirm: true, confirmed: true },
                     token
                   );
                   showToast(`${pump.name} ${seconds} sn çalıştırıldı. Ölçülen mL değerini girin.`);
@@ -1178,6 +1222,7 @@ export function App() {
                     : state.profiles.find((p) => p.id === route.profileId)
                 }
                 hasActiveCycle={state.hasActiveCycle}
+                inventoryFluids={state.inventoryFluids}
                 onBack={() => navigate("profiles")}
                 onSave={async (profileId, values) => {
                   try {

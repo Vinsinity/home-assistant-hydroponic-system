@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Copy,
   Droplets,
+  FlaskConical,
   Link2,
   Plus,
   Save,
@@ -336,6 +337,7 @@ function normalizeFromProfile(prof?: GrowProfileItem): { stages: Record<string, 
       water_temperature: src.water_temperature ?? fb.water_temperature,
       do_minimum: src.do_minimum ?? fb.do_minimum,
       label: src.label || fb.label || key,
+      nutrient_recipe: Array.isArray(src.nutrient_recipe) ? src.nutrient_recipe : [],
     };
   }
 
@@ -350,6 +352,7 @@ interface Props {
   profile?: GrowProfileItem;
   isNew: boolean;
   hasActiveCycle: boolean;
+  inventoryFluids?: Array<{ id: string; name: string; brand?: string; phase?: string; category?: string }>;
   onBack: () => void;
   onSave: (
     profileId: string,
@@ -362,6 +365,7 @@ export function ProfileEditorView({
   profile,
   isNew,
   hasActiveCycle,
+  inventoryFluids,
   onBack,
   onSave,
   onApplyToCycle,
@@ -409,7 +413,7 @@ export function ProfileEditorView({
 
   const st = stages[activeStage] || buildDefaultState().stages.veg;
 
-  const updateField = (field: string, value: number | boolean | string, targetKey: string = activeStage) => {
+  const updateField = (field: string, value: any, targetKey: string = activeStage) => {
     setStages((prev) => ({
       ...prev,
       [targetKey]: {
@@ -984,6 +988,161 @@ export function ProfileEditorView({
               Karanlık süresi otomatik olarak <strong>{Math.max(0, 24 - Number(st.photoperiod ?? 18))} saat</strong> uygulanır.
             </div>
           </div>
+        </div>
+
+        {/* Stage Nutrient Recipe (Multi-Part RDWC Feed Chart) */}
+        <div
+          style={{
+            marginTop: 14,
+            padding: 16,
+            borderRadius: 12,
+            background: "var(--bg-elevated)",
+            border: "1px solid var(--border-subtle)",
+            display: "grid",
+            gap: 12,
+          }}
+        >
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
+            <div>
+              <div style={{ display: "flex", alignItems: "center", gap: 8, fontWeight: 600, fontSize: 13.5 }}>
+                <FlaskConical size={15} style={{ color: "var(--accent-green)" }} />
+                <span>Bu Evrenin Otonom Besin Reçetesi (Çoklu Kanal mL/L &amp; Karışım Sırası)</span>
+              </div>
+              <div style={{ fontSize: 11.5, color: "var(--text-muted)", marginTop: 2 }}>
+                Motor bu evrede EC düştüğünde <strong>EC Orantılı</strong> ürünleri oranlarını koruyarak sırayla basar; <strong>Takvim Bazlı</strong> katkıları (B-52, Voodoo Juice vb.) EC'den bağımsız günlük/haftalık dozlar.
+              </div>
+            </div>
+            <button
+              type="button"
+              className="btn btn-sm btn-primary"
+              disabled={!inventoryFluids || inventoryFluids.length === 0}
+              title={!inventoryFluids || inventoryFluids.length === 0 ? "Önce Besin Kataloğu → Envanterim sekmesinden ürün ekleyin" : ""}
+              onClick={() => {
+                const curRecipe: any[] = Array.isArray(st.nutrient_recipe) ? [...st.nutrient_recipe] : [];
+                const usedIds = new Set(curRecipe.map((r) => r.fluid_id));
+                const nextFluid = (inventoryFluids || []).find((f) => !usedIds.has(f.id)) || (inventoryFluids || [])[0];
+                if (!nextFluid) return;
+                const isBio = nextFluid.category === "biostimulant" || nextFluid.category === "conditioner";
+                curRecipe.push({
+                  fluid_id: nextFluid.id,
+                  ml_per_l: isBio ? 1.0 : 2.0,
+                  mode: isBio ? "weekly_schedule" : "ec_proportional",
+                  mix_order: isBio ? 6 : 3,
+                });
+                updateField("nutrient_recipe", curRecipe);
+              }}
+            >
+              <Plus size={13} /> Reçeteye Besin Ekle
+            </button>
+          </div>
+
+          {!Array.isArray(st.nutrient_recipe) || st.nutrient_recipe.length === 0 ? (
+            <div style={{ fontSize: 12.5, color: "var(--text-muted)", padding: "6px 0" }}>
+              Bu evre için özel besin reçetesi tanımlanmadı (Flush evresi için boş bırakabilirsiniz; diğer evrelerde envanterinizdeki A+B ve katkıları ekleyerek çoklu pompa oranlarını belirleyin).
+            </div>
+          ) : (
+            <div style={{ display: "grid", gap: 8 }}>
+              {(st.nutrient_recipe as any[]).map((row, rIdx) => (
+                <div
+                  key={`${row.fluid_id}_${rIdx}`}
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "minmax(180px, 2fr) minmax(110px, 0.9fr) minmax(180px, 1.4fr) minmax(160px, 1.2fr) auto",
+                    gap: 8,
+                    alignItems: "center",
+                    padding: "8px 10px",
+                    borderRadius: 8,
+                    background: "rgba(255,255,255,0.02)",
+                    border: "1px solid var(--border-subtle)",
+                  }}
+                >
+                  <select
+                    className="input"
+                    style={{ fontSize: 12.5 }}
+                    value={row.fluid_id}
+                    onChange={(e) => {
+                      const next = [...(st.nutrient_recipe as any[])];
+                      next[rIdx] = { ...next[rIdx], fluid_id: e.target.value };
+                      updateField("nutrient_recipe", next);
+                    }}
+                  >
+                    {(inventoryFluids || []).map((fl) => (
+                      <option key={fl.id} value={fl.id}>
+                        {fl.name}{fl.brand ? ` · ${fl.brand}` : ""}
+                      </option>
+                    ))}
+                    {!(inventoryFluids || []).some((fl) => fl.id === row.fluid_id) && (
+                      <option value={row.fluid_id}>{row.fluid_id}</option>
+                    )}
+                  </select>
+
+                  <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12 }}>
+                    <input
+                      className="input"
+                      type="number"
+                      min={0}
+                      max={50}
+                      step="0.1"
+                      style={{ fontSize: 12.5 }}
+                      value={row.ml_per_l}
+                      onChange={(e) => {
+                        const next = [...(st.nutrient_recipe as any[])];
+                        next[rIdx] = { ...next[rIdx], ml_per_l: Math.max(0, Number(e.target.value) || 0) };
+                        updateField("nutrient_recipe", next);
+                      }}
+                    />
+                    <span style={{ color: "var(--text-muted)", whiteSpace: "nowrap" }}>mL/L</span>
+                  </label>
+
+                  <select
+                    className="input"
+                    style={{ fontSize: 12 }}
+                    value={row.mode || "ec_proportional"}
+                    onChange={(e) => {
+                      const next = [...(st.nutrient_recipe as any[])];
+                      next[rIdx] = { ...next[rIdx], mode: e.target.value };
+                      updateField("nutrient_recipe", next);
+                    }}
+                  >
+                    <option value="ec_proportional">EC Orantılı (Ana/PK)</option>
+                    <option value="daily_schedule">Günlük Takvim (Katkı)</option>
+                    <option value="weekly_schedule">Haftalık Takvim (Mikrop/Enzim)</option>
+                  </select>
+
+                  <select
+                    className="input"
+                    style={{ fontSize: 12 }}
+                    value={row.mix_order ?? 3}
+                    onChange={(e) => {
+                      const next = [...(st.nutrient_recipe as any[])];
+                      next[rIdx] = { ...next[rIdx], mix_order: Number(e.target.value) || 3 };
+                      updateField("nutrient_recipe", next);
+                    }}
+                  >
+                    <option value={1}>1. Sıra (Silika)</option>
+                    <option value={2}>2. Sıra (Cal-Mag)</option>
+                    <option value={3}>3. Sıra (Part A)</option>
+                    <option value={4}>4. Sıra (Part B)</option>
+                    <option value={5}>5. Sıra (PK / Booster)</option>
+                    <option value={6}>6. Sıra (Biyostimülan / Enzim)</option>
+                  </select>
+
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    style={{ color: "var(--accent-red)" }}
+                    onClick={() => {
+                      const next = (st.nutrient_recipe as any[]).filter((_, i) => i !== rIdx);
+                      updateField("nutrient_recipe", next);
+                    }}
+                    title="Reçeteden çıkar"
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
     </form>

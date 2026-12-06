@@ -1,19 +1,30 @@
-"""Deterministic, safety-locked autonomous control for lighting, climate, and dosing."""
+"""Deterministic, safety-locked autonomous control for lighting, climate, and RDWC dosing."""
 
 from __future__ import annotations
 
 from copy import deepcopy
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 import math
+import time
 from typing import Any
 from uuid import uuid4
 
-from custom_components.hydroponic_system.journal import active_cultivation, append_event, make_event
+from custom_components.hydroponic_system.journal import (
+    active_cultivation,
+    append_event,
+    make_event,
+    select_stage,
+)
 
 from .hardware_gateway import I2CHardwareGateway, cancel_active_operations
 from .iot import set_switch
-from .targets import _area_timezone, active_stage_targets, extract_live_metrics, photoperiod_window
-from .telemetry import utc_now
+from .targets import (
+    _area_timezone,
+    active_stage_targets,
+    evaluate_ec_probes,
+    extract_live_metrics,
+    photoperiod_window,
+)
 
 
 def _parse_iso(text: str) -> datetime | None:
@@ -119,6 +130,8 @@ def update_automation_config(service, payload: dict[str, Any]) -> dict[str, Any]
             auto["fault_reason"] = ""
             auto.setdefault("dosing_runtime", {})["phase"] = "idle"
             auto["dosing_runtime"]["phase_until"] = ""
+        if payload.get("reset_ph_lock") is True:
+            auto.setdefault("dosing_runtime", {})["last_ph_direction"] = ""
 
         if "light_schedule" in payload:
             ls = payload["light_schedule"]
@@ -146,15 +159,17 @@ def update_automation_config(service, payload: dict[str, Any]) -> dict[str, Any]
             dc = payload["dosing_config"]
             if not isinstance(dc, dict):
                 raise ValueError("Dozaj otomasyon ayarları bir nesne olmalı")
-            target_source = str(dc.get("target_source") or "profile")
+            existing_dc = auto.get("dosing_config") if isinstance(auto.get("dosing_config"), dict) else {}
+            merged_dc = {**existing_dc, **dc}
+            target_source = str(merged_dc.get("target_source") or "profile")
             if target_source not in {"profile", "custom"}:
                 raise ValueError("Hedef kaynağı profile veya custom olmalı")
-            ph_min = _finite(dc.get("ph_min", 5.6), "pH alt sınırı", 2.0, 11.0)
-            ph_max = _finite(dc.get("ph_max", 6.2), "pH üst sınırı", 2.0, 11.0)
+            ph_min = _finite(merged_dc.get("ph_min", 5.6), "pH alt sınırı", 2.0, 11.0)
+            ph_max = _finite(merged_dc.get("ph_max", 6.2), "pH üst sınırı", 2.0, 11.0)
             if ph_min >= ph_max:
                 raise ValueError("pH alt sınırı üst sınırdan küçük olmalı")
-            ec_min = _finite(dc.get("ec_min", 1.0), "EC alt sınırı", 0.05, 10.0)
-            ec_max = _finite(dc.get("ec_max", 2.0), "EC üst sınırı", 0.05, 10.0)
+            ec_min = _finite(merged_dc.get("ec_min", 1.0), "EC alt sınırı", 0.05, 10.0)
+            ec_max = _finite(merged_dc.get("ec_max", 2.0), "EC üst sınırı", 0.05, 10.0)
             if ec_min >= ec_max:
                 raise ValueError("EC alt sınırı üst sınırdan küçük olmalı")
             auto["dosing_config"] = {
@@ -163,12 +178,26 @@ def update_automation_config(service, payload: dict[str, Any]) -> dict[str, Any]
                 "ph_max": round(ph_max, 2),
                 "ec_min": round(ec_min, 2),
                 "ec_max": round(ec_max, 2),
-                "max_daily_nutrient_ml": round(_finite(dc.get("max_daily_nutrient_ml", 50.0), "Günlük maks besin", 0, 2000), 2),
-                "max_daily_ph_ml": round(_finite(dc.get("max_daily_ph_ml", 10.0), "Günlük maks pH", 0, 500), 2),
-                "water_level_device_id": str(dc.get("water_level_device_id") or "")[:120],
-                "water_level_channel_id": str(dc.get("water_level_channel_id") or "")[:120],
-                "water_level_ok_value": bool(dc.get("water_level_ok_value", True)),
+                "max_daily_nutrient_ml": round(_finite(merged_dc.get("max_daily_nutrient_ml", 50.0), "Günlük maks besin", 0, 5000), 2),
+                "max_daily_ph_ml": round(_finite(merged_dc.get("max_daily_ph_ml", 10.0), "Günlük maks pH", 0, 1000), 2),
+                "water_level_device_id": str(merged_dc.get("water_level_device_id") or "")[:120],
+                "water_level_channel_id": str(merged_dc.get("water_level_channel_id") or "")[:120],
+                "water_level_ok_value": bool(merged_dc.get("water_level_ok_value", True)),
+                "auto_stage_progression": bool(merged_dc.get("auto_stage_progression", True)),
+                "force_auto_stage": bool(merged_dc.get("force_auto_stage", False)),
+                "ph_lock_hours": round(_finite(merged_dc.get("ph_lock_hours", 12.0), "pH salınım kilidi saati", 0, 72), 1),
+                "max_ec_probe_drift": round(_finite(merged_dc.get("max_ec_probe_drift", 0.35), "Maks EC prob sapması", 0.05, 2.0), 2),
+                "inter_pump_delay_seconds": round(_finite(merged_dc.get("inter_pump_delay_seconds", 2.0), "Kanal arası bekleme", 0.0, 30.0), 1),
+                "ro_enabled": bool(merged_dc.get("ro_enabled", False)),
+                "ro_device_id": str(merged_dc.get("ro_device_id") or "")[:120],
+                "ro_channel_id": str(merged_dc.get("ro_channel_id") or "")[:120],
+                "ro_ec_deadband": round(_finite(merged_dc.get("ro_ec_deadband", 0.15), "RO EC toleransı", 0.02, 2.0), 2),
             }
+
+        if "dosing_policy" in payload and isinstance(payload["dosing_policy"], dict):
+            hw = state.setdefault("hardware", {})
+            cur_pol = hw.get("dosing_policy") if isinstance(hw.get("dosing_policy"), dict) else {}
+            hw["dosing_policy"] = service._normalize_dosing_policy({**cur_pol, **payload["dosing_policy"]})
 
         for flag in ("lighting_enabled", "climate_enabled", "dosing_enabled"):
             if flag in payload:
@@ -283,7 +312,6 @@ def _execute_switch_plan(service, device: dict[str, Any], channel_id: str, desir
         return False
     connection = service.connections.get(device["connection_id"])
     set_switch(device, connection, channel_id, desired)
-    # Refresh device telemetry and audit event
     polled = service.monitoring._poll_network(device)
     with service._mutation_lock:
         state = service.store.load_state()
@@ -319,12 +347,37 @@ def _ph_role(fluid: dict[str, Any]) -> str:
     return "ph_up"
 
 
-def _find_calibrated_pumps(state: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
+def _default_mix_order(fluid: dict[str, Any], lab: dict[str, Any]) -> int:
+    if lab.get("mix_order") is not None:
+        try:
+            return max(1, min(10, int(lab["mix_order"])))
+        except (TypeError, ValueError):
+            pass
+    cat = str(fluid.get("category") or "").lower()
+    part = str(fluid.get("part") or "").upper()
+    name = str(fluid.get("name") or "").lower()
+    if "silic" in cat or "silic" in name or "rhino" in name:
+        return 1
+    if "cal" in cat or "cal-mag" in name or "calmag" in name:
+        return 2
+    if cat in {"base", "base_nutrient"}:
+        return 3 if part in {"", "A", "1"} else 4
+    if cat in {"booster", "bloom_booster", "supplement", "additive"}:
+        return 5
+    if cat in {"biostimulant", "conditioner", "enzyme", "root_enhancer"}:
+        return 6
+    return 5
+
+
+def _find_calibrated_pumps(state: dict[str, Any], rt: dict[str, Any] | None = None) -> dict[str, list[dict[str, Any]]]:
     """Collect verified, fluid-mapped Waveshare Motor HAT channels and Atlas EZO-PMP pumps."""
     inventory = state.get("nutrient_inventory", {}).get("records", {})
+    lab_profiles = state.get("nutrient_lab_profiles") if isinstance(state.get("nutrient_lab_profiles"), dict) else {}
+    ch_daily = (rt or {}).get("channel_daily_ml") if isinstance((rt or {}).get("channel_daily_ml"), dict) else {}
     pumps: dict[str, list[dict[str, Any]]] = {"ph_down": [], "ph_up": [], "nutrient": []}
     for assignment in state.get("hardware", {}).get("device_assignments", []):
         driver = str(assignment.get("driver") or "")
+        addr = int(assignment["address"])
         if driver == "waveshare_motor_hat":
             for ch in assignment.get("channels", []):
                 fluid_id = str(ch.get("fluid_id") or "unassigned")
@@ -332,28 +385,56 @@ def _find_calibrated_pumps(state: dict[str, Any]) -> dict[str, list[dict[str, An
                 cal = ch.get("calibration") or {}
                 if not fluid or ch.get("calibration_status") != "measured" or not cal.get("flow_ml_s"):
                     continue
+                ch_id = str(ch["id"])
+                pkey = f"{addr}:{ch_id}"
                 role = _ph_role(fluid) or "nutrient"
+                cap = float(ch.get("bottle_capacity_ml") or 0.0)
+                rem = float(ch["bottle_remaining_ml"]) if ch.get("bottle_remaining_ml") is not None else None
+                daily_limit = float(ch.get("daily_limit_ml") or 50.0)
+                daily_used = float(ch_daily.get(pkey, 0.0))
+                lab = lab_profiles.get(fluid_id) or lab_profiles.get(str(fluid.get("catalog_id") or "")) or {}
                 pumps[role].append({
                     "kind": "waveshare",
-                    "address": int(assignment["address"]),
-                    "channel": str(ch["id"]),
+                    "pump_key": pkey,
+                    "address": addr,
+                    "channel": ch_id,
                     "speed": int(cal.get("speed") or 100),
                     "flow_ml_s": float(cal["flow_ml_s"]),
                     "fluid": fluid,
+                    "mix_order": _default_mix_order(fluid, lab),
+                    "daily_limit_ml": daily_limit,
+                    "daily_used_ml": daily_used,
+                    "bottle_capacity_ml": cap,
+                    "bottle_remaining_ml": rem,
+                    "empty": bool(cap > 0 and rem is not None and rem < 0.5),
                 })
         elif driver in {"atlas_pmp", "atlas_pmpl"}:
             fluid_id = str(assignment.get("fluid_id") or "unassigned")
             fluid = inventory.get(fluid_id)
             if not fluid:
                 continue
+            pkey = f"{addr}:atlas"
             role = _ph_role(fluid) or "nutrient"
+            cap = float(assignment.get("bottle_capacity_ml") or 0.0)
+            rem = float(assignment["bottle_remaining_ml"]) if assignment.get("bottle_remaining_ml") is not None else None
+            daily_limit = float(assignment.get("daily_limit_ml") or 50.0)
+            daily_used = float(ch_daily.get(pkey, 0.0))
+            lab = lab_profiles.get(fluid_id) or lab_profiles.get(str(fluid.get("catalog_id") or "")) or {}
             pumps[role].append({
                 "kind": "atlas",
+                "pump_key": pkey,
                 "driver": driver,
-                "address": int(assignment["address"]),
+                "address": addr,
                 "assignment": assignment,
                 "fluid": fluid,
+                "mix_order": _default_mix_order(fluid, lab),
+                "daily_limit_ml": daily_limit,
+                "daily_used_ml": daily_used,
+                "bottle_capacity_ml": cap,
+                "bottle_remaining_ml": rem,
+                "empty": bool(cap > 0 and rem is not None and rem < 0.5),
             })
+    pumps["nutrient"].sort(key=lambda p: (p["mix_order"], p["address"], p.get("channel", "")))
     return pumps
 
 
@@ -374,6 +455,121 @@ def _dosing_targets(state: dict[str, Any]) -> tuple[dict[str, float] | None, str
             "ec_max": float(dc.get("ec_max", 2.0)),
         }, ""
     return None, "Dozaj için hedef profili olan aktif bir döngü gerekli (veya özel aralık seçin)"
+
+
+def _maybe_advance_stage(state: dict[str, Any], now_utc: datetime, tz) -> bool:
+    """Automatically advance active cultivation stage by planned_days when enabled."""
+    active = active_cultivation(state)
+    if not isinstance(active, dict):
+        return False
+    dc = state.get("automation", {}).get("dosing_config", {})
+    gen_snap = active.get("genetics_snapshot") if isinstance(active.get("genetics_snapshot"), dict) else {}
+    cultivar = gen_snap.get("cultivar") if isinstance(gen_snap.get("cultivar"), dict) else {}
+    ident = active.get("identity") if isinstance(active.get("identity"), dict) else {}
+    is_auto_cultivar = bool(
+        cultivar.get("auto_stage_progression")
+        or ident.get("growth_type") == "autoflower"
+        or gen_snap.get("growth_type") == "autoflower"
+    )
+    allow_auto = bool(dc.get("force_auto_stage", False)) or (
+        bool(dc.get("auto_stage_progression", True)) and is_auto_cultivar
+    )
+    if not allow_auto:
+        return False
+    start_str = str(active.get("start_date") or "").strip()[:10]
+    try:
+        start_dt = date.fromisoformat(start_str)
+    except ValueError:
+        return False
+    today_local = now_utc.astimezone(tz).date()
+    elapsed_days = (today_local - start_dt).days
+    if elapsed_days < 0:
+        return False
+
+    snapshot = active.get("grow_profile_snapshot")
+    if not isinstance(snapshot, dict):
+        return False
+    stages = snapshot.get("stages")
+    if not isinstance(stages, dict) or not stages:
+        return False
+    raw_order = snapshot.get("stage_order")
+    order = [str(s) for s in raw_order if str(s) in stages] if isinstance(raw_order, list) and raw_order else list(stages.keys())
+    enabled_order = [s for s in order if isinstance(stages.get(s), dict) and stages[s].get("enabled", True)]
+    if len(enabled_order) < 2:
+        return False
+
+    cum = 0
+    expected_stage = enabled_order[-1]
+    for sk in enabled_order:
+        days = max(1, int(stages[sk].get("planned_days") or 1))
+        if elapsed_days < cum + days:
+            expected_stage = sk
+            break
+        cum += days
+
+    transitions = active.get("transitions") if isinstance(active.get("transitions"), list) and active.get("transitions") else []
+    cur_stage = str(
+        (transitions[-1].get("stage") if transitions and isinstance(transitions[-1], dict) else "")
+        or active.get("active_stage")
+        or state.get("active_stage")
+        or ""
+    )
+    if cur_stage not in enabled_order:
+        return False
+    if enabled_order.index(expected_stage) <= enabled_order.index(cur_stage):
+        return False
+
+    select_stage(
+        state,
+        expected_stage,
+        local_date=today_local.isoformat(),
+        created_by="automation_engine",
+    )
+    return True
+
+
+def record_pump_dispense_in_state(state: dict[str, Any], address: int, channel_id: str | None, volume_ml: float, local_day: str) -> None:
+    """Update per-channel daily counter and decrement bottle remaining mL in state."""
+    if volume_ml <= 0:
+        return
+    auto = state.setdefault("automation", {})
+    rt = auto.setdefault("dosing_runtime", {})
+    if rt.get("daily_date") != local_day:
+        rt.update(daily_date=local_day, daily_nutrient_ml=0.0, daily_ph_ml=0.0, channel_daily_ml={}, supplement_daily_ml={})
+    ch_daily = rt.setdefault("channel_daily_ml", {})
+    pkey = f"{int(address)}:{str(channel_id).upper()}" if channel_id else f"{int(address)}:atlas"
+    ch_daily[pkey] = round(float(ch_daily.get(pkey, 0.0)) + float(volume_ml), 3)
+
+    for assignment in state.get("hardware", {}).get("device_assignments", []):
+        if int(assignment.get("address", -1)) != int(address):
+            continue
+        if channel_id and isinstance(assignment.get("channels"), list):
+            for ch in assignment["channels"]:
+                if str(ch.get("id") or "").upper() == str(channel_id).upper():
+                    if ch.get("bottle_remaining_ml") is not None:
+                        ch["bottle_remaining_ml"] = round(max(0.0, float(ch["bottle_remaining_ml"]) - float(volume_ml)), 2)
+                    break
+        else:
+            if assignment.get("bottle_remaining_ml") is not None:
+                assignment["bottle_remaining_ml"] = round(max(0.0, float(assignment["bottle_remaining_ml"]) - float(volume_ml)), 2)
+        break
+
+
+def _pump_available_ml(pump: dict[str, Any], max_once: float, global_budget: float) -> float:
+    rem_daily = max(0.0, float(pump.get("daily_limit_ml", 50.0)) - float(pump.get("daily_used_ml", 0.0)))
+    rem_bottle = float("inf")
+    if float(pump.get("bottle_capacity_ml") or 0.0) > 0 and pump.get("bottle_remaining_ml") is not None:
+        rem_bottle = max(0.0, float(pump["bottle_remaining_ml"]))
+    return min(float(max_once), float(global_budget), rem_daily, rem_bottle)
+
+
+def _match_pump_for_fluid(nutrient_pumps: list[dict[str, Any]], fluid_id: str) -> dict[str, Any] | None:
+    fid = fluid_id.strip().lower()
+    for p in nutrient_pumps:
+        fl = p["fluid"]
+        if str(fl.get("id") or "").lower() == fid or str(fl.get("catalog_id") or "").lower() == fid:
+            return p
+    return None
 
 
 def _run_dosing_pump(service, bus: int, pump: dict[str, Any], volume_ml: float, request_id: str) -> dict[str, Any]:
@@ -404,7 +600,7 @@ def _run_dosing_pump(service, bus: int, pump: dict[str, Any], volume_ml: float, 
 
 
 def evaluate_automation(service, readings: list[dict[str, Any]], now_utc: datetime | None = None) -> dict[str, Any]:
-    """Run one deterministic evaluation pass for lighting, climate, and dosing."""
+    """Run one deterministic evaluation pass for lighting, climate, and RDWC dosing."""
     now = now_utc or datetime.now(timezone.utc)
     now_iso = now.isoformat().replace("+00:00", "Z")
 
@@ -416,15 +612,16 @@ def evaluate_automation(service, readings: list[dict[str, Any]], now_utc: dateti
         if auto.get("emergency_stopped"):
             return {"running": False, "reason": "Acil durdurma etkin"}
 
+        tz = _area_timezone(state)
+        local_day = now.astimezone(tz).date().isoformat()
+        state_dirty = _maybe_advance_stage(state, now, tz)
+
         window = photoperiod_window(state, now)
         live_metrics = extract_live_metrics(readings, state)
         devices = deepcopy(state.get("device_registry", {}).get("devices", {}))
         tracking = state.get("tracking", {})
         area = tracking.get("areas", {}).get(tracking.get("single_area_id", ""), {})
         env = tracking.get("circuits", {}).get(tracking.get("single_environment_id", ""), {})
-        tz = _area_timezone(state)
-        local_day = now.astimezone(tz).date().isoformat()
-        state_dirty = False
 
         # 1. Plan Light Schedule switches
         switch_actions: list[tuple[dict[str, Any], str, bool, str]] = []
@@ -463,8 +660,8 @@ def evaluate_automation(service, readings: list[dict[str, Any]], now_utc: dateti
                 if _is_overridden(auto, override_key, now):
                     continue
 
-                rt = rule_runtime.setdefault(rule["id"], {"last_changed_at": ""})
-                last_change = _parse_iso(rt.get("last_changed_at", ""))
+                rt_rule = rule_runtime.setdefault(rule["id"], {"last_changed_at": ""})
+                last_change = _parse_iso(rt_rule.get("last_changed_at", ""))
                 if last_change and (now - last_change).total_seconds() < int(rule.get("min_dwell_seconds", 60)):
                     continue
 
@@ -509,23 +706,44 @@ def evaluate_automation(service, readings: list[dict[str, Any]], now_utc: dateti
                 if desired is not None and bool(target_row.get("value")) != desired:
                     note = f"İklim kuralı ({rule['name']}): {'Açıldı' if desired else 'Kapatıldı'}"
                     switch_actions.append((dev, ch_id, desired, note))
-                    rt["last_changed_at"] = now_iso
+                    rt_rule["last_changed_at"] = now_iso
                     state_dirty = True
 
-        # 3. Plan Safety-Locked Dosing
+        # 3. Plan Safety-Locked RDWC Dosing & RO Dilution
         dosing_plan: dict[str, Any] | None = None
         rt = auto.setdefault("dosing_runtime", {})
         if rt.get("daily_date") != local_day:
-            rt.update(daily_date=local_day, daily_nutrient_ml=0.0, daily_ph_ml=0.0)
+            rt.update(
+                daily_date=local_day,
+                daily_nutrient_ml=0.0,
+                daily_ph_ml=0.0,
+                channel_daily_ml={},
+                supplement_daily_ml={},
+            )
             state_dirty = True
 
         if auto.get("dosing_enabled"):
             decision = ""
+            dc = auto.get("dosing_config", {})
+            policy = state.get("hardware", {}).get("dosing_policy", {})
+            max_ec_drift = float(dc.get("max_ec_probe_drift", 0.35))
+            dual_ec = evaluate_ec_probes(readings, max_drift_ms=max_ec_drift)
+
+            # Fail-safe: ensure RO valve is turned OFF if dosing is faulted or interlock fails
+            ro_dev_id = str(dc.get("ro_device_id") or "")
+            ro_ch_id = str(dc.get("ro_channel_id") or "")
+            ro_dev = devices.get(ro_dev_id) if ro_dev_id else None
+            ro_row = _switch_reading(readings, ro_dev_id, ro_ch_id) if (ro_dev and ro_dev.get("connection_id")) else None
+
+            def _ensure_ro_off(reason_note: str) -> None:
+                if ro_dev and ro_row and ro_row.get("quality") == "valid" and bool(ro_row.get("value")) is True:
+                    if not _is_overridden(auto, f"{ro_dev_id}:{ro_row['channel_id']}", now):
+                        switch_actions.append((ro_dev, ro_row["channel_id"], False, reason_note))
+
             if auto.get("fault_locked"):
                 decision = f"Kilitli: {auto.get('fault_reason') or 'önceki pompa hatası'}"
+                _ensure_ro_off("RO su valfi güvenlik kilidi nedeniyle kapatıldı")
             else:
-                dc = auto.get("dosing_config", {})
-                policy = state.get("hardware", {}).get("dosing_policy", {})
                 vol_l = float(env.get("working_volume_l") or 0)
                 targets, target_err = _dosing_targets(state)
 
@@ -540,11 +758,13 @@ def evaluate_automation(service, readings: list[dict[str, Any]], now_utc: dateti
                         decision = "Güvenlik kilidi: su seviyesi/kaçak sensörü uygun değil"
 
                 if not interlock_ok:
-                    pass
+                    _ensure_ro_off("RO su valfi seviye/kaçak kilidi nedeniyle kapatıldı")
                 elif vol_l <= 0:
                     decision = "Alan ayarlarında çalışma hacmi (L) girilmemiş"
+                    _ensure_ro_off("RO su valfi kapatıldı")
                 elif targets is None:
                     decision = target_err
+                    _ensure_ro_off("RO su valfi kapatıldı")
                 else:
                     phase_until = _parse_iso(rt.get("phase_until", ""))
                     if rt.get("phase") in {"mixing", "remeasuring"} and phase_until and now < phase_until:
@@ -556,34 +776,170 @@ def evaluate_automation(service, readings: list[dict[str, Any]], now_utc: dateti
                             rt["phase_until"] = ""
                             state_dirty = True
 
-                        pumps = _find_calibrated_pumps(state)
+                        pumps = _find_calibrated_pumps(state, rt)
                         ec_metric = live_metrics.get("ec")
                         ph_metric = live_metrics.get("ph")
-
-                        # Priority 1: Nutrients (if EC below ec_min)
-                        last_nut = _parse_iso(rt.get("last_nutrient_dose_at", ""))
-                        nut_interval = int(policy.get("nutrient_interval_minutes", 360)) * 60
-                        nut_budget = max(0.0, float(dc.get("max_daily_nutrient_ml", 50.0)) - float(rt.get("daily_nutrient_ml", 0.0)))
-                        if (
+                        ec_valid = bool(
                             ec_metric and ec_metric.get("quality") == "valid" and ec_metric.get("value") is not None
-                            and float(ec_metric["value"]) < targets["ec_min"]
-                            and pumps["nutrient"]
-                            and (not last_nut or (now - last_nut).total_seconds() >= nut_interval)
-                            and nut_budget >= 0.5
-                        ):
-                            pump = pumps["nutrient"][0]
+                        )
+                        ec_val = float(dual_ec["consensusMs"]) if (dual_ec["consensusMs"] is not None and ec_valid) else (
+                            float(ec_metric["value"]) if ec_valid else None
+                        )
+
+                        # Check Dual-EC Sanity Lock before any EC/RO action
+                        if not dual_ec["ok"]:
+                            decision = f"Güvenlik kilidi: {dual_ec['reason']}"
+                            _ensure_ro_off("Çift EC prob sapması nedeniyle RO valfi kapatıldı")
+                        else:
+                            # Priority 0: High-EC Dilution via RO Solenoid / Fresh Water Switch
+                            ro_enabled = bool(dc.get("ro_enabled", False))
+                            ro_deadband = float(dc.get("ro_ec_deadband", 0.15))
+                            if ro_enabled and ro_dev and ro_row and ro_row.get("quality") == "valid":
+                                ro_is_on = bool(ro_row.get("value"))
+                                ro_override = _is_overridden(auto, f"{ro_dev_id}:{ro_row['channel_id']}", now)
+                                if ec_val is None:
+                                    if ro_is_on and not ro_override:
+                                        switch_actions.append((ro_dev, ro_row["channel_id"], False, "EC okuması kayboldu; RO seyreltme kapatıldı"))
+                                elif ec_val > targets["ec_max"] + ro_deadband:
+                                    if not ro_is_on and not ro_override:
+                                        switch_actions.append((
+                                            ro_dev,
+                                            ro_row["channel_id"],
+                                            True,
+                                            f"Yüksek EC seyreltme ({ec_val:.2f} > {targets['ec_max']:.2f} mS/cm): RO su açıldı",
+                                        ))
+                                    decision = f"Yüksek EC seyreltiliyor ({ec_val:.2f} mS/cm)"
+                                elif ro_is_on and ec_val <= targets["ec_max"] and not ro_override:
+                                    switch_actions.append((
+                                        ro_dev,
+                                        ro_row["channel_id"],
+                                        False,
+                                        f"EC hedefe indi ({ec_val:.2f} mS/cm): RO su kapatıldı",
+                                    ))
+
+                            # Priority 1: Multi-Part Proportional EC Nutrient Dosing
+                            stage_data = active_stage_targets(state)
+                            stage_recipe = stage_data.get("nutrient_recipe") if isinstance(stage_data.get("nutrient_recipe"), list) else []
+                            ec_recipe = [r for r in stage_recipe if isinstance(r, dict) and r.get("mode", "ec_proportional") == "ec_proportional" and float(r.get("ml_per_l") or 0) > 0]
+                            sched_recipe = [r for r in stage_recipe if isinstance(r, dict) and r.get("mode") in {"daily_schedule", "weekly_schedule"} and float(r.get("ml_per_l") or 0) > 0]
+
+                            last_nut = _parse_iso(rt.get("last_nutrient_dose_at", ""))
+                            nut_interval = int(policy.get("nutrient_interval_minutes", 360)) * 60
+                            nut_budget = max(0.0, float(dc.get("max_daily_nutrient_ml", 50.0)) - float(rt.get("daily_nutrient_ml", 0.0)))
                             max_once = float(policy.get("max_nutrient_dose_ml", 10.0))
-                            dose_ml = round(min(max_once, nut_budget, max(0.5, (targets["ec_min"] - float(ec_metric["value"])) * vol_l * 0.25)), 2)
-                            if pump["kind"] == "atlas" and pump["driver"] == "atlas_pmpl":
-                                dose_ml = float(max(10, int(dose_ml)))
-                            if dose_ml <= min(max_once, nut_budget):
-                                dosing_plan = {"kind": "nutrient_dose", "pump": pump, "dose_ml": dose_ml, "before": ec_metric["value"], "unit": "mS/cm"}
-                                decision = f"Besin dozu planlandı: {dose_ml} ml"
-                        # Priority 2: pH correction
-                        if dosing_plan is None:
+
+                            if (
+                                not decision.startswith("Yüksek EC")
+                                and ec_val is not None
+                                and ec_val < targets["ec_min"]
+                                and pumps["nutrient"]
+                                and (not last_nut or (now - last_nut).total_seconds() >= nut_interval)
+                                and nut_budget >= 0.5
+                            ):
+                                steps: list[dict[str, Any]] = []
+                                if ec_recipe:
+                                    matched_pairs: list[tuple[dict[str, Any], dict[str, Any]]] = []
+                                    missing_or_empty = ""
+                                    for r_item in sorted(ec_recipe, key=lambda x: int(x.get("mix_order", 3))):
+                                        p_match = _match_pump_for_fluid(pumps["nutrient"], str(r_item.get("fluid_id") or ""))
+                                        if not p_match:
+                                            missing_or_empty = f"Reçetedeki ürün için kalibreli pompa yok ({r_item.get('fluid_id')})"
+                                            break
+                                        if p_match.get("empty"):
+                                            missing_or_empty = f"Stok bitti: {p_match['fluid']['name']}"
+                                            break
+                                        matched_pairs.append((r_item, p_match))
+                                    if missing_or_empty:
+                                        decision = missing_or_empty
+                                    elif matched_pairs:
+                                        sum_ratio = sum(float(r["ml_per_l"]) for r, _ in matched_pairs)
+                                        raw_total = max(0.5 * len(matched_pairs), (targets["ec_min"] - ec_val) * vol_l * 0.25)
+                                        total_ml = min(nut_budget, max_once * len(matched_pairs), raw_total)
+                                        rem_budget = nut_budget
+                                        for r_item, p_match in matched_pairs:
+                                            share = total_ml * (float(r_item["ml_per_l"]) / sum_ratio)
+                                            avail = _pump_available_ml(p_match, max_once, rem_budget)
+                                            d_ml = round(min(avail, max(0.3, share)), 2)
+                                            if p_match["kind"] == "atlas" and p_match.get("driver") == "atlas_pmpl":
+                                                d_ml = float(max(10, int(d_ml)))
+                                            if d_ml <= avail and d_ml >= 0.3:
+                                                steps.append({"pump": p_match, "dose_ml": d_ml})
+                                                rem_budget = round(max(0.0, rem_budget - d_ml), 3)
+                                else:
+                                    # Fallback when no explicit stage recipe: support multi-base (A+B) or single pump
+                                    non_empty = [p for p in pumps["nutrient"] if not p.get("empty")]
+                                    if not non_empty:
+                                        decision = "Besin şişelerinde stok kalmadı"
+                                    else:
+                                        base_pumps = [p for p in non_empty if str(p["fluid"].get("category") or "") in {"base", "base_nutrient"}]
+                                        chosen = base_pumps if len(base_pumps) >= 2 else [non_empty[0]]
+                                        raw_total = max(0.5 * len(chosen), (targets["ec_min"] - ec_val) * vol_l * 0.25)
+                                        per_pump = round(min(max_once, nut_budget / len(chosen), raw_total / len(chosen)), 2)
+                                        rem_budget = nut_budget
+                                        for p_match in chosen:
+                                            avail = _pump_available_ml(p_match, max_once, rem_budget)
+                                            d_ml = min(per_pump, round(avail, 2))
+                                            if p_match["kind"] == "atlas" and p_match.get("driver") == "atlas_pmpl":
+                                                d_ml = float(max(10, int(d_ml)))
+                                            if d_ml <= avail and d_ml >= 0.5:
+                                                steps.append({"pump": p_match, "dose_ml": d_ml})
+                                                rem_budget = round(max(0.0, rem_budget - d_ml), 3)
+
+                                if steps:
+                                    total_planned = round(sum(s["dose_ml"] for s in steps), 2)
+                                    dosing_plan = {
+                                        "kind": "nutrient_dose",
+                                        "steps": steps,
+                                        "before": ec_val,
+                                        "unit": "mS/cm",
+                                    }
+                                    decision = f"Çoklu besin dozu planlandı: {len(steps)} kanal · {total_planned} ml"
+
+                            # Priority 2: Scheduled Non-EC Supplements (Biostimulants / Microbes / Vitamins)
+                            if (
+                                dosing_plan is None
+                                and not decision.startswith("Yüksek EC")
+                                and sched_recipe
+                                and (ec_val is None or ec_val <= targets["ec_max"])
+                                and (not last_nut or (now - last_nut).total_seconds() >= nut_interval)
+                                and nut_budget >= 0.5
+                            ):
+                                sup_daily = rt.setdefault("supplement_daily_ml", {})
+                                sup_steps: list[dict[str, Any]] = []
+                                rem_budget = nut_budget
+                                for r_item in sorted(sched_recipe, key=lambda x: int(x.get("mix_order", 6))):
+                                    fid = str(r_item.get("fluid_id") or "")
+                                    p_match = _match_pump_for_fluid(pumps["nutrient"], fid)
+                                    if not p_match or p_match.get("empty"):
+                                        continue
+                                    daily_target = float(r_item["ml_per_l"]) * vol_l
+                                    if r_item.get("mode") == "weekly_schedule":
+                                        daily_target = daily_target / 7.0
+                                    already = float(sup_daily.get(fid, 0.0))
+                                    needed = round(daily_target - already, 2)
+                                    if needed < 0.5:
+                                        continue
+                                    avail = _pump_available_ml(p_match, max_once, rem_budget)
+                                    d_ml = round(min(avail, needed), 2)
+                                    if d_ml >= 0.5:
+                                        sup_steps.append({"pump": p_match, "dose_ml": d_ml, "supplement_fid": fid})
+                                        rem_budget = round(max(0.0, rem_budget - d_ml), 3)
+                                if sup_steps:
+                                    dosing_plan = {
+                                        "kind": "nutrient_dose",
+                                        "steps": sup_steps,
+                                        "before": ec_val if ec_val is not None else 0.0,
+                                        "unit": "mS/cm",
+                                    }
+                                    decision = f"Takvim bazlı takviye planlandı: {len(sup_steps)} kanal"
+
+                        # Priority 3: pH Correction with Ping-Pong Lock
+                        if dosing_plan is None and not decision.startswith("Güvenlik kilidi"):
                             last_ph = _parse_iso(rt.get("last_ph_dose_at", ""))
                             ph_interval = int(policy.get("ph_interval_minutes", 30)) * 60
                             deadband = float(policy.get("ph_deadband", 0.1))
+                            ph_lock_hours = float(dc.get("ph_lock_hours", 12.0))
+                            last_ph_dir = str(rt.get("last_ph_direction") or "")
                             ph_budget = max(0.0, float(dc.get("max_daily_ph_ml", 10.0)) - float(rt.get("daily_ph_ml", 0.0)))
                             if ph_metric and ph_metric.get("quality") == "valid" and ph_metric.get("value") is not None:
                                 ph_val = float(ph_metric["value"])
@@ -593,18 +949,42 @@ def evaluate_automation(service, readings: list[dict[str, Any]], now_utc: dateti
                                         role = "ph_down"
                                     elif ph_val < targets["ph_min"] - deadband and pumps["ph_up"]:
                                         role = "ph_up"
-                                    if role and ph_budget >= 0.2:
-                                        pump = pumps[role][0]
-                                        max_once = float(policy.get("max_ph_dose_ml", 1.0))
-                                        dose_ml = round(min(max_once, ph_budget, max(0.2, vol_l * 0.01)), 2)
-                                        if pump["kind"] == "atlas":
-                                            min_v = 10.0 if pump["driver"] == "atlas_pmpl" else 0.5
-                                            dose_ml = max(min_v, dose_ml)
-                                        if dose_ml <= min(max_once, ph_budget):
-                                            dosing_plan = {"kind": "ph_dose", "pump": pump, "dose_ml": dose_ml, "before": ph_val, "unit": "pH"}
-                                            decision = f"pH dozu planlandı: {dose_ml} ml"
+                                    if role:
+                                        if (
+                                            ph_lock_hours > 0
+                                            and last_ph_dir in {"ph_up", "ph_down"}
+                                            and last_ph_dir != role
+                                            and last_ph
+                                            and (now - last_ph).total_seconds() < ph_lock_hours * 3600
+                                        ):
+                                            decision = f"pH salınım kilidi aktif ({last_ph_dir} sonrası {ph_lock_hours:g}s ters yön engelli)"
+                                        else:
+                                            avail_pumps = [p for p in pumps[role] if not p.get("empty")]
+                                            if not avail_pumps:
+                                                decision = f"{role} şişesinde stok kalmadı"
+                                            elif ph_budget >= 0.2:
+                                                pump = avail_pumps[0]
+                                                max_ph_once = float(policy.get("max_ph_dose_ml", 1.0))
+                                                avail = _pump_available_ml(pump, max_ph_once, ph_budget)
+                                                dose_ml = round(min(avail, max(0.2, vol_l * 0.01)), 2)
+                                                if pump["kind"] == "atlas":
+                                                    min_v = 10.0 if pump.get("driver") == "atlas_pmpl" else 0.5
+                                                    dose_ml = max(min_v, dose_ml)
+                                                if dose_ml <= avail and dose_ml >= 0.2:
+                                                    dosing_plan = {
+                                                        "kind": "ph_dose",
+                                                        "ph_role": role,
+                                                        "steps": [{"pump": pump, "dose_ml": dose_ml}],
+                                                        "before": ph_val,
+                                                        "unit": "pH",
+                                                    }
+                                                    decision = f"pH dozu planlandı ({role}): {dose_ml} ml"
+                                                elif not decision:
+                                                    decision = "pH kanal günlük limiti veya kotası doldu"
+                                            elif not decision:
+                                                decision = "Günlük pH kotası doldu"
                                     elif not decision:
-                                        decision = "pH ve EC hedef aralıkta" if targets["ph_min"] <= ph_val <= targets["ph_max"] else "Uygun kalibreli pompa veya günlük kota yok"
+                                        decision = "pH ve EC hedef aralıkta" if targets["ph_min"] <= ph_val <= targets["ph_max"] else "Uygun kalibreli pompa yok"
                             elif not decision:
                                 decision = "Geçerli canlı pH/EC sensörü bekleniyor"
 
@@ -625,61 +1005,92 @@ def evaluate_automation(service, readings: list[dict[str, Any]], now_utc: dateti
         except Exception:
             pass
 
-    # Execute dosing plan outside _mutation_lock (shares I2CHardwareGateway bus lock)
+    # Execute multi-step dosing plan outside _mutation_lock (shares I2CHardwareGateway bus lock)
     dosed = False
     if dosing_plan is not None:
-        pump = dosing_plan["pump"]
-        request_id = f"auto_{uuid4().hex[:20]}"
         bus = int(state.get("hardware", {}).get("i2c_bus", 1))
-        try:
-            res = _run_dosing_pump(service, bus, pump, float(dosing_plan["dose_ml"]), request_id)
-            with service._mutation_lock:
-                st = service.store.load_state()
-                au = st.setdefault("automation", {})
-                drt = au.setdefault("dosing_runtime", {})
-                pol = st.get("hardware", {}).get("dosing_policy", {})
+        inter_delay = float(state.get("automation", {}).get("dosing_config", {}).get("inter_pump_delay_seconds", 0.0))
+        steps = dosing_plan["steps"]
+        completed_steps: list[tuple[dict[str, Any], dict[str, Any], str, str]] = []
+        batch_error: Exception | None = None
+
+        for idx, step in enumerate(steps):
+            if idx > 0 and inter_delay > 0:
+                time.sleep(min(inter_delay, 10.0))
+            pump = step["pump"]
+            request_id = f"auto_{uuid4().hex[:20]}"
+            try:
+                res = _run_dosing_pump(service, bus, pump, float(step["dose_ml"]), request_id)
+                completed_steps.append((pump, res, request_id, str(step.get("supplement_fid") or "")))
+            except Exception as exc:
+                batch_error = exc
+                break
+
+        with service._mutation_lock:
+            st = service.store.load_state()
+            au = st.setdefault("automation", {})
+            drt = au.setdefault("dosing_runtime", {})
+            pol = st.get("hardware", {}).get("dosing_policy", {})
+            tz_area = _area_timezone(st)
+            today_iso = now.astimezone(tz_area).date().isoformat()
+
+            if completed_steps:
                 wait_min = int(pol.get("mixing_wait_minutes", 20)) + int(pol.get("remeasure_wait_minutes", 10))
                 drt["phase"] = "mixing"
-                drt["phase_until"] = (datetime.now(timezone.utc) + timedelta(minutes=wait_min)).isoformat().replace("+00:00", "Z")
-                if dosing_plan["kind"] == "nutrient_dose":
-                    drt["last_nutrient_dose_at"] = now_iso
-                    drt["daily_nutrient_ml"] = round(float(drt.get("daily_nutrient_ml", 0.0)) + res["volume_ml"], 3)
-                else:
-                    drt["last_ph_dose_at"] = now_iso
-                    drt["daily_ph_ml"] = round(float(drt.get("daily_ph_ml", 0.0)) + res["volume_ml"], 3)
-                drt["last_decision"] = f"Uygulandı: {pump['fluid']['name']} ({res['volume_ml']} ml)"
+                drt["phase_until"] = (now + timedelta(minutes=wait_min)).isoformat().replace("+00:00", "Z")
                 act = active_cultivation(st)
-                tz_area = _area_timezone(st)
-                append_event(
-                    st,
-                    make_event(
-                        event_type=dosing_plan["kind"],
-                        cultivation_id=act["id"] if act else None,
-                        local_date=datetime.now(tz_area).date().isoformat(),
-                        note=f"Otomatik dozaj: {pump['fluid']['name']} · {res['volume_ml']} ml (önceki: {dosing_plan['before']} {dosing_plan['unit']})",
-                        data={
-                            "amount": res["volume_ml"],
-                            "unit": "ml",
-                            "seconds": res["seconds"],
-                            "product_name": pump["fluid"]["name"],
-                            "fluid_id": pump["fluid"]["id"],
-                            "address": pump["address"],
-                            "request_id": request_id,
-                            "automation": True,
-                        },
-                        source="automation",
-                        created_by="automation_engine",
-                    ),
-                )
-                service.store.save_state(st)
-            dosed = True
-        except Exception as exc:
-            with service._mutation_lock:
-                st = service.store.load_state()
-                au = st.setdefault("automation", {})
+                summary_parts: list[str] = []
+
+                for pump, res, request_id, sup_fid in completed_steps:
+                    record_pump_dispense_in_state(
+                        st,
+                        pump["address"],
+                        pump.get("channel"),
+                        res["volume_ml"],
+                        today_iso,
+                    )
+                    if dosing_plan["kind"] == "nutrient_dose":
+                        drt["last_nutrient_dose_at"] = now_iso
+                        drt["daily_nutrient_ml"] = round(float(drt.get("daily_nutrient_ml", 0.0)) + res["volume_ml"], 3)
+                        if sup_fid:
+                            sup_map = drt.setdefault("supplement_daily_ml", {})
+                            sup_map[sup_fid] = round(float(sup_map.get(sup_fid, 0.0)) + res["volume_ml"], 3)
+                    else:
+                        drt["last_ph_dose_at"] = now_iso
+                        drt["last_ph_direction"] = str(dosing_plan.get("ph_role") or "")
+                        drt["daily_ph_ml"] = round(float(drt.get("daily_ph_ml", 0.0)) + res["volume_ml"], 3)
+
+                    summary_parts.append(f"{pump['fluid']['name']} ({res['volume_ml']} ml)")
+                    append_event(
+                        st,
+                        make_event(
+                            event_type=dosing_plan["kind"],
+                            cultivation_id=act["id"] if act else None,
+                            local_date=today_iso,
+                            note=f"Otomatik dozaj: {pump['fluid']['name']} · {res['volume_ml']} ml (önceki: {dosing_plan['before']} {dosing_plan['unit']})",
+                            data={
+                                "amount": res["volume_ml"],
+                                "unit": "ml",
+                                "seconds": res["seconds"],
+                                "product_name": pump["fluid"]["name"],
+                                "fluid_id": pump["fluid"]["id"],
+                                "address": pump["address"],
+                                "channel": pump.get("channel", ""),
+                                "request_id": request_id,
+                                "automation": True,
+                            },
+                            source="automation",
+                            created_by="automation_engine",
+                        ),
+                    )
+                drt["last_decision"] = "Uygulandı: " + ", ".join(summary_parts)
+                dosed = True
+
+            if batch_error is not None:
                 au["fault_locked"] = True
                 au["dosing_enabled"] = False
-                au["fault_reason"] = f"Otomatik pompa doğrulanamadı ({type(exc).__name__})"
-                service.store.save_state(st)
+                au["fault_reason"] = f"Otomatik pompa doğrulanamadı ({type(batch_error).__name__})"
+
+            service.store.save_state(st)
 
     return {"running": True, "switches_changed": executed_switches, "dosed": dosed}

@@ -146,6 +146,36 @@ def _ec_to_ms(value: float, unit: str) -> float:
     return float(value)
 
 
+def evaluate_ec_probes(readings: list[dict[str, Any]], max_drift_ms: float = 0.35) -> dict[str, Any]:
+    """Cross-validate multiple EC probes (e.g. dual EZO EC in RDWC) and compute consensus EC."""
+    valid_by_dev: dict[str, float] = {}
+    ordered = sorted(
+        (r for r in readings if r.get("channel_id") == "ec" and _is_usable_number(r)),
+        key=lambda r: float(r.get("age_seconds") or 0.0),
+    )
+    for row in ordered:
+        dev_id = str(row.get("device_id") or "")
+        if dev_id and dev_id not in valid_by_dev:
+            valid_by_dev[dev_id] = round(_ec_to_ms(float(row["value"]), str(row.get("unit") or "")), 3)
+    vals = list(valid_by_dev.values())
+    if not vals:
+        return {"probeCount": 0, "ok": True, "consensusMs": None, "driftMs": 0.0, "probes": {}, "reason": ""}
+    if len(vals) == 1:
+        return {"probeCount": 1, "ok": True, "consensusMs": vals[0], "driftMs": 0.0, "probes": valid_by_dev, "reason": ""}
+    drift = round(max(vals) - min(vals), 3)
+    mean_ec = round(sum(vals) / len(vals), 3)
+    ok = drift <= float(max_drift_ms)
+    reason = "" if ok else f"Çift EC probu sapması yüksek ({drift:.2f} mS/cm > {max_drift_ms:.2f} mS/cm)"
+    return {
+        "probeCount": len(vals),
+        "ok": ok,
+        "consensusMs": mean_ec,
+        "driftMs": drift,
+        "probes": valid_by_dev,
+        "reason": reason,
+    }
+
+
 _ACTUATOR_ROLES = {"humidifier", "dehumidifier", "heater", "cooler", "fan", "actuator", "climate_actuator"}
 _ACTUATOR_ADAPTERS = {"dreo", "acfreedom"}
 

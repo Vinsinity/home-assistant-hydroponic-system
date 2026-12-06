@@ -111,6 +111,8 @@ export interface DosingPump {
   nutrientName: string;
   dailyUsedMl: number;
   dailyLimitMl: number;
+  bottleCapacityMl?: number;
+  bottleRemainingMl?: number | null;
   calibrated: boolean;
   locked: boolean;
   online?: boolean;
@@ -118,6 +120,13 @@ export interface DosingPump {
   channelId?: string;
   fluidId?: string;
   flowMlS?: number | null;
+}
+
+export interface StageRecipeItem {
+  fluid_id: string;
+  ml_per_l: number;
+  mode: "ec_proportional" | "daily_schedule" | "weekly_schedule";
+  mix_order: number;
 }
 
 export interface JournalEntry {
@@ -312,6 +321,8 @@ export interface GrowOsState {
     lightingEnabled: boolean;
     climateEnabled: boolean;
     dosingEnabled: boolean;
+    faultLocked?: boolean;
+    faultReason?: string;
     lightSchedule: {
       onTime: string;
       useProfilePhotoperiod: boolean;
@@ -320,6 +331,31 @@ export interface GrowOsState {
     };
     rawRules: any[];
     dosingConfig: Record<string, any>;
+    dosingPolicy?: Record<string, any>;
+    dosingRuntime?: {
+      phase: string;
+      phaseUntil: string;
+      dailyNutrientMl: number;
+      dailyPhMl: number;
+      lastDecision: string;
+      lastPhDirection: string;
+    };
+    dualEc?: {
+      probeCount: number;
+      ok: boolean;
+      consensusMs: number | null;
+      driftMs: number;
+      probes: Record<string, number>;
+      reason: string;
+    };
+    rtdCompensation?: {
+      available: boolean;
+      rtdDeviceId: string;
+      linkedCount: number;
+      totalProbes: number;
+      active: boolean;
+    };
+    activeStageRecipe?: StageRecipeItem[];
   };
   journal: JournalEntry[];
   plants: PlantInstance[];

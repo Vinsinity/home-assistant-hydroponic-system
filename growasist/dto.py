@@ -15,7 +15,7 @@ from custom_components.hydroponic_system.journal import active_cultivation
 
 from .areas import workspace
 from .storage import static_nutrient_catalog
-from .targets import evaluate_targets
+from .targets import _area_timezone, active_stage_targets, evaluate_ec_probes, evaluate_targets
 
 STAGE_LABELS = {
     "clone": "Klon / Köklendirme",
@@ -725,6 +725,15 @@ def build_automation_dto(
         words = [w.capitalize() for w in fid.removeprefix("fluid_").split("_") if w]
         return " ".join(words) or "Atanmamış Kanal"
 
+    auto_pre = st.get("automation") or {}
+    rt_pre = auto_pre.get("dosing_runtime") if isinstance(auto_pre.get("dosing_runtime"), dict) else {}
+    today_local = datetime.now(_area_timezone(st)).date().isoformat()
+    ch_daily_map: dict[str, float] = (
+        dict(rt_pre.get("channel_daily_ml") or {})
+        if rt_pre.get("daily_date") == today_local and isinstance(rt_pre.get("channel_daily_ml"), dict)
+        else {}
+    )
+
     pumps: list[dict[str, Any]] = []
     seen_pumps: set[str] = set()
     for d in [*hw_assigns, *i2c_enrolled.values()]:
@@ -752,13 +761,20 @@ def build_automation_dto(
                 seen_pumps.add(pid)
                 cal = ch.get("calibration") if isinstance(ch.get("calibration"), dict) else {}
                 flow = cal.get("flow_ml_s")
+                pkey = f"{addr_num}:{ch_id.upper()}" if addr_num is not None else pid
+                ch_used = float(ch_daily_map.get(pkey, ch.get("daily_used_ml") or 0.0))
+                cap_ml = float(ch.get("bottle_capacity_ml") or 0.0)
+                rem_raw = ch.get("bottle_remaining_ml")
+                rem_ml = float(rem_raw) if isinstance(rem_raw, (int, float)) and not isinstance(rem_raw, bool) else None
                 pumps.append(
                     {
                         "id": pid,
                         "name": f"{d.get('name') or addr_hex or 'Motor HAT'} · {ch.get('name') or ('Kanal ' + ch_id)}",
                         "nutrientName": str(ch.get("nutrient_name") or ch.get("label") or _format_fluid(ch.get("fluid_id"))),
-                        "dailyUsedMl": float(ch.get("daily_used_ml") or 0.0),
+                        "dailyUsedMl": round(ch_used, 2),
                         "dailyLimitMl": float(ch.get("daily_limit_ml") or 50.0),
+                        "bottleCapacityMl": cap_ml,
+                        "bottleRemainingMl": round(rem_ml, 1) if rem_ml is not None else None,
                         "calibrated": bool(
                             ch.get("calibrated")
                             if ch.get("calibrated") is not None
@@ -777,16 +793,25 @@ def build_automation_dto(
             if pid in seen_pumps:
                 continue
             seen_pumps.add(pid)
+            pkey = f"{addr_num}:atlas" if addr_num is not None else pid
+            ch_used = float(ch_daily_map.get(pkey, d.get("daily_used_ml") or 0.0))
+            cap_ml = float(d.get("bottle_capacity_ml") or 0.0)
+            rem_raw = d.get("bottle_remaining_ml")
+            rem_ml = float(rem_raw) if isinstance(rem_raw, (int, float)) and not isinstance(rem_raw, bool) else None
             pumps.append(
                 {
                     "id": pid,
                     "name": str(d.get("name") or d.get("model") or addr_hex or f"Pompa {len(pumps) + 1}"),
                     "nutrientName": str(d.get("nutrient_name") or d.get("label") or _format_fluid(d.get("fluid_id"))),
-                    "dailyUsedMl": float(d.get("daily_used_ml") or 0.0),
+                    "dailyUsedMl": round(ch_used, 2),
                     "dailyLimitMl": float(d.get("daily_limit_ml") or 50.0),
+                    "bottleCapacityMl": cap_ml,
+                    "bottleRemainingMl": round(rem_ml, 1) if rem_ml is not None else None,
                     "calibrated": bool(d.get("calibrated", True)),
                     "locked": bool(d.get("locked", False)),
                     "online": is_online,
+                    "address": addr_num,
+                    "fluidId": str(d.get("fluid_id") or "unassigned"),
                 }
             )
 
@@ -810,6 +835,20 @@ def build_automation_dto(
         )
 
     ls = auto.get("light_schedule") or {}
+    dc_obj = deepcopy(auto.get("dosing_config") or {})
+    rt_obj = auto.get("dosing_runtime") if isinstance(auto.get("dosing_runtime"), dict) else {}
+    pol_obj = deepcopy((st.get("hardware") or {}).get("dosing_policy") or {})
+    dual_ec = evaluate_ec_probes(rows, max_drift_ms=float(dc_obj.get("max_ec_probe_drift", 0.35)))
+
+    bus_num = int((st.get("hardware") or {}).get("i2c_bus", 1))
+    rtd_assign = next((a for a in hw_assigns if isinstance(a, dict) and str(a.get("driver") or "") == "atlas_rtd"), None)
+    rtd_dev_id = f"i2c_{bus_num}_{int(rtd_assign['address']):02x}" if rtd_assign and rtd_assign.get("address") is not None else ""
+    comp_probes = [a for a in hw_assigns if isinstance(a, dict) and str(a.get("driver") or "") in {"atlas_ph", "atlas_ec", "atlas_do"}]
+    linked_probes = [a for a in comp_probes if rtd_dev_id and str(a.get("temperature_source_id") or "") == rtd_dev_id]
+
+    stg_targets = active_stage_targets(st)
+    stage_recipe = deepcopy(stg_targets.get("nutrient_recipe") or []) if isinstance(stg_targets.get("nutrient_recipe"), list) else []
+
     engine_on = bool(
         auto.get("lighting_enabled")
         or auto.get("climate_enabled")
@@ -832,6 +871,8 @@ def build_automation_dto(
             "lightingEnabled": bool(auto.get("lighting_enabled")),
             "climateEnabled": bool(auto.get("climate_enabled")),
             "dosingEnabled": bool(auto.get("dosing_enabled")),
+            "faultLocked": bool(auto.get("fault_locked")),
+            "faultReason": str(auto.get("fault_reason") or ""),
             "lightSchedule": {
                 "onTime": str(ls.get("on_time") or "06:00"),
                 "useProfilePhotoperiod": bool(ls.get("use_profile_photoperiod", True)),
@@ -839,7 +880,25 @@ def build_automation_dto(
                 "manualOverrideMinutes": int(ls.get("manual_override_minutes", 15)),
             },
             "rawRules": raw_rules,
-            "dosingConfig": deepcopy(auto.get("dosing_config") or {}),
+            "dosingConfig": dc_obj,
+            "dosingPolicy": pol_obj,
+            "dosingRuntime": {
+                "phase": str(rt_obj.get("phase") or "idle"),
+                "phaseUntil": str(rt_obj.get("phase_until") or ""),
+                "dailyNutrientMl": float(rt_obj.get("daily_nutrient_ml", 0.0)) if rt_obj.get("daily_date") == today_local else 0.0,
+                "dailyPhMl": float(rt_obj.get("daily_ph_ml", 0.0)) if rt_obj.get("daily_date") == today_local else 0.0,
+                "lastDecision": str(rt_obj.get("last_decision") or ""),
+                "lastPhDirection": str(rt_obj.get("last_ph_direction") or ""),
+            },
+            "dualEc": dual_ec,
+            "rtdCompensation": {
+                "available": bool(rtd_dev_id),
+                "rtdDeviceId": rtd_dev_id,
+                "linkedCount": len(linked_probes),
+                "totalProbes": len(comp_probes),
+                "active": bool(rtd_dev_id and comp_probes and len(linked_probes) == len(comp_probes)),
+            },
+            "activeStageRecipe": stage_recipe,
         },
     }
 
@@ -1179,4 +1238,7 @@ def build_nutrients_catalog_dto(state: dict[str, Any]) -> dict[str, Any]:
 
 def build_profiles_dto(state: dict[str, Any]) -> dict[str, Any]:
     """Build Grow Profiles DTO."""
-    return {"profiles": _build_profiles_list(state)}
+    return {
+        "profiles": _build_profiles_list(state),
+        "inventoryFluids": _build_inventory_fluids(state),
+    }

@@ -208,3 +208,235 @@ def test_telemetry_pruning_and_notification_secret_isolation(tmp_path):
     assert saved["bot_token_configured"] is True
     assert "123:secret" not in str(saved)
     assert "123:secret" not in str(service.store.export_journal())
+
+
+def test_rdwc_multipart_recipe_dual_ec_ph_lock_ro_dilution_and_auto_stage(tmp_path, monkeypatch):
+    service = _setup_service(tmp_path)
+    # Add Part A, Part B, and a Biostimulant to inventory
+    service.update_nutrient_inventory({
+        "products": [
+            {"id": "sensi_grow_a", "name": "Sensi Grow A", "brand": "AN", "category": "base", "part": "A"},
+            {"id": "sensi_grow_b", "name": "Sensi Grow B", "brand": "AN", "category": "base", "part": "B"},
+            {"id": "b52_bio", "name": "B-52", "brand": "AN", "category": "biostimulant"},
+        ]
+    })
+
+    # Create a custom RDWC profile with stage recipe and short germination_days for auto stage advance
+    service.update_grow_profile({
+        "profile_id": "rdwc_auto_master",
+        "values": {
+            "name": "RDWC Master",
+            "stage_order": ["germination", "veg", "bloom"],
+            "stages": {
+                "germination": {
+                    "enabled": True,
+                    "planned_days": 5,
+                    "photoperiod": 18,
+                    "ec_min": 0.6,
+                    "ec_max": 1.0,
+                    "ph_min": 5.6,
+                    "ph_max": 6.1,
+                },
+                "veg": {
+                    "enabled": True,
+                    "planned_days": 21,
+                    "photoperiod": 18,
+                    "ec_min": 1.4,
+                    "ec_max": 1.8,
+                    "ph_min": 5.7,
+                    "ph_max": 6.1,
+                    "nutrient_recipe": [
+                        {"fluid_id": "sensi_grow_b", "ml_per_l": 2.0, "mode": "ec_proportional", "mix_order": 4},
+                        {"fluid_id": "sensi_grow_a", "ml_per_l": 2.0, "mode": "ec_proportional", "mix_order": 3},
+                        {"fluid_id": "b52_bio", "ml_per_l": 0.1, "mode": "daily_schedule", "mix_order": 6},
+                    ],
+                },
+                "bloom": {"enabled": True, "planned_days": 56, "photoperiod": 12, "ec_min": 1.8, "ec_max": 2.2, "ph_min": 5.8, "ph_max": 6.2},
+            },
+        },
+    })
+
+    # Start cultivation 7 days ago in germination -> force_auto_stage should advance to 'veg'!
+    start_dt = date(2026, 11, 18) if "date" in globals() else datetime(2026, 11, 18, tzinfo=timezone.utc).date()
+    service.start_cultivation({
+        "plant_id": "cannabis",
+        "growth_type": "autoflower",
+        "grow_profile_id": "rdwc_auto_master",
+        "initial_stage": "germination",
+        "start_date": start_dt.isoformat(),
+        "register_plants": True,
+        "plant_count": 4,
+    })
+
+    # Enroll EZO RTD + pH + 2x EC + 3 Motor HAT channels + RO solenoid switch
+    conn = service.connections.save({"type": "shelly", "name": "RO Valve", "host": "192.0.2.88"})
+    state = service.store.load_state()
+    state["device_registry"]["devices"]["ro_valve"] = {
+        "id": "ro_valve", "name": "RO Solenoid", "adapter": "shelly", "connection_id": conn["id"], "role": "switch", "status": "enrolled",
+    }
+    state["hardware"]["device_assignments"] = [
+        {"address": 0x66, "driver": "atlas_rtd", "name": "EZO RTD"},
+        {"address": 0x63, "driver": "atlas_ph", "name": "EZO PH"},
+        {"address": 0x65, "driver": "atlas_ec", "name": "EZO EC 1"},
+        {"address": 0x6B, "driver": "atlas_ec", "name": "EZO EC 2"},
+        {
+            "address": 0x40,
+            "driver": "waveshare_motor_hat",
+            "name": "HAT 1",
+            "channels": [
+                {
+                    "id": "A", "name": "Grow A", "fluid_id": "sensi_grow_a",
+                    "daily_limit_ml": 50.0, "bottle_capacity_ml": 1000.0, "bottle_remaining_ml": 500.0,
+                    "calibration_status": "measured",
+                    "calibration": {"seconds": 10, "volume_ml": 10.0, "speed": 100, "flow_ml_s": 1.0},
+                    "pump": {},
+                },
+                {
+                    "id": "B", "name": "Grow B", "fluid_id": "sensi_grow_b",
+                    "daily_limit_ml": 50.0, "bottle_capacity_ml": 1000.0, "bottle_remaining_ml": 500.0,
+                    "calibration_status": "measured",
+                    "calibration": {"seconds": 10, "volume_ml": 10.0, "speed": 100, "flow_ml_s": 1.0},
+                    "pump": {},
+                },
+            ],
+        },
+        {
+            "address": 0x41,
+            "driver": "waveshare_motor_hat",
+            "name": "HAT 2",
+            "channels": [
+                {
+                    "id": "A", "name": "B-52", "fluid_id": "b52_bio",
+                    "daily_limit_ml": 50.0, "bottle_capacity_ml": 500.0, "bottle_remaining_ml": 250.0,
+                    "calibration_status": "measured",
+                    "calibration": {"seconds": 10, "volume_ml": 10.0, "speed": 100, "flow_ml_s": 1.0},
+                    "pump": {},
+                },
+                {
+                    "id": "B", "name": "pH Down", "fluid_id": "ph_down",
+                    "daily_limit_ml": 20.0, "bottle_capacity_ml": 500.0, "bottle_remaining_ml": 200.0,
+                    "calibration_status": "measured",
+                    "calibration": {"seconds": 10, "volume_ml": 10.0, "speed": 100, "flow_ml_s": 1.0},
+                    "pump": {},
+                },
+            ],
+        },
+        {
+            "address": 0x42,
+            "driver": "waveshare_motor_hat",
+            "name": "HAT 3",
+            "channels": [
+                {
+                    "id": "A", "name": "pH Up", "fluid_id": "ph_up",
+                    "daily_limit_ml": 20.0,
+                    "calibration_status": "measured",
+                    "calibration": {"seconds": 10, "volume_ml": 10.0, "speed": 100, "flow_ml_s": 1.0},
+                    "pump": {},
+                },
+                {"id": "B", "name": "Boş", "fluid_id": "unassigned", "calibration_status": "unverified", "calibration": None, "pump": {}},
+            ],
+        },
+    ]
+    service.store.save_state(state)
+
+    # Link RTD temperature compensation to pH/EC probes
+    rtd_res = service.link_rtd_compensation({"enabled": True})
+    assert rtd_res["enabled"] is True and rtd_res["updated_probes"] == 3 and rtd_res["rtd_device_id"] == "i2c_1_66"
+
+    pumps_run = []
+    switches_run = []
+    monkeypatch.setattr("growasist.automation.I2CHardwareGateway.run_pump", lambda self, addr, ch, sec, spd: pumps_run.append((addr, ch, sec)))
+    monkeypatch.setattr("growasist.automation.set_switch", lambda dev, c, ch, on: switches_run.append((dev["id"], ch, on)) or {"ok": True})
+    monkeypatch.setattr(service.monitoring, "_poll_network", lambda dev: [])
+
+    update_automation_config(service, {
+        "engine_enabled": True,
+        "dosing_enabled": True,
+        "dosing_config": {
+            "target_source": "profile",
+            "max_daily_nutrient_ml": 100,
+            "max_daily_ph_ml": 20,
+            "force_auto_stage": True,
+            "ph_lock_hours": 12,
+            "max_ec_probe_drift": 0.30,
+            "inter_pump_delay_seconds": 0.0,
+            "ro_enabled": True,
+            "ro_device_id": "ro_valve",
+            "ro_channel_id": "switch:0",
+            "ro_ec_deadband": 0.15,
+        },
+    })
+
+    t0 = datetime(2026, 11, 25, 9, 0, tzinfo=timezone.utc)  # Day 8 -> advances germination(5d) -> veg!
+
+    # 1) Dual-EC drift > 0.30 mS/cm MUST lock out dosing (while still advancing stage)
+    drift_readings = [
+        {"device_id": "i2c_1_65", "channel_id": "ec", "kind": "sensor", "value": 1.00, "unit": "mS/cm", "quality": "valid", "age_seconds": 3},
+        {"device_id": "i2c_1_6b", "channel_id": "ec", "kind": "sensor", "value": 1.55, "unit": "mS/cm", "quality": "valid", "age_seconds": 3},
+        {"device_id": "i2c_1_63", "channel_id": "ph", "kind": "sensor", "value": 5.9, "unit": "pH", "quality": "valid", "age_seconds": 3},
+        {"device_id": "ro_valve", "channel_id": "switch:0", "kind": "switch", "controllable": True, "value": False, "quality": "valid"},
+    ]
+    res_drift = evaluate_automation(service, drift_readings, t0)
+    assert res_drift["dosed"] is False
+    assert service.store.load_state()["active_stage"] == "veg"
+
+    # 2) Agreeing Dual-EC below veg ec_min (1.0 < 1.4) triggers multi-part Grow A then Grow B in mix_order (3 -> 4)!
+    low_ec_readings = [
+        {"device_id": "i2c_1_65", "channel_id": "ec", "kind": "sensor", "value": 1.00, "unit": "mS/cm", "quality": "valid", "age_seconds": 3},
+        {"device_id": "i2c_1_6b", "channel_id": "ec", "kind": "sensor", "value": 1.04, "unit": "mS/cm", "quality": "valid", "age_seconds": 3},
+        {"device_id": "i2c_1_63", "channel_id": "ph", "kind": "sensor", "value": 5.9, "unit": "pH", "quality": "valid", "age_seconds": 3},
+        {"device_id": "ro_valve", "channel_id": "switch:0", "kind": "switch", "controllable": True, "value": False, "quality": "valid"},
+    ]
+    res_mp = evaluate_automation(service, low_ec_readings, t0 + timedelta(minutes=1))
+    assert res_mp["dosed"] is True
+    assert [(a, c) for a, c, _ in pumps_run] == [(0x40, "A"), (0x40, "B")]
+    st_after = service.store.load_state()
+    hat0_chs = {c["id"]: c for c in st_after["hardware"]["device_assignments"][4]["channels"]}
+    assert hat0_chs["A"]["bottle_remaining_ml"] < 500.0
+    assert hat0_chs["B"]["bottle_remaining_ml"] < 500.0
+
+    # 3) After mixing + nutrient_interval, when EC is inside [1.4, 1.8], scheduled non-EC B-52 doses!
+    pumps_run.clear()
+    ok_ec_readings = [
+        {"device_id": "i2c_1_65", "channel_id": "ec", "kind": "sensor", "value": 1.55, "unit": "mS/cm", "quality": "valid", "age_seconds": 3},
+        {"device_id": "i2c_1_6b", "channel_id": "ec", "kind": "sensor", "value": 1.57, "unit": "mS/cm", "quality": "valid", "age_seconds": 3},
+        {"device_id": "i2c_1_63", "channel_id": "ph", "kind": "sensor", "value": 5.9, "unit": "pH", "quality": "valid", "age_seconds": 3},
+        {"device_id": "ro_valve", "channel_id": "switch:0", "kind": "switch", "controllable": True, "value": False, "quality": "valid"},
+    ]
+    res_sup = evaluate_automation(service, ok_ec_readings, t0 + timedelta(hours=7))
+    assert res_sup["dosed"] is True
+    assert [(a, c) for a, c, _ in pumps_run] == [(0x41, "A")]
+
+    # 4) High EC (> 1.8 + 0.15 = 1.95) opens RO dilution switch
+    high_ec_readings = [
+        {"device_id": "i2c_1_65", "channel_id": "ec", "kind": "sensor", "value": 2.15, "unit": "mS/cm", "quality": "valid", "age_seconds": 3},
+        {"device_id": "i2c_1_6b", "channel_id": "ec", "kind": "sensor", "value": 2.18, "unit": "mS/cm", "quality": "valid", "age_seconds": 3},
+        {"device_id": "i2c_1_63", "channel_id": "ph", "kind": "sensor", "value": 5.9, "unit": "pH", "quality": "valid", "age_seconds": 3},
+        {"device_id": "ro_valve", "channel_id": "switch:0", "kind": "switch", "controllable": True, "value": False, "quality": "valid"},
+    ]
+    res_ro = evaluate_automation(service, high_ec_readings, t0 + timedelta(hours=8))
+    assert res_ro["switches_changed"] == 1
+    assert ("ro_valve", "switch:0", True) in switches_run
+
+    # 5) pH Ping-Pong lock: high pH doses ph_down, then sudden low pH within 12h is blocked from dosing ph_up!
+    pumps_run.clear()
+    ph_high = [
+        {"device_id": "i2c_1_65", "channel_id": "ec", "kind": "sensor", "value": 1.60, "unit": "mS/cm", "quality": "valid", "age_seconds": 3},
+        {"device_id": "i2c_1_6b", "channel_id": "ec", "kind": "sensor", "value": 1.60, "unit": "mS/cm", "quality": "valid", "age_seconds": 3},
+        {"device_id": "i2c_1_63", "channel_id": "ph", "kind": "sensor", "value": 6.60, "unit": "pH", "quality": "valid", "age_seconds": 3},
+        {"device_id": "ro_valve", "channel_id": "switch:0", "kind": "switch", "controllable": True, "value": False, "quality": "valid"},
+    ]
+    assert evaluate_automation(service, ph_high, t0 + timedelta(hours=9))["dosed"] is True
+    assert [(a, c) for a, c, _ in pumps_run] == [(0x41, "B")]  # pH Down
+
+    pumps_run.clear()
+    ph_low_soon = [
+        {"device_id": "i2c_1_65", "channel_id": "ec", "kind": "sensor", "value": 1.60, "unit": "mS/cm", "quality": "valid", "age_seconds": 3},
+        {"device_id": "i2c_1_6b", "channel_id": "ec", "kind": "sensor", "value": 1.60, "unit": "mS/cm", "quality": "valid", "age_seconds": 3},
+        {"device_id": "i2c_1_63", "channel_id": "ph", "kind": "sensor", "value": 5.20, "unit": "pH", "quality": "valid", "age_seconds": 3},
+        {"device_id": "ro_valve", "channel_id": "switch:0", "kind": "switch", "controllable": True, "value": False, "quality": "valid"},
+    ]
+    assert evaluate_automation(service, ph_low_soon, t0 + timedelta(hours=10))["dosed"] is False
+    assert pumps_run == []
+    assert "pH salınım kilidi" in service.store.load_state()["automation"]["dosing_runtime"]["last_decision"]
+

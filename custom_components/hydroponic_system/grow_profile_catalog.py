@@ -252,6 +252,31 @@ def _normalize_stage(value: Any, fallback: dict[str, Any]) -> dict[str, Any]:
         low = _number(value.get(f"{prefix}_min"), fallback[f"{prefix}_min"], 0, maximum)
         high = _number(value.get(f"{prefix}_max"), fallback[f"{prefix}_max"], 0, maximum)
         result[f"{prefix}_min"], result[f"{prefix}_max"] = sorted((low, high))
+    raw_recipe = value.get("nutrient_recipe")
+    if raw_recipe is None:
+        raw_recipe = fallback.get("nutrient_recipe", [])
+    recipe: list[dict[str, Any]] = []
+    if isinstance(raw_recipe, list):
+        seen_fids: set[str] = set()
+        for item in raw_recipe[:16]:
+            if not isinstance(item, dict):
+                continue
+            fid = _text(item.get("fluid_id"), 96).lower()
+            if not fid or fid in seen_fids:
+                continue
+            seen_fids.add(fid)
+            mode = _text(item.get("mode") or "ec_proportional", 24).lower()
+            if mode not in {"ec_proportional", "daily_schedule", "weekly_schedule"}:
+                mode = "ec_proportional"
+            recipe.append(
+                {
+                    "fluid_id": fid,
+                    "ml_per_l": _number(item.get("ml_per_l"), 1.0, 0.0, 50.0),
+                    "mode": mode,
+                    "mix_order": _integer(item.get("mix_order"), 3, 1, 10),
+                }
+            )
+    result["nutrient_recipe"] = recipe
     return result
 
 

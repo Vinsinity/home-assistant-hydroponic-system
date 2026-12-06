@@ -770,6 +770,9 @@ class GrowAsistService(GrowFeatures):
             order = catalog.setdefault("order", [])
             if profile_id not in order:
                 order.append(profile_id)
+            active = active_cultivation(state)
+            if isinstance(active, dict) and str(active.get("grow_profile_id") or "") == profile_id:
+                active["grow_profile_snapshot"] = deepcopy(normalized)
             saved = self.store.save_state(state)
             return deepcopy(saved["grow_profiles"]["records"][profile_id])
 
@@ -1053,6 +1056,10 @@ class GrowAsistService(GrowFeatures):
                     if fluid_id != "unassigned" and fluid_id not in fluid_ids:
                         raise ValueError(f"Bilinmeyen dozaj sıvısı: {fluid_id}")
                     item["fluid_id"] = fluid_id
+                    item["daily_limit_ml"] = _bounded_number(raw.get("daily_limit_ml"), 50.0, 0.5, 5000.0)
+                    item["bottle_capacity_ml"] = _bounded_number(raw.get("bottle_capacity_ml"), 0.0, 0.0, 50000.0)
+                    if raw.get("bottle_remaining_ml") is not None:
+                        item["bottle_remaining_ml"] = _bounded_number(raw.get("bottle_remaining_ml"), 0.0, 0.0, 50000.0)
             if driver == "waveshare_motor_hat":
                 incoming = {
                     str(channel.get("id") or "").upper(): channel
@@ -1067,10 +1074,12 @@ class GrowAsistService(GrowFeatures):
                         raise ValueError(f"Bilinmeyen dozaj sıvısı: {fluid_id}")
                     calibration = cls._normalize_calibration(channel.get("calibration"))
                     pump = channel.get("pump") if isinstance(channel.get("pump"), dict) else {}
-                    channels.append({
+                    ch_obj: dict[str, Any] = {
                         "id": channel_id,
                         "name": _text(channel.get("name"), 64, f"Motor {channel_id}"),
                         "fluid_id": fluid_id,
+                        "daily_limit_ml": _bounded_number(channel.get("daily_limit_ml"), 50.0, 0.5, 5000.0),
+                        "bottle_capacity_ml": _bounded_number(channel.get("bottle_capacity_ml"), 0.0, 0.0, 50000.0),
                         "pump": {
                             "catalog_id": _text(pump.get("catalog_id"), 64, "nkp_dcl_s10y"),
                             "brand": _text(pump.get("brand"), 64, "NKP"),
@@ -1087,7 +1096,10 @@ class GrowAsistService(GrowFeatures):
                         },
                         "calibration": calibration,
                         "calibration_status": "configured" if calibration else "unverified",
-                    })
+                    }
+                    if channel.get("bottle_remaining_ml") is not None:
+                        ch_obj["bottle_remaining_ml"] = _bounded_number(channel.get("bottle_remaining_ml"), 0.0, 0.0, 50000.0)
+                    channels.append(ch_obj)
                 item["channels"] = channels
             result.append(item)
         return result
@@ -1185,6 +1197,66 @@ class GrowAsistService(GrowFeatures):
             else:
                 target["fluid_id"] = fluid_id
         return self.update_hardware({"device_assignments": assignments})
+
+    def update_pump_channel_config(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Update per-channel daily mL quota and bottle stock (capacity / remaining mL) without disarming engine."""
+        address = _bounded_number(payload.get("address"), -1, 0, 127, True)
+        if address < 0:
+            raise ValueError("Geçerli I²C kart adresi belirtilmelidir")
+        channel_id = _text(payload.get("channel"), 16).upper()
+        with self._mutation_lock:
+            state = self.store.load_state()
+            assignments = state.get("hardware", {}).get("device_assignments", [])
+            target = next((item for item in assignments if int(item.get("address", -1)) == address), None)
+            if target is None:
+                raise ValueError("Pompa veya motor kartı ataması bulunamadı")
+            holder = target
+            if isinstance(target.get("channels"), list) and channel_id:
+                ch = next((c for c in target["channels"] if str(c.get("id") or "").upper() == channel_id), None)
+                if ch is None:
+                    raise ValueError(f"Kanal {channel_id} bulunamadı")
+                holder = ch
+            if "daily_limit_ml" in payload:
+                holder["daily_limit_ml"] = _bounded_number(payload.get("daily_limit_ml"), 50.0, 0.5, 5000.0)
+            if "bottle_capacity_ml" in payload:
+                cap = _bounded_number(payload.get("bottle_capacity_ml"), 0.0, 0.0, 50000.0)
+                holder["bottle_capacity_ml"] = cap
+                if cap <= 0:
+                    holder.pop("bottle_remaining_ml", None)
+            if "bottle_remaining_ml" in payload:
+                if payload["bottle_remaining_ml"] is None:
+                    holder.pop("bottle_remaining_ml", None)
+                else:
+                    holder["bottle_remaining_ml"] = _bounded_number(payload.get("bottle_remaining_ml"), 0.0, 0.0, 50000.0)
+            if payload.get("refill") is True:
+                cap = float(holder.get("bottle_capacity_ml") or payload.get("bottle_capacity_ml") or 1000.0)
+                holder["bottle_capacity_ml"] = cap
+                holder["bottle_remaining_ml"] = cap
+            self.store.save_state(state)
+            return deepcopy(holder)
+
+    def link_rtd_compensation(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Link or unlink the enrolled EZO RTD temperature probe to EZO pH/EC/DO probes."""
+        enabled = bool(payload.get("enabled", True))
+        with self._mutation_lock:
+            state = self.store.load_state()
+            hw = state.get("hardware", {})
+            bus = int(hw.get("i2c_bus", 1))
+            assignments = hw.get("device_assignments", [])
+            rtd = next((a for a in assignments if str(a.get("driver") or "") == "atlas_rtd"), None)
+            if enabled and rtd is None:
+                raise ValueError("Sistemde kayıtlı EZO RTD su sıcaklığı probu bulunamadı")
+            rtd_id = f"i2c_{bus}_{int(rtd['address']):02x}" if (enabled and rtd) else ""
+            updated = 0
+            for item in assignments:
+                if str(item.get("driver") or "") in {"atlas_ph", "atlas_ec", "atlas_do"}:
+                    if rtd_id:
+                        item["temperature_source_id"] = rtd_id
+                    else:
+                        item.pop("temperature_source_id", None)
+                    updated += 1
+            self.store.save_state(state)
+            return {"enabled": bool(rtd_id), "rtd_device_id": rtd_id, "updated_probes": updated}
 
     def discover_i2c(self, _payload: dict[str, Any]) -> dict[str, Any]:
         """Discover the Raspberry Pi bus without changing any device output."""
@@ -1347,7 +1419,7 @@ class GrowAsistService(GrowFeatures):
 
     @staticmethod
     def _confirmed(payload: dict[str, Any]) -> None:
-        if payload.get("confirm") is not True:
+        if payload.get("confirm") is not True and payload.get("confirmed") is not True:
             raise ValueError("Fiziksel güvenlik onayı gerekli")
 
     def test_pump(self, payload: dict[str, Any]) -> dict[str, Any]:
@@ -1366,12 +1438,22 @@ class GrowAsistService(GrowFeatures):
             integer=True,
         ))
         state = self.store.load_state()
-        self._pump_channel(state, address, channel_id)
+        _, ch_meta = self._pump_channel(state, address, channel_id)
         bus_number = int(state.get("hardware", {}).get("i2c_bus", 1))
         with self._hardware_lock:
             I2CHardwareGateway(bus_number).run_pump(
                 address, channel_id, seconds, speed
             )
+        cal = ch_meta.get("calibration") if isinstance(ch_meta.get("calibration"), dict) else {}
+        flow = cal.get("flow_ml_s")
+        if isinstance(flow, (int, float)) and flow > 0:
+            from .automation import record_pump_dispense_in_state
+            from .targets import _area_timezone
+            with self._mutation_lock:
+                st = self.store.load_state()
+                today_iso = datetime.now(_area_timezone(st)).date().isoformat()
+                record_pump_dispense_in_state(st, address, channel_id, round(seconds * float(flow), 3), today_iso)
+                self.store.save_state(st)
         return {
             "address": address,
             "channel": channel_id,
