@@ -58,11 +58,16 @@ from .atlas_catalog import ATLAS_DRIVERS
 
 
 STAGE_LABELS = {
+    "clone": "Klon / Köklendirme",
     "germination": "Çimlenme",
-    "early_veg": "Erken gelişim",
-    "veg": "Gelişim",
-    "bloom": "Çiçeklenme",
-    "darkness": "Karanlık",
+    "early_veg": "Erken Veg",
+    "veg": "Ana Veg (Gelişim)",
+    "pre_flower": "Ön Çiçeklenme (Stretch)",
+    "early_bloom": "Erken Bloom",
+    "bloom": "Ana Bloom (Peak)",
+    "late_bloom": "Geç Bloom (Olgunlaşma)",
+    "flush": "Flush (Temizlik)",
+    "darkness": "Karanlık (48s)",
     "harvest": "Hasat / Kurutma",
 }
 

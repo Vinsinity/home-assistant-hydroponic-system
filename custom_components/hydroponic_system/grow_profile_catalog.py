@@ -245,11 +245,33 @@ def _normalize_stage(value: Any, fallback: dict[str, Any]) -> dict[str, Any]:
         "water_temperature": _number(value.get("water_temperature"), fallback["water_temperature"], 0, 40),
         "do_minimum": _number(value.get("do_minimum"), fallback["do_minimum"], 0, 20),
     }
+    label = _text(value.get("label") or fallback.get("label"), 64)
+    if label:
+        result["label"] = label
     for prefix, maximum in (("ph", 14), ("ec", 10)):
         low = _number(value.get(f"{prefix}_min"), fallback[f"{prefix}_min"], 0, maximum)
         high = _number(value.get(f"{prefix}_max"), fallback[f"{prefix}_max"], 0, maximum)
         result[f"{prefix}_min"], result[f"{prefix}_max"] = sorted((low, high))
     return result
+
+
+_GENERIC_STAGE_FALLBACK: dict[str, Any] = {
+    "enabled": True,
+    "planned_days": 14,
+    "photoperiod": 18,
+    "light_intensity": 75,
+    "day_temperature": 25.0,
+    "night_temperature": 20.5,
+    "humidity": 58,
+    "vpd": 1.2,
+    "co2": 900,
+    "water_temperature": 19.5,
+    "do_minimum": 6.5,
+    "ph_min": 5.6,
+    "ph_max": 6.1,
+    "ec_min": 1.4,
+    "ec_max": 2.0,
+}
 
 
 def normalize_grow_profile_record(
@@ -270,10 +292,29 @@ def normalize_grow_profile_record(
     fallback_stages = fallback.get(
         "stages", DEFAULT_GROW_PROFILES["extended_fruiting"]["stages"]
     )
-    stages = {
-        stage: _normalize_stage(raw_stages.get(stage), fallback_stages[stage])
-        for stage in STAGE_ORDER
-    }
+    stages: dict[str, dict[str, Any]] = {}
+    for stage in STAGE_ORDER:
+        stages[stage] = _normalize_stage(raw_stages.get(stage), fallback_stages[stage])
+    for extra_key, extra_val in raw_stages.items():
+        skey = _text(extra_key, 48).lower()
+        if not skey or skey in stages or not _ID_PATTERN.fullmatch(skey):
+            continue
+        if isinstance(extra_val, dict):
+            stages[skey] = _normalize_stage(extra_val, _GENERIC_STAGE_FALLBACK)
+
+    raw_order = value.get("stage_order")
+    if isinstance(raw_order, list) and raw_order:
+        stage_order = []
+        for s in raw_order:
+            sk = _text(s, 48).lower()
+            if sk in stages and sk not in stage_order:
+                stage_order.append(sk)
+        for sk in stages:
+            if sk not in stage_order:
+                stage_order.append(sk)
+    else:
+        stage_order = list(stages.keys())
+
     references: list[str] = []
     raw_references = value.get("references", fallback.get("references", []))
     if isinstance(raw_references, list):
@@ -288,6 +329,7 @@ def normalize_grow_profile_record(
         "name": _text(value.get("name") or fallback.get("name"), 96),
         "description": _text(value.get("description") or fallback.get("description"), 1200),
         "stages": stages,
+        "stage_order": stage_order,
         "references": references,
         "starter": raw_id in DEFAULT_GROW_PROFILES,
     }
@@ -367,19 +409,21 @@ def grow_profile_plan(record: Any) -> list[dict[str, Any]]:
     profile_id = str(record.get("id") or "") if isinstance(record, dict) else ""
     normalized = normalize_grow_profile_record(record, profile_id=profile_id)
     plan = []
-    for stage in STAGE_ORDER:
-        target = normalized["stages"][stage]
-        if not target["enabled"]:
+    order = normalized.get("stage_order") or list(normalized["stages"].keys())
+    for stage in order:
+        target = normalized["stages"].get(stage)
+        if not target or not target["enabled"]:
             continue
         days = target["planned_days"]
-        plan.append(
-            {
-                "stage": stage,
-                "minimum_days": max(1, days - max(1, round(days * 0.2))),
-                "maximum_days": min(365, days + max(1, round(days * 0.2))),
-                "planned_days": days,
-            }
-        )
+        item: dict[str, Any] = {
+            "stage": stage,
+            "minimum_days": max(1, days - max(1, round(days * 0.2))),
+            "maximum_days": min(365, days + max(1, round(days * 0.2))),
+            "planned_days": days,
+        }
+        if target.get("label"):
+            item["label"] = target["label"]
+        plan.append(item)
     if not plan:
         raise ValueError("En az bir profil aşaması kullanılmalıdır")
     return plan

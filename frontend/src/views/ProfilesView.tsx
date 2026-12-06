@@ -1,6 +1,6 @@
 import { Copy, Link2, Pencil, Plus, Sliders, Trash2 } from "lucide-react";
 import type { GrowOsState } from "../types";
-import { PROFILE_STAGE_DEFS } from "./ProfileEditorView";
+import { PROFILE_STAGE_DEFS, stageDisplayLabel } from "./ProfileEditorView";
 
 interface Props {
   data: GrowOsState;
@@ -43,9 +43,14 @@ export function ProfilesView({
           <div style={{ display: "grid", gap: 12 }}>
             {data.profiles.map((prof) => {
               const rawStages = (prof.raw?.stages || {}) as Record<string, Record<string, any>>;
-              const activeStages = PROFILE_STAGE_DEFS.filter((d) => rawStages[d.key]?.enabled !== false);
-              const totalDays = activeStages.reduce(
-                (acc, d) => acc + Number(rawStages[d.key]?.planned_days ?? rawStages[d.key]?.days ?? d.defaultDays),
+              const rawOrder: string[] = Array.isArray(prof.raw?.stage_order)
+                ? prof.raw.stage_order.map(String)
+                : PROFILE_STAGE_DEFS.map((d) => d.key);
+              const orderedKeys = Array.from(new Set([...rawOrder, ...Object.keys(rawStages)])).filter(
+                (k) => rawStages[k] && rawStages[k]?.enabled !== false
+              );
+              const totalDays = orderedKeys.reduce(
+                (acc, k) => acc + Number(rawStages[k]?.planned_days ?? rawStages[k]?.days ?? 14),
                 0
               );
               return (
@@ -76,7 +81,7 @@ export function ProfilesView({
                       <strong style={{ fontSize: 15 }}>{prof.name}</strong>
                       {prof.inUse && <span className="pill ok">Aktif Döngüde</span>}
                       <span className="pill">
-                        {activeStages.length} evre · {totalDays} gün
+                        {orderedKeys.length} evre · {totalDays} gün
                       </span>
                     </div>
 
@@ -138,12 +143,13 @@ export function ProfilesView({
                       gap: 8,
                     }}
                   >
-                    {activeStages.map((d) => {
-                      const s = rawStages[d.key] || {};
-                      const days = s.planned_days ?? s.days ?? d.defaultDays;
+                    {orderedKeys.map((key) => {
+                      const s = rawStages[key] || {};
+                      const days = s.planned_days ?? s.days ?? 14;
+                      const label = stageDisplayLabel(key, s);
                       return (
                         <div
-                          key={d.key}
+                          key={key}
                           style={{
                             padding: "8px 10px",
                             borderRadius: 8,
@@ -163,9 +169,9 @@ export function ProfilesView({
                               color: "var(--text-primary)",
                             }}
                           >
-                            <span>{d.short}</span>
+                            <span>{label}</span>
                             <span style={{ color: "var(--accent-green)", fontSize: 11 }} className="tabular">
-                              {days}g · {s.photoperiod ?? d.defaultPhoto}s
+                              {days}g · {s.photoperiod ?? 18}s
                             </span>
                           </div>
                           <div style={{ fontSize: 11, color: "var(--text-muted)" }} className="tabular">

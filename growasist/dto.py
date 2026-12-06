@@ -18,11 +18,16 @@ from .storage import static_nutrient_catalog
 from .targets import evaluate_targets
 
 STAGE_LABELS = {
+    "clone": "Klon / Köklendirme",
     "germination": "Çimlenme",
-    "early_veg": "Erken gelişim",
-    "veg": "Gelişim",
-    "bloom": "Çiçeklenme",
-    "darkness": "Karanlık",
+    "early_veg": "Erken Veg",
+    "veg": "Ana Veg (Gelişim)",
+    "pre_flower": "Ön Çiçeklenme (Stretch)",
+    "early_bloom": "Erken Bloom",
+    "bloom": "Ana Bloom (Peak)",
+    "late_bloom": "Geç Bloom (Olgunlaşma)",
+    "flush": "Flush (Temizlik)",
+    "darkness": "Karanlık (48s)",
     "harvest": "Hasat / Kurutma",
 }
 
@@ -145,7 +150,10 @@ def _area_and_cycle_header(state: dict[str, Any], targets: dict[str, Any] | None
     active_profile_id = str(identity.get("grow_profile_id") or prof_snap.get("id") or "")
     active_profile_name = str(prof_snap.get("name") or "")
     plan_stages = [
-        {"stage": str(s["stage"]), "label": STAGE_LABELS.get(str(s["stage"]), str(s["stage"]))}
+        {
+            "stage": str(s["stage"]),
+            "label": str(s.get("label") or STAGE_LABELS.get(str(s["stage"]), str(s["stage"]))),
+        }
         for s in ((active or {}).get("plan") or [])
         if isinstance(s, dict) and s.get("stage")
     ]

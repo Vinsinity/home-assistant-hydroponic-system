@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import {
   ArrowLeft,
+  ArrowRight,
   Calendar,
   CheckCircle2,
   Copy,
@@ -14,23 +15,47 @@ import {
 } from "lucide-react";
 import type { GrowProfileItem } from "../types";
 
-export const PROFILE_STAGE_DEFS = [
-  { key: "germination", label: "Çimlenme", short: "Çimlenme", defaultDays: 7, defaultPhoto: 18, defaultEnabled: true },
-  { key: "early_veg", label: "Erken Veg", short: "Erken Veg", defaultDays: 14, defaultPhoto: 18, defaultEnabled: true },
-  { key: "veg", label: "Veg (Gelişim)", short: "Veg", defaultDays: 21, defaultPhoto: 18, defaultEnabled: true },
-  { key: "bloom", label: "Çiçeklenme (Bloom)", short: "Bloom", defaultDays: 56, defaultPhoto: 12, defaultEnabled: true },
-  { key: "darkness", label: "Karanlık (Darkness / Flush)", short: "Karanlık", defaultDays: 2, defaultPhoto: 0, defaultEnabled: false },
-  { key: "harvest", label: "Hasat / Kurutma", short: "Hasat", defaultDays: 7, defaultPhoto: 0, defaultEnabled: false },
-] as const;
+export interface StagePresetDef {
+  key: string;
+  label: string;
+  short: string;
+  defaultDays: number;
+  defaultPhoto: number;
+  defaultEnabled: boolean;
+  defaults: Record<string, any>;
+}
 
-type StageKey = (typeof PROFILE_STAGE_DEFS)[number]["key"];
-
-function buildDefaultStages(): Record<string, Record<string, any>> {
-  return {
-    germination: {
-      enabled: true,
-      planned_days: 7,
-      photoperiod: 18,
+export const PROFILE_STAGE_DEFS: StagePresetDef[] = [
+  {
+    key: "clone",
+    label: "Klon / Köklendirme",
+    short: "Klon",
+    defaultDays: 10,
+    defaultPhoto: 18,
+    defaultEnabled: false,
+    defaults: {
+      light_intensity: 25,
+      day_temperature: 24.5,
+      night_temperature: 22.0,
+      humidity: 78,
+      vpd: 0.7,
+      co2: 500,
+      ph_min: 5.6,
+      ph_max: 6.0,
+      ec_min: 0.4,
+      ec_max: 0.7,
+      water_temperature: 20.5,
+      do_minimum: 6.5,
+    },
+  },
+  {
+    key: "germination",
+    label: "Çimlenme",
+    short: "Çimlenme",
+    defaultDays: 7,
+    defaultPhoto: 18,
+    defaultEnabled: true,
+    defaults: {
       light_intensity: 35,
       day_temperature: 25.0,
       night_temperature: 21.5,
@@ -44,10 +69,15 @@ function buildDefaultStages(): Record<string, Record<string, any>> {
       water_temperature: 20.0,
       do_minimum: 6.5,
     },
-    early_veg: {
-      enabled: true,
-      planned_days: 14,
-      photoperiod: 18,
+  },
+  {
+    key: "early_veg",
+    label: "Erken Veg (Fide)",
+    short: "Erken Veg",
+    defaultDays: 14,
+    defaultPhoto: 18,
+    defaultEnabled: true,
+    defaults: {
       light_intensity: 55,
       day_temperature: 25.0,
       night_temperature: 21.0,
@@ -61,10 +91,15 @@ function buildDefaultStages(): Record<string, Record<string, any>> {
       water_temperature: 19.5,
       do_minimum: 6.5,
     },
-    veg: {
-      enabled: true,
-      planned_days: 21,
-      photoperiod: 18,
+  },
+  {
+    key: "veg",
+    label: "Ana Veg (Gelişim)",
+    short: "Ana Veg",
+    defaultDays: 21,
+    defaultPhoto: 18,
+    defaultEnabled: true,
+    defaults: {
       light_intensity: 75,
       day_temperature: 25.5,
       night_temperature: 20.5,
@@ -78,27 +113,125 @@ function buildDefaultStages(): Record<string, Record<string, any>> {
       water_temperature: 19.5,
       do_minimum: 6.5,
     },
-    bloom: {
-      enabled: true,
-      planned_days: 56,
-      photoperiod: 12,
-      light_intensity: 95,
-      day_temperature: 24.0,
+  },
+  {
+    key: "pre_flower",
+    label: "Ön Çiçeklenme / Stretch (1–2. Hf)",
+    short: "Stretch",
+    defaultDays: 14,
+    defaultPhoto: 12,
+    defaultEnabled: false,
+    defaults: {
+      light_intensity: 85,
+      day_temperature: 25.0,
+      night_temperature: 20.0,
+      humidity: 55,
+      vpd: 1.2,
+      co2: 1050,
+      ph_min: 5.7,
+      ph_max: 6.1,
+      ec_min: 1.6,
+      ec_max: 2.0,
+      water_temperature: 19.5,
+      do_minimum: 6.8,
+    },
+  },
+  {
+    key: "early_bloom",
+    label: "Erken Bloom (Tomurcuklanma)",
+    short: "Erken Bloom",
+    defaultDays: 14,
+    defaultPhoto: 12,
+    defaultEnabled: false,
+    defaults: {
+      light_intensity: 90,
+      day_temperature: 24.5,
       night_temperature: 19.5,
-      humidity: 50,
-      vpd: 1.35,
+      humidity: 52,
+      vpd: 1.3,
       co2: 1100,
       ph_min: 5.7,
       ph_max: 6.2,
       ec_min: 1.8,
-      ec_max: 2.3,
+      ec_max: 2.2,
       water_temperature: 19.0,
       do_minimum: 7.0,
     },
-    darkness: {
-      enabled: false,
-      planned_days: 2,
-      photoperiod: 0,
+  },
+  {
+    key: "bloom",
+    label: "Ana Bloom (Şişme / Peak)",
+    short: "Ana Bloom",
+    defaultDays: 28,
+    defaultPhoto: 12,
+    defaultEnabled: true,
+    defaults: {
+      light_intensity: 95,
+      day_temperature: 24.0,
+      night_temperature: 19.0,
+      humidity: 48,
+      vpd: 1.4,
+      co2: 1150,
+      ph_min: 5.8,
+      ph_max: 6.2,
+      ec_min: 1.9,
+      ec_max: 2.4,
+      water_temperature: 19.0,
+      do_minimum: 7.0,
+    },
+  },
+  {
+    key: "late_bloom",
+    label: "Geç Bloom (Olgunlaşma)",
+    short: "Geç Bloom",
+    defaultDays: 10,
+    defaultPhoto: 12,
+    defaultEnabled: false,
+    defaults: {
+      light_intensity: 85,
+      day_temperature: 22.5,
+      night_temperature: 18.0,
+      humidity: 45,
+      vpd: 1.45,
+      co2: 900,
+      ph_min: 5.8,
+      ph_max: 6.2,
+      ec_min: 1.2,
+      ec_max: 1.6,
+      water_temperature: 18.5,
+      do_minimum: 7.0,
+    },
+  },
+  {
+    key: "flush",
+    label: "Flush (Sade Su / Temizlik)",
+    short: "Flush",
+    defaultDays: 7,
+    defaultPhoto: 12,
+    defaultEnabled: false,
+    defaults: {
+      light_intensity: 75,
+      day_temperature: 21.5,
+      night_temperature: 17.5,
+      humidity: 45,
+      vpd: 1.35,
+      co2: 500,
+      ph_min: 5.8,
+      ph_max: 6.2,
+      ec_min: 0.0,
+      ec_max: 0.4,
+      water_temperature: 18.0,
+      do_minimum: 7.0,
+    },
+  },
+  {
+    key: "darkness",
+    label: "Karanlık (48s Hasat Öncesi)",
+    short: "Karanlık",
+    defaultDays: 2,
+    defaultPhoto: 0,
+    defaultEnabled: false,
+    defaults: {
       light_intensity: 0,
       day_temperature: 19.0,
       night_temperature: 18.0,
@@ -108,39 +241,85 @@ function buildDefaultStages(): Record<string, Record<string, any>> {
       ph_min: 5.8,
       ph_max: 6.2,
       ec_min: 0.0,
-      ec_max: 0.4,
+      ec_max: 0.2,
       water_temperature: 18.0,
       do_minimum: 7.0,
     },
-    harvest: {
-      enabled: false,
-      planned_days: 7,
-      photoperiod: 0,
+  },
+  {
+    key: "harvest",
+    label: "Hasat / Kurutma",
+    short: "Hasat",
+    defaultDays: 10,
+    defaultPhoto: 0,
+    defaultEnabled: false,
+    defaults: {
       light_intensity: 0,
       day_temperature: 19.0,
       night_temperature: 18.0,
-      humidity: 55,
-      vpd: 0.95,
+      humidity: 58,
+      vpd: 0.9,
       co2: 450,
       ph_min: 5.8,
       ph_max: 6.2,
       ec_min: 0.0,
-      ec_max: 0.2,
+      ec_max: 0.0,
       water_temperature: 18.5,
       do_minimum: 6.0,
     },
+  },
+];
+
+const PRESET_MAP = new Map(PROFILE_STAGE_DEFS.map((d) => [d.key, d]));
+
+export function stageDisplayLabel(key: string, stageObj?: Record<string, any>): string {
+  if (stageObj?.label) return String(stageObj.label);
+  return PRESET_MAP.get(key)?.short || PRESET_MAP.get(key)?.label || key;
+}
+
+function buildDefaultState(): { stages: Record<string, Record<string, any>>; order: string[] } {
+  const stages: Record<string, Record<string, any>> = {};
+  for (const def of PROFILE_STAGE_DEFS) {
+    stages[def.key] = {
+      enabled: def.defaultEnabled,
+      planned_days: def.defaultDays,
+      photoperiod: def.defaultPhoto,
+      label: def.short,
+      ...def.defaults,
+    };
+  }
+  return {
+    stages,
+    order: PROFILE_STAGE_DEFS.map((d) => d.key),
   };
 }
 
-function normalizeStagesFromProfile(prof?: GrowProfileItem): Record<string, Record<string, any>> {
-  const defaults = buildDefaultStages();
-  if (!prof?.raw?.stages) return defaults;
+function normalizeFromProfile(prof?: GrowProfileItem): { stages: Record<string, Record<string, any>>; order: string[] } {
+  const base = buildDefaultState();
+  if (!prof?.raw?.stages) return base;
   const rawStages = prof.raw.stages as Record<string, Record<string, any>>;
-  const out: Record<string, Record<string, any>> = {};
-  for (const def of PROFILE_STAGE_DEFS) {
-    const src = rawStages[def.key] || {};
-    const fb = defaults[def.key];
-    out[def.key] = {
+  const stages: Record<string, Record<string, any>> = { ...base.stages };
+
+  for (const [key, src] of Object.entries(rawStages)) {
+    if (!src || typeof src !== "object") continue;
+    const fb = base.stages[key] || {
+      enabled: true,
+      planned_days: 14,
+      photoperiod: 18,
+      light_intensity: 75,
+      day_temperature: 25.0,
+      night_temperature: 20.5,
+      humidity: 58,
+      vpd: 1.2,
+      co2: 900,
+      ph_min: 5.6,
+      ph_max: 6.1,
+      ec_min: 1.4,
+      ec_max: 2.0,
+      water_temperature: 19.5,
+      do_minimum: 6.5,
+    };
+    stages[key] = {
       enabled: src.enabled ?? fb.enabled,
       planned_days: src.planned_days ?? src.days ?? fb.planned_days,
       photoperiod: src.photoperiod ?? fb.photoperiod,
@@ -156,9 +335,15 @@ function normalizeStagesFromProfile(prof?: GrowProfileItem): Record<string, Reco
       ec_max: src.ec_max ?? fb.ec_max,
       water_temperature: src.water_temperature ?? fb.water_temperature,
       do_minimum: src.do_minimum ?? fb.do_minimum,
+      label: src.label || fb.label || key,
     };
   }
-  return out;
+
+  const rawOrder: string[] = Array.isArray(prof.raw?.stage_order)
+    ? prof.raw.stage_order.map(String)
+    : PROFILE_STAGE_DEFS.map((d) => d.key);
+  const order = Array.from(new Set([...rawOrder, ...Object.keys(stages)])).filter((k) => k in stages);
+  return { stages, order };
 }
 
 interface Props {
@@ -166,7 +351,10 @@ interface Props {
   isNew: boolean;
   hasActiveCycle: boolean;
   onBack: () => void;
-  onSave: (profileId: string, values: { name: string; description?: string; stages: Record<string, Record<string, any>> }) => Promise<void> | void;
+  onSave: (
+    profileId: string,
+    values: { name: string; description?: string; stages: Record<string, Record<string, any>>; stage_order: string[] }
+  ) => Promise<void> | void;
   onApplyToCycle?: (profileId: string) => void;
 }
 
@@ -180,32 +368,35 @@ export function ProfileEditorView({
 }: Props) {
   const [name, setName] = useState(isNew ? "Cannabis · Özel RDWC" : profile?.name || "");
   const [description, setDescription] = useState(isNew ? "" : String(profile?.raw?.description || ""));
-  const [stages, setStages] = useState<Record<string, Record<string, any>>>(() =>
-    normalizeStagesFromProfile(profile)
-  );
-  const [activeStage, setActiveStage] = useState<StageKey>("veg");
+  const [stages, setStages] = useState<Record<string, Record<string, any>>>(() => normalizeFromProfile(profile).stages);
+  const [stageOrder, setStageOrder] = useState<string[]>(() => normalizeFromProfile(profile).order);
+  const [activeStage, setActiveStage] = useState<string>("veg");
   const [addStageKey, setAddStageKey] = useState<string>("");
+  const [customStageName, setCustomStageName] = useState<string>("");
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (isNew) {
+      const def = buildDefaultState();
       setName("Cannabis · Özel RDWC");
       setDescription("");
-      setStages(buildDefaultStages());
+      setStages(def.stages);
+      setStageOrder(def.order);
       setActiveStage("veg");
     } else if (profile) {
+      const norm = normalizeFromProfile(profile);
       setName(profile.name);
       setDescription(String(profile.raw?.description || ""));
-      const norm = normalizeStagesFromProfile(profile);
-      setStages(norm);
-      const firstEnabled = PROFILE_STAGE_DEFS.find((d) => norm[d.key]?.enabled !== false);
-      if (firstEnabled && norm[activeStage]?.enabled === false) {
-        setActiveStage(firstEnabled.key);
+      setStages(norm.stages);
+      setStageOrder(norm.order);
+      const firstEnabled = norm.order.find((k) => norm.stages[k]?.enabled !== false);
+      if (firstEnabled && norm.stages[activeStage]?.enabled === false) {
+        setActiveStage(firstEnabled);
       }
     }
   }, [isNew, profile]);
 
-  const enabledDefs = PROFILE_STAGE_DEFS.filter((d) => stages[d.key]?.enabled !== false);
+  const enabledKeys = stageOrder.filter((k) => stages[k]?.enabled !== false);
   const disabledDefs = PROFILE_STAGE_DEFS.filter((d) => stages[d.key]?.enabled === false);
 
   useEffect(() => {
@@ -216,9 +407,9 @@ export function ProfileEditorView({
     }
   }, [disabledDefs, addStageKey]);
 
-  const st = stages[activeStage] || buildDefaultStages().veg;
+  const st = stages[activeStage] || buildDefaultState().stages.veg;
 
-  const updateField = (field: string, value: number | boolean, targetKey: StageKey = activeStage) => {
+  const updateField = (field: string, value: number | boolean | string, targetKey: string = activeStage) => {
     setStages((prev) => ({
       ...prev,
       [targetKey]: {
@@ -228,29 +419,69 @@ export function ProfileEditorView({
     }));
   };
 
-  const handleAddStage = () => {
+  const handleAddPresetStage = () => {
     if (!addStageKey) return;
-    const key = addStageKey as StageKey;
-    updateField("enabled", true, key);
-    setActiveStage(key);
+    updateField("enabled", true, addStageKey);
+    if (!stageOrder.includes(addStageKey)) {
+      setStageOrder((prev) => [...prev, addStageKey]);
+    }
+    setActiveStage(addStageKey);
   };
 
-  const handleRemoveStage = (key: StageKey) => {
-    if (enabledDefs.length <= 1) return;
+  const handleAddCustomStage = () => {
+    const label = customStageName.trim();
+    if (!label) return;
+    const slug = label
+      .toLowerCase()
+      .replace(/ğ/g, "g")
+      .replace(/ü/g, "u")
+      .replace(/ş/g, "s")
+      .replace(/ı/g, "i")
+      .replace(/ö/g, "o")
+      .replace(/ç/g, "c")
+      .replace(/[^a-z0-9]+/g, "_")
+      .replace(/^_+|_+$/g, "")
+      .slice(0, 32);
+    const key = `custom_${slug || "evre"}_${Date.now().toString().slice(-4)}`;
+    const base = { ...(stages[activeStage] || buildDefaultState().stages.veg), enabled: true, label, planned_days: 7 };
+    setStages((prev) => ({ ...prev, [key]: base }));
+    setStageOrder((prev) => [...prev, key]);
+    setActiveStage(key);
+    setCustomStageName("");
+  };
+
+  const handleRemoveStage = (key: string) => {
+    if (enabledKeys.length <= 1) return;
     updateField("enabled", false, key);
     if (activeStage === key) {
-      const next = enabledDefs.find((d) => d.key !== key);
-      if (next) setActiveStage(next.key);
+      const next = enabledKeys.find((k) => k !== key);
+      if (next) setActiveStage(next);
     }
+  };
+
+  const moveStage = (key: string, dir: -1 | 1) => {
+    const idx = enabledKeys.indexOf(key);
+    const targetIdx = idx + dir;
+    if (idx < 0 || targetIdx < 0 || targetIdx >= enabledKeys.length) return;
+    const swapKey = enabledKeys[targetIdx];
+    setStageOrder((prev) => {
+      const next = [...prev];
+      const a = next.indexOf(key);
+      const b = next.indexOf(swapKey);
+      if (a >= 0 && b >= 0) {
+        [next[a], next[b]] = [next[b], next[a]];
+      }
+      return next;
+    });
   };
 
   const handleCopyStageToAll = () => {
     const current = stages[activeStage];
     setStages((prev) => {
       const next: Record<string, Record<string, any>> = {};
-      for (const def of PROFILE_STAGE_DEFS) {
-        next[def.key] = {
-          ...(prev[def.key] || {}),
+      for (const key of Object.keys(prev)) {
+        next[key] = {
+          ...(prev[key] || {}),
           day_temperature: current.day_temperature,
           night_temperature: current.night_temperature,
           humidity: current.humidity,
@@ -277,18 +508,19 @@ export function ProfileEditorView({
   })();
 
   let runningDay = 1;
-  const timeline = enabledDefs.map((def) => {
-    const days = Math.max(1, Number(stages[def.key]?.planned_days || def.defaultDays));
+  const timeline = enabledKeys.map((key) => {
+    const item = stages[key] || {};
+    const days = Math.max(1, Number(item.planned_days || 7));
     const startDay = runningDay;
     const endDay = runningDay + days - 1;
     runningDay = endDay + 1;
-    return { def, days, startDay, endDay, item: stages[def.key] || {} };
+    return { key, label: stageDisplayLabel(key, item), days, startDay, endDay, item };
   });
   const totalDays = runningDay - 1;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (enabledDefs.length === 0) return;
+    if (enabledKeys.length === 0) return;
     setSaving(true);
     try {
       const targetId = isNew ? `prof_${Date.now()}` : profile?.id || `prof_${Date.now()}`;
@@ -296,6 +528,7 @@ export function ProfileEditorView({
         name: name.trim() || "Cannabis Profili",
         description: description.trim(),
         stages,
+        stage_order: stageOrder,
       });
       onBack();
     } finally {
@@ -325,7 +558,7 @@ export function ProfileEditorView({
                   {isNew ? "Yeni Yetiştirme Profili" : profile?.name || "Profil Düzenle"}
                 </strong>
                 {profile?.inUse && <span className="pill ok">Aktif Döngüde</span>}
-                <span className="pill">{enabledDefs.length} evre · Toplam {totalDays} gün</span>
+                <span className="pill">{enabledKeys.length} evre · Toplam {totalDays} gün</span>
               </div>
               <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 2 }}>
                 Kokpit hedef bantları, VPD ve otonom dozaj limitleri aktif döngüde bu profilin evre hedeflerinden beslenir.
@@ -335,11 +568,7 @@ export function ProfileEditorView({
 
           <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
             {!isNew && profile && hasActiveCycle && !profile.inUse && onApplyToCycle && (
-              <button
-                type="button"
-                className="btn btn-sm"
-                onClick={() => onApplyToCycle(profile.id)}
-              >
+              <button type="button" className="btn btn-sm" onClick={() => onApplyToCycle(profile.id)}>
                 <Link2 size={13} /> Aktif Döngüye Bağla
               </button>
             )}
@@ -373,7 +602,7 @@ export function ProfileEditorView({
               className="input"
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder="Örn: 8 haftalık çiçeklenme + 2 gün karanlık flush planı"
+              placeholder="Örn: 2 hf Stretch + 4 hf Peak Bloom + 7g Flush"
             />
           </label>
         </div>
@@ -384,52 +613,71 @@ export function ProfileEditorView({
         <div className="card-head" style={{ flexWrap: "wrap", gap: 10, marginBottom: 0 }}>
           <h3>
             <Calendar size={16} style={{ color: "var(--accent-green)" }} />
-            Evre Planı &amp; Gün Takvimi ({enabledDefs.length} evre · {totalDays} gün)
+            Evre Planı &amp; Gün Takvimi ({enabledKeys.length} evre · {totalDays} gün)
           </h3>
 
-          {disabledDefs.length > 0 && (
-            <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
-              <select
+          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+            {disabledDefs.length > 0 && (
+              <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                <select
+                  className="input"
+                  style={{ width: "auto", minWidth: 210 }}
+                  value={addStageKey}
+                  onChange={(e) => setAddStageKey(e.target.value)}
+                >
+                  {disabledDefs.map((d) => (
+                    <option key={d.key} value={d.key}>
+                      {d.label} ({d.defaultDays}g)
+                    </option>
+                  ))}
+                </select>
+                <button type="button" className="btn btn-sm btn-primary" onClick={handleAddPresetStage}>
+                  <Plus size={13} /> Evre Ekle
+                </button>
+              </div>
+            )}
+            <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+              <input
                 className="input"
-                style={{ width: "auto", minWidth: 200 }}
-                value={addStageKey}
-                onChange={(e) => setAddStageKey(e.target.value)}
+                style={{ width: 170 }}
+                value={customStageName}
+                onChange={(e) => setCustomStageName(e.target.value)}
+                placeholder="Özel evre adı..."
+              />
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={handleAddCustomStage}
+                disabled={!customStageName.trim()}
               >
-                {disabledDefs.map((d) => (
-                  <option key={d.key} value={d.key}>
-                    {d.label} ({stages[d.key]?.planned_days ?? d.defaultDays} gün)
-                  </option>
-                ))}
-              </select>
-              <button type="button" className="btn btn-sm btn-primary" onClick={handleAddStage}>
-                <Plus size={13} /> Evre Ekle
+                <Plus size={13} /> Özel Ekle
               </button>
             </div>
-          )}
+          </div>
         </div>
 
         <div
           style={{
             display: "grid",
-            gridTemplateColumns: "repeat(auto-fit, minmax(215px, 1fr))",
-            gap: 12,
+            gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+            gap: 10,
           }}
         >
-          {timeline.map(({ def, days, startDay, endDay, item }) => {
-            const selected = activeStage === def.key;
+          {timeline.map(({ key, label, days, startDay, endDay, item }, idx) => {
+            const selected = activeStage === key;
             return (
               <div
-                key={def.key}
-                onClick={() => setActiveStage(def.key)}
+                key={key}
+                onClick={() => setActiveStage(key)}
                 className="card"
                 role="button"
                 tabIndex={0}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") setActiveStage(def.key);
+                  if (e.key === "Enter" || e.key === " ") setActiveStage(key);
                 }}
                 style={{
                   cursor: "pointer",
-                  padding: "13px 15px",
+                  padding: "12px 14px",
                   display: "grid",
                   gap: 6,
                   borderColor: selected ? "rgba(52, 211, 153, 0.6)" : undefined,
@@ -437,32 +685,62 @@ export function ProfileEditorView({
                 }}
               >
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
-                  <strong style={{ fontSize: 13.5 }}>{def.short}</strong>
-                  <span className={`pill ${selected ? "ok" : ""}`} style={{ fontSize: 11 }}>
+                  <strong style={{ fontSize: 13 }}>{label}</strong>
+                  <span className={`pill ${selected ? "ok" : ""}`} style={{ fontSize: 11, whiteSpace: "nowrap" }}>
                     Gün {startDay}–{endDay} ({days}g)
                   </span>
                 </div>
-                <div style={{ fontSize: 12, color: "var(--text-secondary)" }} className="tabular">
+                <div style={{ fontSize: 11.5, color: "var(--text-secondary)" }} className="tabular">
                   {item.day_temperature}°C / {item.night_temperature}°C · %{item.humidity} · VPD {item.vpd}
                 </div>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
-                  <span style={{ fontSize: 11.5, color: "var(--text-muted)" }} className="tabular">
+                  <span style={{ fontSize: 11, color: "var(--text-muted)" }} className="tabular">
                     pH {item.ph_min}–{item.ph_max} · EC {item.ec_min}–{item.ec_max} · {item.photoperiod}s
                   </span>
-                  {enabledDefs.length > 1 && (
-                    <button
-                      type="button"
-                      className="btn btn-sm"
-                      style={{ padding: "2px 6px", color: "var(--accent-red)" }}
-                      title="Bu evreyi profilden çıkar"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleRemoveStage(def.key);
-                      }}
-                    >
-                      <Trash2 size={11} />
-                    </button>
-                  )}
+                  <div style={{ display: "flex", gap: 3, alignItems: "center" }}>
+                    {idx > 0 && (
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        style={{ padding: "2px 5px" }}
+                        title="Önceki sıraya taşı"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          moveStage(key, -1);
+                        }}
+                      >
+                        <ArrowLeft size={11} />
+                      </button>
+                    )}
+                    {idx < timeline.length - 1 && (
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        style={{ padding: "2px 5px" }}
+                        title="Sonraki sıraya taşı"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          moveStage(key, 1);
+                        }}
+                      >
+                        <ArrowRight size={11} />
+                      </button>
+                    )}
+                    {enabledKeys.length > 1 && (
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        style={{ padding: "2px 5px", color: "var(--accent-red)" }}
+                        title="Bu evreyi profilden çıkar"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleRemoveStage(key);
+                        }}
+                      >
+                        <Trash2 size={11} />
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
             );
@@ -475,7 +753,7 @@ export function ProfileEditorView({
         <div className="card-head" style={{ flexWrap: "wrap", gap: 10 }}>
           <h3>
             <CheckCircle2 size={16} style={{ color: "var(--accent-green)" }} />
-            {PROFILE_STAGE_DEFS.find((d) => d.key === activeStage)?.label} — Hedef Parametreler
+            {stageDisplayLabel(activeStage, st)} — Hedef Parametreler
           </h3>
           <button
             type="button"
@@ -494,7 +772,6 @@ export function ProfileEditorView({
             gap: 16,
           }}
         >
-          {/* Kart 1: İklim & VPD */}
           <div
             style={{
               padding: 16,
@@ -571,7 +848,6 @@ export function ProfileEditorView({
             )}
           </div>
 
-          {/* Kart 2: Su & Besin */}
           <div
             style={{
               padding: 16,
@@ -652,7 +928,6 @@ export function ProfileEditorView({
             </div>
           </div>
 
-          {/* Kart 3: Aydınlatma & Süre */}
           <div
             style={{
               padding: 16,
