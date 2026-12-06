@@ -201,6 +201,12 @@ export interface NutrientCatalogItem {
   form?: string;
   npk?: string;
   description?: string;
+  part?: string;
+  input_type?: string;
+  source_url?: string;
+  verified_on?: string;
+  official?: boolean;
+  lab?: Record<string, any>;
   inInventory: boolean;
 }
 

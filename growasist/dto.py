@@ -1113,6 +1113,7 @@ def build_nutrients_catalog_dto(state: dict[str, Any]) -> dict[str, Any]:
 
     products = ncat.get("products") or {}
     programs = ncat.get("programs") or {}
+    lab_profiles = state.get("nutrient_lab_profiles") if isinstance(state.get("nutrient_lab_profiles"), dict) else {}
 
     nutrients: list[dict[str, Any]] = []
     for n in products.values():
@@ -1126,9 +1127,16 @@ def build_nutrients_catalog_dto(state: dict[str, Any]) -> dict[str, Any]:
             "category": str(n.get("category") or n.get("role") or "Besin"),
             "inInventory": (nid in inv_catalog_ids) or (nid in inv_records),
         }
-        for key in ("line", "phase", "medium", "form", "npk", "description"):
+        for key in ("line", "phase", "medium", "form", "npk", "description", "part", "input_type", "source_url", "verified_on"):
             if n.get(key):
                 item[key] = str(n[key])
+        if "official" in n:
+            item["official"] = bool(n["official"])
+        lab = lab_profiles.get(nid)
+        if isinstance(lab, dict) and lab:
+            item["lab"] = deepcopy(lab)
+            if lab.get("npk"):
+                item["npk"] = str(lab["npk"])
         nutrients.append(item)
 
     nutrients.sort(

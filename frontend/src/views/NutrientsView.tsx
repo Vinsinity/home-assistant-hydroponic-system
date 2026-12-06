@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { BookOpen, ChevronDown, ChevronRight, FlaskConical, Package, Plus, Search, Trash2 } from "lucide-react";
+import { Beaker, BookOpen, ChevronDown, ChevronRight, FlaskConical, Package, Plus, Search, Trash2 } from "lucide-react";
 import type { GrowOsState } from "../types";
 
 export type NutrientsTab = "catalog" | "program" | "inventory";
@@ -8,6 +8,7 @@ interface Props {
   data: GrowOsState;
   activeTab: NutrientsTab;
   onTabChange: (tab: NutrientsTab) => void;
+  onOpenNutrient: (nutrientId: string) => void;
   onToggleNutrientInventory: (id: string) => void;
   onAddNutrientProgram: (programId: string, scope: "core" | "complete") => void;
 }
@@ -52,6 +53,7 @@ export function NutrientsView({
   data,
   activeTab,
   onTabChange,
+  onOpenNutrient,
   onToggleNutrientInventory,
   onAddNutrientProgram,
 }: Props) {
@@ -228,30 +230,39 @@ export function NutrientsView({
                             </div>
                           )}
                         </div>
-                        {isInventoryPage ? (
+                        <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
                           <button
                             className="btn btn-sm"
-                            style={{ color: "var(--accent-red)" }}
-                            onClick={() => onToggleNutrientInventory(n.id)}
-                            title="Envanterden çıkar"
+                            onClick={() => onOpenNutrient(n.id)}
+                            title="Laboratuvar seviyesi kimyasal, NPK, EC/pH ve karışım detayları"
                           >
-                            <Trash2 size={12} /> Çıkar
+                            <Beaker size={12} /> Lab Detayı
                           </button>
-                        ) : (
-                          <button
-                            className={`btn btn-sm ${n.inInventory ? "btn-primary" : ""}`}
-                            onClick={() => onToggleNutrientInventory(n.id)}
-                            title={n.inInventory ? "Envanterden çıkarmak için tıklayın" : "Envantere ekle"}
-                          >
-                            {n.inInventory ? (
-                              "Envanterde ✓"
-                            ) : (
-                              <>
-                                <Plus size={12} /> Envantere Ekle
-                              </>
-                            )}
-                          </button>
-                        )}
+                          {isInventoryPage ? (
+                            <button
+                              className="btn btn-sm"
+                              style={{ color: "var(--accent-red)" }}
+                              onClick={() => onToggleNutrientInventory(n.id)}
+                              title="Envanterden çıkar"
+                            >
+                              <Trash2 size={12} /> Çıkar
+                            </button>
+                          ) : (
+                            <button
+                              className={`btn btn-sm ${n.inInventory ? "btn-primary" : ""}`}
+                              onClick={() => onToggleNutrientInventory(n.id)}
+                              title={n.inInventory ? "Envanterden çıkarmak için tıklayın" : "Envantere ekle"}
+                            >
+                              {n.inInventory ? (
+                                "Envanterde ✓"
+                              ) : (
+                                <>
+                                  <Plus size={12} /> Envantere Ekle
+                                </>
+                              )}
+                            </button>
+                          )}
+                        </div>
                       </div>
                     );
                   })}

@@ -35,6 +35,7 @@ import { MonitoringView } from "./views/MonitoringView";
 import { LocalDevicesView } from "./views/LocalDevicesView";
 import { IoTDevicesView } from "./views/IoTDevicesView";
 import { NutrientsView } from "./views/NutrientsView";
+import { NutrientDetailView } from "./views/NutrientDetailView";
 import { AreaSettingsView } from "./views/AreaSettingsView";
 import { UsersView } from "./views/UsersView";
 import { GeneticsView } from "./views/GeneticsView";
@@ -117,6 +118,7 @@ interface AppRoute {
   nutrientsTab: "catalog" | "program" | "inventory";
   profileId?: string;
   cultivarId?: string;
+  nutrientId?: string;
 }
 
 function parseRoute(pathname: string): AppRoute {
@@ -146,8 +148,12 @@ function parseRoute(pathname: string): AppRoute {
     second === "program" ? "program" : second === "inventory" ? "inventory" : "catalog";
   const profileId = section === "profiles" && second ? decodeURIComponent(second) : undefined;
   const cultivarId = section === "genetics" && second ? decodeURIComponent(second) : undefined;
+  const nutrientId =
+    section === "nutrients" && second === "product" && parts[2]
+      ? decodeURIComponent(parts[2])
+      : undefined;
 
-  return { section, monitoringTab, nutrientsTab, profileId, cultivarId };
+  return { section, monitoringTab, nutrientsTab, profileId, cultivarId, nutrientId };
 }
 
 function buildPath(section: NavSection, subtab?: string): string {
@@ -939,7 +945,7 @@ export function App() {
                   showToast(err?.message || "Döngü sonlandırılamadı.");
                 }
               }}
-            />
+              />
           )}
           {section === "automation" && (
             <AutomationView
@@ -981,7 +987,7 @@ export function App() {
                   showToast(err?.message || "Kural güncellenemedi.");
                 }
               }}
-            />
+              />
           )}
           {section === "dosing" && (
             <DosingView
@@ -1052,7 +1058,7 @@ export function App() {
                   showToast(err?.message || "Kalibrasyon kaydedilemedi.");
                 }
               }}
-            />
+              />
           )}
           {section === "monitoring" && (
             <MonitoringView
@@ -1101,7 +1107,7 @@ export function App() {
                   showToast(err?.message || "Kalibrasyon başarısız.");
                 }
               }}
-            />
+              />
           )}
           {section === "iot" && (
             <IoTDevicesView
@@ -1189,7 +1195,7 @@ export function App() {
               onAssignCorner={async (deviceId, corner) => {
                 await handleAssignCornerSensor(corner, deviceId);
               }}
-            />
+              />
           )}
           {section === "profiles" && (
             route.profileId ? (
@@ -1326,10 +1332,43 @@ export function App() {
             )
           )}
           {section === "nutrients" && (
-            <NutrientsView
-              data={state}
-              activeTab={route.nutrientsTab}
-              onTabChange={(t) => navigate("nutrients", t === "catalog" ? undefined : t)}
+            route.nutrientId ? (
+              <NutrientDetailView
+                nutrient={state.nutrients.find((n) => n.id === route.nutrientId) || null}
+                data={state}
+                onBack={() => navigate("nutrients")}
+                onToggleNutrientInventory={async (id) => {
+                  try {
+                    const owned = state.nutrients.find((n) => n.id === id)?.inInventory;
+                    if (owned) {
+                      await apiPost("/api/v1/nutrients/inventory/remove", { catalog_id: id, id }, token);
+                      await refreshNutrientsCatalog(token, true);
+                      showToast("Ürün envanterden çıkarıldı.");
+                    } else {
+                      await apiPost("/api/v1/nutrients/catalog/add", { catalog_id: id, product_id: id }, token);
+                      await refreshNutrientsCatalog(token, true);
+                      showToast("Ürün envantere eklendi.");
+                    }
+                  } catch (err: any) {
+                    showToast(err?.message || "Besin envanteri güncellenemedi.");
+                  }
+                }}
+                onSaveLabProfile={async (nutrientId, lab) => {
+                  try {
+                    await apiPost("/api/v1/nutrients/lab", { nutrient_id: nutrientId, lab }, token);
+                    await refreshNutrientsCatalog(token, true);
+                    showToast("Laboratuvar besin profili kaydedildi.");
+                  } catch (err: any) {
+                    showToast(err?.message || "Lab profili kaydedilemedi.");
+                  }
+                }}
+              />
+            ) : (
+              <NutrientsView
+                data={state}
+                activeTab={route.nutrientsTab}
+                onTabChange={(t) => navigate("nutrients", t === "catalog" ? undefined : t)}
+                onOpenNutrient={(id) => navigate("nutrients", `product/${encodeURIComponent(id)}`)}
               onToggleNutrientInventory={async (id) => {
                 try {
                   const owned = state.nutrients.find((n) => n.id === id)?.inInventory;
@@ -1368,7 +1407,8 @@ export function App() {
                   showToast(err?.message || "Besin programı eklenemedi.");
                 }
               }}
-            />
+              />
+            )
           )}
           {section === "area" && (
             <AreaSettingsView
@@ -1387,7 +1427,7 @@ export function App() {
                 a.click();
                 showToast("JSON yedek dosyası indirildi.");
               }}
-            />
+              />
           )}
           {section === "users" && (
             <UsersView token={token} currentUser={currentUser} />

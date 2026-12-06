@@ -946,6 +946,25 @@ class GrowAsistService(GrowFeatures):
             saved = self.store.save_state(state)
             return deepcopy(saved["nutrient_inventory"])
 
+    def save_nutrient_lab_profile(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Persist laboratory-level chemical, elemental, and mixing metadata for a nutrient product."""
+        nutrient_id = str(payload.get("nutrient_id") or payload.get("id") or "").strip()
+        if not nutrient_id:
+            raise ValueError("Besin ürün kimliği gerekli")
+        lab = payload.get("lab")
+        if not isinstance(lab, dict):
+            raise ValueError("Laboratuvar profili sözlük formatında olmalıdır")
+        with self._mutation_lock:
+            state = self.store.load_state()
+            profiles = state.setdefault("nutrient_lab_profiles", {})
+            if not isinstance(profiles, dict):
+                profiles = {}
+                state["nutrient_lab_profiles"] = profiles
+            clean_lab = {str(k): v for k, v in lab.items() if v not in (None, "")}
+            profiles[nutrient_id] = clean_lab
+            self.store.save_state(state)
+            return {"nutrient_id": nutrient_id, "lab": deepcopy(clean_lab)}
+
     def remove_inventory_nutrient(self, payload: dict[str, Any]) -> dict[str, Any]:
         """Remove one product from local nutrient inventory by id or catalog_id."""
         target_id = str(payload.get("id") or "").strip()
