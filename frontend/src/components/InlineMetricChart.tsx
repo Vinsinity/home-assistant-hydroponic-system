@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
 import type { GrowOsState } from "../types";
 
 export interface ChartPointRaw {
@@ -42,69 +42,6 @@ function matchChannels(metricKey: string, channels: GrowOsState["sensorChannels"
     }
     return false;
   });
-}
-
-/** Single persistent WebSocket for all live 24h charts in Cockpit. */
-export function useChartsWebSocket(token: string): ChartsMap {
-  const [chartsMap, setChartsMap] = useState<ChartsMap>({});
-
-  useEffect(() => {
-    if (!token) {
-      setChartsMap({});
-      return;
-    }
-    let closed = false;
-    let ws: WebSocket | null = null;
-    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
-
-    const connect = () => {
-      if (closed) return;
-      const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-      const url = `${proto}//${window.location.host}/api/v1/ws/charts?hours=24&points=48&token=${encodeURIComponent(token)}`;
-      ws = new WebSocket(url);
-
-      ws.onmessage = (ev) => {
-        try {
-          const msg = JSON.parse(ev.data);
-          if (msg?.type === "snapshot" && msg.charts && typeof msg.charts === "object") {
-            setChartsMap(msg.charts);
-          } else if (msg?.type === "tick" && Array.isArray(msg.readings)) {
-            const ts = Number(msg.timestamp || Math.floor(Date.now() / 1000));
-            setChartsMap((prev) => {
-              const next: ChartsMap = { ...prev };
-              for (const r of msg.readings) {
-                if (typeof r?.value !== "number" || !Number.isFinite(r.value)) continue;
-                const key = `${r.device_id}:${r.channel_id}`;
-                const arr = next[key] || [];
-                const last = arr[arr.length - 1];
-                if (!last || ts - last.timestamp >= 25) {
-                  next[key] = [...arr.slice(-47), { timestamp: ts, value: r.value }];
-                }
-              }
-              return next;
-            });
-          }
-        } catch {
-          // ignore malformed ws message
-        }
-      };
-
-      ws.onclose = () => {
-        if (!closed) {
-          reconnectTimer = setTimeout(connect, 3000);
-        }
-      };
-    };
-
-    connect();
-    return () => {
-      closed = true;
-      if (reconnectTimer) clearTimeout(reconnectTimer);
-      if (ws) ws.close();
-    };
-  }, [token]);
-
-  return chartsMap;
 }
 
 export function InlineMetricChart({
