@@ -116,26 +116,6 @@ function parseRoute(pathname: string): AppRoute {
   const parts = pathname.replace(/^\/+|\/+$/g, "").split("/").filter(Boolean);
   const first = parts[0] || "cockpit";
   const second = parts[1] || "";
-  const third = parts[2] || "";
-
-  // Support legacy /library/* URLs cleanly
-  if (first === "library") {
-    if (second === "profiles") {
-      return {
-        section: "profiles",
-        growTab: "journal",
-        monitoringTab: "telemetry",
-        profileId: third ? decodeURIComponent(third) : undefined,
-      };
-    }
-    if (second === "genetics") {
-      return { section: "genetics", growTab: "journal", monitoringTab: "telemetry" };
-    }
-    if (second === "area") {
-      return { section: "area", growTab: "journal", monitoringTab: "telemetry" };
-    }
-    return { section: "nutrients", growTab: "journal", monitoringTab: "telemetry" };
-  }
 
   const section: NavSection =
     first === "grow" ||
