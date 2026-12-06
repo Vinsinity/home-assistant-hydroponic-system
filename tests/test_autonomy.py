@@ -440,3 +440,148 @@ def test_rdwc_multipart_recipe_dual_ec_ph_lock_ro_dilution_and_auto_stage(tmp_pa
     assert pumps_run == []
     assert "pH salınım kilidi" in service.store.load_state()["automation"]["dosing_runtime"]["last_decision"]
 
+
+def test_master_profile_linear_ramp_dimmer_and_climate_setpoints(tmp_path, monkeypatch):
+    from custom_components.hydroponic_system.grow_profile_catalog import grow_profile_plan
+    from growasist.targets import active_stage_targets
+
+    service = _setup_service(tmp_path)
+    service.update_grow_profile({
+        "profile_id": "grand_master_test",
+        "values": {
+            "name": "Grand Master Test",
+            "profile_type": "photoperiod",
+            "target_method": "RDWC",
+            "automation_policy": {
+                "auto_stage_advance": False,
+                "ec_ramp_mode": "linear_ramp",
+                "auto_dimmer_control": True,
+                "sunrise_sunset_minutes": 30,
+                "auto_climate_setpoints": True,
+            },
+            "stage_order": ["early_veg", "veg", "flush"],
+            "stages": {
+                "early_veg": {
+                    "enabled": True,
+                    "label": "Erken Veg",
+                    "planned_days": 10,
+                    "photoperiod": 18,
+                    "light_intensity": 50,
+                    "ppfd_target": 400,
+                    "day_temperature": 25.0,
+                    "night_temperature": 21.0,
+                    "humidity": 65,
+                    "vpd": 1.0,
+                    "ph_min": 5.6,
+                    "ph_max": 6.0,
+                    "ec_min": 1.0,
+                    "ec_max": 1.4,
+                },
+                "veg": {
+                    "enabled": True,
+                    "label": "Ana Veg",
+                    "planned_days": 10,
+                    "photoperiod": 18,
+                    "light_intensity": 80,
+                    "ppfd_target": 650,
+                    "day_temperature": 24.0,
+                    "night_temperature": 19.0,
+                    "humidity": 55,
+                    "vpd": 1.2,
+                    "ph_min": 5.7,
+                    "ph_max": 6.1,
+                    "ec_min": 1.6,
+                    "ec_max": 2.0,
+                },
+                "flush": {
+                    "enabled": True,
+                    "label": "Flush",
+                    "planned_days": 7,
+                    "photoperiod": 12,
+                    "light_intensity": 70,
+                    "day_temperature": 21.0,
+                    "night_temperature": 17.5,
+                    "humidity": 45,
+                    "vpd": 1.35,
+                    "ph_min": 5.8,
+                    "ph_max": 6.2,
+                    "ec_min": 0.0,
+                    "ec_max": 0.3,
+                },
+            },
+        },
+    })
+
+    state0 = service.store.load_state()
+    prof_rec = state0["grow_profiles"]["records"]["grand_master_test"]
+    plan = grow_profile_plan(prof_rec)
+    # Omitted fallback stages (germination, bloom, harvest) must stay disabled
+    assert [p["stage"] for p in plan] == ["early_veg", "veg", "flush"]
+    assert sum(p["planned_days"] for p in plan) == 27
+
+    service.start_cultivation({
+        "name": "Master Run",
+        "plant_species": "Cannabis",
+        "growth_type": "photoperiod",
+        "grow_profile_id": "grand_master_test",
+        "start_date": "2026-11-10",
+    })
+
+    # Enroll LED dimmer (shelly), AC (acfreedom), and Humidifier (dreo)
+    state = service.store.load_state()
+    area_id = state["tracking"]["single_area_id"]
+    state["tracking"]["areas"][area_id]["timezone"] = "UTC"
+    state["tracking"]["areas"][area_id]["lights"] = [{"id": "l1", "name": "Quantum LED", "device_id": "led_dim"}]
+    state["device_registry"]["devices"] = {
+        "led_dim": {"id": "led_dim", "name": "Quantum LED", "adapter": "shelly", "connection_id": "c_led", "status": "enrolled"},
+        "ac_unit": {"id": "ac_unit", "name": "Baymak Klima", "adapter": "acfreedom", "connection_id": "c_ac", "status": "enrolled"},
+        "hum_unit": {"id": "hum_unit", "name": "Dreo Nemlendirici", "adapter": "dreo", "connection_id": "c_hum", "status": "enrolled"},
+    }
+    service.store.save_state(state)
+
+    # Halfway through early_veg (Day 5 of 10 -> frac = 0.5):
+    # EC ramps halfway from [1.0, 1.4] -> [1.6, 2.0] => [1.3, 1.7]
+    # Light intensity ramps halfway from 50 -> 80 => 65%
+    # Day temp ramps halfway from 25.0 -> 24.0 => 24.5°C, Humidity 65 -> 55 => 60%
+    t_sunrise = datetime(2026, 11, 15, 6, 15, tzinfo=timezone.utc)  # 15m into 30m sunrise ramp (on_time=06:00)
+    st_mid = active_stage_targets(service.store.load_state(), t_sunrise)
+    assert st_mid["ec_min"] == 1.3
+    assert st_mid["ec_max"] == 1.7
+    assert st_mid["light_intensity"] == 65
+    assert st_mid["day_temperature"] == 24.5
+    assert st_mid["humidity"] == 60.0
+
+    controls_sent = []
+    monkeypatch.setattr(service.connections, "get", lambda cid: {"id": cid})
+    monkeypatch.setattr("growasist.automation.set_control", lambda dev, conn, vals: controls_sent.append((dev["id"], vals)))
+    monkeypatch.setattr("growasist.automation.set_switch", lambda dev, conn, ch, val: None)
+    monkeypatch.setattr(service.monitoring, "_poll_network", lambda dev: [])
+
+    update_automation_config(service, {
+        "engine_enabled": True,
+        "lighting_enabled": True,
+        "climate_enabled": True,
+        "light_schedule": {"on_time": "06:00", "use_profile_photoperiod": True, "photoperiod_hours": 18, "manual_override_minutes": 15},
+    })
+
+    readings_sunrise = [
+        {"device_id": "led_dim", "channel_id": "light:0", "kind": "switch", "controllable": True, "value": True, "quality": "valid"},
+        {"device_id": "led_dim", "channel_id": "light:0:brightness", "kind": "sensor", "value": 100, "quality": "valid"},
+        {"device_id": "ac_unit", "channel_id": "target_temperature", "kind": "sensor", "value": 22.0, "quality": "valid"},
+        {"device_id": "hum_unit", "channel_id": "target_humidity", "kind": "sensor", "value": 50, "quality": "valid"},
+    ]
+    evaluate_automation(service, readings_sunrise, t_sunrise)
+    sent_map = dict(controls_sent)
+    # 15m into 30m sunrise from floor 15% to 65% => 40%
+    assert sent_map["led_dim"]["brightness"] == 40
+    assert sent_map["ac_unit"]["target_temperature"] == 24.5
+    assert sent_map["hum_unit"]["target_humidity"] == 60
+
+    # Nighttime (01:00 UTC on Nov 16 -> Day 6 -> night_temp = 21.0 + (19.0 - 21.0)*0.6 = 19.8°C)
+    controls_sent.clear()
+    t_night = datetime(2026, 11, 16, 1, 0, tzinfo=timezone.utc)
+    evaluate_automation(service, readings_sunrise, t_night)
+    night_map = dict(controls_sent)
+    assert night_map["ac_unit"]["target_temperature"] == 19.8
+
+

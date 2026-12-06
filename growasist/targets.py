@@ -28,18 +28,104 @@ def _area_timezone(state: dict[str, Any]) -> ZoneInfo:
         return ZoneInfo("Europe/Istanbul")
 
 
-def active_stage_targets(state: dict[str, Any]) -> dict[str, Any]:
-    """Return target bounds for the active cultivation stage, if a profile exists."""
+def active_stage_targets(state: dict[str, Any], now_utc: datetime | None = None) -> dict[str, Any]:
+    """Return target bounds for the active cultivation stage, with optional daily linear ramping."""
     active = active_cultivation(state)
     if not isinstance(active, dict):
         return {}
-    stage = str(active.get("active_stage") or state.get("active_stage") or "")
+    transitions = active.get("transitions") if isinstance(active.get("transitions"), list) and active.get("transitions") else []
+    stage = str(
+        (transitions[-1].get("stage") if transitions and isinstance(transitions[-1], dict) else "")
+        or active.get("active_stage")
+        or state.get("active_stage")
+        or ""
+    )
     snapshot = active.get("grow_profile_snapshot") or {}
     stages = snapshot.get("stages") if isinstance(snapshot, dict) else {}
     target = stages.get(stage) if isinstance(stages, dict) else None
-    if isinstance(target, dict) and target:
-        return dict(target)
-    return {}
+    if not isinstance(target, dict) or not target:
+        return {}
+    out = dict(target)
+    pol = snapshot.get("automation_policy") if isinstance(snapshot.get("automation_policy"), dict) else {}
+    if pol.get("ec_ramp_mode") == "linear_ramp":
+        raw_order = snapshot.get("stage_order")
+        order = [str(s) for s in raw_order if str(s) in stages] if isinstance(raw_order, list) and raw_order else list(stages.keys())
+        enabled_order = [s for s in order if isinstance(stages.get(s), dict) and stages[s].get("enabled", True)]
+        if stage in enabled_order:
+            idx = enabled_order.index(stage)
+            if idx + 1 < len(enabled_order):
+                nxt = stages.get(enabled_order[idx + 1]) or {}
+                stage_start_str = str(
+                    (transitions[-1].get("date") if transitions and isinstance(transitions[-1], dict) else "")
+                    or active.get("start_date")
+                    or ""
+                )[:10]
+                try:
+                    from datetime import date as _date
+                    st_date = _date.fromisoformat(stage_start_str)
+                    tz = _area_timezone(state)
+                    today_dt = (now_utc or datetime.now(timezone.utc)).astimezone(tz).date()
+                    days_in_stage = max(0, (today_dt - st_date).days)
+                    planned = max(1, int(out.get("planned_days") or 1))
+                    frac = min(0.85, max(0.0, days_in_stage / planned))
+                    if frac > 0:
+                        for k, digits in (
+                            ("day_temperature", 1),
+                            ("night_temperature", 1),
+                            ("humidity", 1),
+                            ("vpd", 2),
+                            ("light_intensity", 0),
+                        ):
+                            if isinstance(out.get(k), (int, float)) and isinstance(nxt.get(k), (int, float)) and float(nxt.get(k, 0)) > 0:
+                                out[k] = round(float(out[k]) + (float(nxt[k]) - float(out[k])) * frac, digits)
+                        # Only interpolate EC toward next stage if next stage is still a feeding stage (ec_max > 0.4)
+                        if float(nxt.get("ec_max") or 0) > 0.4 and float(out.get("ec_max") or 0) > 0:
+                            out["ec_min"] = round(float(out["ec_min"]) + (float(nxt["ec_min"]) - float(out["ec_min"])) * frac, 2)
+                            out["ec_max"] = round(float(out["ec_max"]) + (float(nxt["ec_max"]) - float(out["ec_max"])) * frac, 2)
+                except ValueError:
+                    pass
+    return out
+
+
+def compute_effective_dimmer(
+    state: dict[str, Any],
+    window: dict[str, Any],
+    stage_targets: dict[str, Any],
+    now_utc: datetime | None = None,
+) -> int | None:
+    """Compute target LED dimmer % including sunrise/sunset soft ramp when lights are ON."""
+    if not window.get("is_day"):
+        return 0
+    raw_intensity = stage_targets.get("light_intensity")
+    if not isinstance(raw_intensity, (int, float)):
+        return None
+    target_pct = max(0, min(100, int(round(float(raw_intensity)))))
+    if target_pct <= 0:
+        return 0
+    active = active_cultivation(state)
+    snap = (active or {}).get("grow_profile_snapshot") if isinstance(active, dict) else {}
+    pol = (snap or {}).get("automation_policy") if isinstance(snap, dict) else {}
+    ramp_min = int((pol or {}).get("sunrise_sunset_minutes") or 0)
+    hours = float(window.get("photoperiod_hours") or 18.0)
+    if ramp_min <= 0 or hours >= 24.0 or hours * 60 <= ramp_min * 2:
+        return target_pct
+    tz = _area_timezone(state)
+    cur = (now_utc or datetime.now(timezone.utc)).astimezone(tz)
+    try:
+        oh, om = str(window.get("on_time") or "06:00").split(":", 1)
+        start_min = int(oh) * 60 + int(om)
+    except (ValueError, TypeError):
+        return target_pct
+    now_min = cur.hour * 60 + cur.minute + cur.second / 60.0
+    elapsed = (now_min - start_min) % 1440.0
+    dur = hours * 60.0
+    floor_pct = min(15, target_pct)
+    if elapsed < ramp_min:
+        return max(floor_pct, int(round(floor_pct + (target_pct - floor_pct) * (elapsed / ramp_min))))
+    if dur - elapsed < ramp_min and dur - elapsed >= 0:
+        rem = dur - elapsed
+        return max(floor_pct, int(round(floor_pct + (target_pct - floor_pct) * (rem / ramp_min))))
+    return target_pct
 
 
 def photoperiod_window(state: dict[str, Any], now_utc: datetime | None = None) -> dict[str, Any]:
@@ -56,7 +142,7 @@ def photoperiod_window(state: dict[str, Any], now_utc: datetime | None = None) -
         on_hour, on_minute = 6, 0
     on_text = f"{on_hour:02d}:{on_minute:02d}"
 
-    stage_targets = active_stage_targets(state)
+    stage_targets = active_stage_targets(state, now_utc)
     use_profile = bool(schedule.get("use_profile_photoperiod", True))
     if use_profile and isinstance(stage_targets.get("photoperiod"), (int, float)):
         hours = float(stage_targets["photoperiod"])

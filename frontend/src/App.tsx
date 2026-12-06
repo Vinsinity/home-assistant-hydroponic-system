@@ -40,6 +40,7 @@ import { GeneticsView } from "./views/GeneticsView";
 import { GeneticDetailView } from "./views/GeneticDetailView";
 import { ProfilesView } from "./views/ProfilesView";
 import { ProfileEditorView } from "./views/ProfileEditorView";
+import { buildSmartStageRecipes } from "./data/profileTemplates";
 import { OnboardingModal } from "./components/OnboardingModal";
 
 const NAV_ITEMS: Array<{ id: NavSection; label: string; icon: typeof Gauge }> = [
@@ -1299,6 +1300,36 @@ export function App() {
               <ProfilesView
                 data={state}
                 onNewProfile={() => navigate("profiles", "new")}
+                onCreateFromTemplate={async (tpl) => {
+                  try {
+                    const newId = `prof_${Date.now()}`;
+                    const { nextStages } = buildSmartStageRecipes(
+                      tpl.stage_order,
+                      tpl.stages,
+                      state.inventoryFluids || []
+                    );
+                    await apiPost(
+                      "/api/v1/grow-profiles",
+                      {
+                        profile_id: newId,
+                        values: {
+                          name: tpl.title,
+                          description: tpl.subtitle,
+                          profile_type: tpl.profile_type,
+                          target_method: tpl.target_method,
+                          automation_policy: tpl.automation_policy,
+                          stage_order: tpl.stage_order,
+                          stages: nextStages,
+                        },
+                      },
+                      token
+                    );
+                    await refreshProfiles(token);
+                    showToast(`"${tpl.title}" uzman programı ve besin reçeteleri oluşturuldu.`);
+                  } catch (err: any) {
+                    showToast(err?.message || "Şablon oluşturulamadı.");
+                  }
+                }}
                 onEditProfile={(profileId) => navigate("profiles", encodeURIComponent(profileId))}
                 onDuplicateProfile={async (prof) => {
                   try {
@@ -1311,6 +1342,10 @@ export function App() {
                         values: {
                           name: copyName,
                           description: prof.raw?.description || "",
+                          profile_type: prof.raw?.profile_type || "photoperiod",
+                          target_method: prof.raw?.target_method || "RDWC",
+                          automation_policy: prof.raw?.automation_policy || {},
+                          stage_order: prof.raw?.stage_order || [],
                           stages: prof.raw?.stages || prof.stages || {},
                         },
                       },

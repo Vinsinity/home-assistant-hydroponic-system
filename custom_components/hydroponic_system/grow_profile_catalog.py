@@ -248,6 +248,11 @@ def _normalize_stage(value: Any, fallback: dict[str, Any]) -> dict[str, Any]:
     label = _text(value.get("label") or fallback.get("label"), 64)
     if label:
         result["label"] = label
+    ppfd = value.get("ppfd_target", fallback.get("ppfd_target", 0))
+    result["ppfd_target"] = _integer(ppfd, 0, 0, 2500)
+    stage_notes = _text(value.get("notes") or fallback.get("notes"), 400)
+    if stage_notes:
+        result["notes"] = stage_notes
     for prefix, maximum in (("ph", 14), ("ec", 10)):
         low = _number(value.get(f"{prefix}_min"), fallback[f"{prefix}_min"], 0, maximum)
         high = _number(value.get(f"{prefix}_max"), fallback[f"{prefix}_max"], 0, maximum)
@@ -317,9 +322,18 @@ def normalize_grow_profile_record(
     fallback_stages = fallback.get(
         "stages", DEFAULT_GROW_PROFILES["extended_fruiting"]["stages"]
     )
+    raw_order = value.get("stage_order")
+    explicit_order_set = (
+        {_text(s, 48).lower() for s in raw_order if _text(s, 48)}
+        if isinstance(raw_order, list) and raw_order
+        else None
+    )
     stages: dict[str, dict[str, Any]] = {}
     for stage in STAGE_ORDER:
-        stages[stage] = _normalize_stage(raw_stages.get(stage), fallback_stages[stage])
+        fb_stage = fallback_stages[stage]
+        if explicit_order_set is not None and stage not in raw_stages and stage not in explicit_order_set:
+            fb_stage = {**fb_stage, "enabled": False}
+        stages[stage] = _normalize_stage(raw_stages.get(stage), fb_stage)
     for extra_key, extra_val in raw_stages.items():
         skey = _text(extra_key, 48).lower()
         if not skey or skey in stages or not _ID_PATTERN.fullmatch(skey):
@@ -327,7 +341,6 @@ def normalize_grow_profile_record(
         if isinstance(extra_val, dict):
             stages[skey] = _normalize_stage(extra_val, _GENERIC_STAGE_FALLBACK)
 
-    raw_order = value.get("stage_order")
     if isinstance(raw_order, list) and raw_order:
         stage_order = []
         for s in raw_order:
@@ -349,10 +362,32 @@ def normalize_grow_profile_record(
                 references.append(url)
             if len(references) == 8:
                 break
+    raw_ptype = _text(value.get("profile_type") or fallback.get("profile_type") or "photoperiod", 32).lower()
+    if raw_ptype not in {"photoperiod", "autoflower", "propagation", "finishing", "custom"}:
+        raw_ptype = "photoperiod"
+    raw_method = _text(value.get("target_method") or fallback.get("target_method") or "RDWC", 32)
+    raw_pol = (
+        value.get("automation_policy")
+        if isinstance(value.get("automation_policy"), dict)
+        else (fallback.get("automation_policy") if isinstance(fallback.get("automation_policy"), dict) else {})
+    )
+    ramp_mode = _text(raw_pol.get("ec_ramp_mode") or "step", 24).lower()
+    if ramp_mode not in {"step", "linear_ramp"}:
+        ramp_mode = "step"
+    automation_policy = {
+        "auto_stage_advance": _enabled(raw_pol.get("auto_stage_advance"), raw_ptype == "autoflower"),
+        "ec_ramp_mode": ramp_mode,
+        "auto_dimmer_control": _enabled(raw_pol.get("auto_dimmer_control"), True),
+        "sunrise_sunset_minutes": _integer(raw_pol.get("sunrise_sunset_minutes"), 20, 0, 120),
+        "auto_climate_setpoints": _enabled(raw_pol.get("auto_climate_setpoints"), True),
+    }
     return {
         "id": raw_id,
         "name": _text(value.get("name") or fallback.get("name"), 96),
         "description": _text(value.get("description") or fallback.get("description"), 1200),
+        "profile_type": raw_ptype,
+        "target_method": raw_method,
+        "automation_policy": automation_policy,
         "stages": stages,
         "stage_order": stage_order,
         "references": references,

@@ -10,11 +10,18 @@ import {
   Link2,
   Plus,
   Save,
+  Sparkles,
   Sun,
   Thermometer,
   Trash2,
+  Zap,
 } from "lucide-react";
 import type { GrowProfileItem } from "../types";
+import {
+  MASTER_PROFILE_TEMPLATES,
+  buildSmartStageRecipes,
+  stageColor,
+} from "../data/profileTemplates";
 
 export interface StagePresetDef {
   key: string;
@@ -356,7 +363,15 @@ interface Props {
   onBack: () => void;
   onSave: (
     profileId: string,
-    values: { name: string; description?: string; stages: Record<string, Record<string, any>>; stage_order: string[] }
+    values: {
+      name: string;
+      description?: string;
+      profile_type?: string;
+      target_method?: string;
+      automation_policy?: Record<string, any>;
+      stages: Record<string, Record<string, any>>;
+      stage_order: string[];
+    }
   ) => Promise<void> | void;
   onApplyToCycle?: (profileId: string) => void;
 }
@@ -370,8 +385,26 @@ export function ProfileEditorView({
   onSave,
   onApplyToCycle,
 }: Props) {
-  const [name, setName] = useState(isNew ? "Cannabis · Özel RDWC" : profile?.name || "");
+  const [name, setName] = useState(isNew ? "Photoperiod · Grand Master RDWC" : profile?.name || "");
   const [description, setDescription] = useState(isNew ? "" : String(profile?.raw?.description || ""));
+  const [profileType, setProfileType] = useState<string>(String(profile?.raw?.profile_type || "photoperiod"));
+  const [targetMethod, setTargetMethod] = useState<string>(String(profile?.raw?.target_method || "RDWC"));
+  const [autoStageAdvance, setAutoStageAdvance] = useState<boolean>(
+    Boolean(profile?.raw?.automation_policy?.auto_stage_advance ?? false)
+  );
+  const [ecRampMode, setEcRampMode] = useState<"step" | "linear_ramp">(
+    profile?.raw?.automation_policy?.ec_ramp_mode === "step" ? "step" : "linear_ramp"
+  );
+  const [autoDimmer, setAutoDimmer] = useState<boolean>(
+    Boolean(profile?.raw?.automation_policy?.auto_dimmer_control ?? true)
+  );
+  const [sunriseMin, setSunriseMin] = useState<string>(
+    String(profile?.raw?.automation_policy?.sunrise_sunset_minutes ?? 20)
+  );
+  const [autoClimateSync, setAutoClimateSync] = useState<boolean>(
+    Boolean(profile?.raw?.automation_policy?.auto_climate_setpoints ?? true)
+  );
+  const [selectedTplId, setSelectedTplId] = useState<string>(MASTER_PROFILE_TEMPLATES[0].id);
   const [stages, setStages] = useState<Record<string, Record<string, any>>>(() => normalizeFromProfile(profile).stages);
   const [stageOrder, setStageOrder] = useState<string[]>(() => normalizeFromProfile(profile).order);
   const [activeStage, setActiveStage] = useState<string>("veg");
@@ -381,16 +414,39 @@ export function ProfileEditorView({
 
   useEffect(() => {
     if (isNew) {
+      const tpl = MASTER_PROFILE_TEMPLATES[0];
       const def = buildDefaultState();
-      setName("Cannabis · Özel RDWC");
-      setDescription("");
-      setStages(def.stages);
-      setStageOrder(def.order);
-      setActiveStage("veg");
+      const nextStages: Record<string, Record<string, any>> = {};
+      for (const k of Object.keys(def.stages)) {
+        nextStages[k] = { ...def.stages[k], enabled: false };
+      }
+      for (const [k, v] of Object.entries(tpl.stages)) {
+        nextStages[k] = { ...(def.stages[k] || {}), ...v, enabled: true };
+      }
+      setName(tpl.title);
+      setDescription(tpl.subtitle);
+      setProfileType(tpl.profile_type);
+      setTargetMethod(tpl.target_method);
+      setAutoStageAdvance(tpl.automation_policy.auto_stage_advance);
+      setEcRampMode(tpl.automation_policy.ec_ramp_mode);
+      setAutoDimmer(tpl.automation_policy.auto_dimmer_control);
+      setSunriseMin(String(tpl.automation_policy.sunrise_sunset_minutes));
+      setAutoClimateSync(tpl.automation_policy.auto_climate_setpoints);
+      setStages(nextStages);
+      setStageOrder(Array.from(new Set([...tpl.stage_order, ...def.order])));
+      setActiveStage(tpl.stage_order[0] || "veg");
     } else if (profile) {
       const norm = normalizeFromProfile(profile);
+      const pol = profile.raw?.automation_policy || {};
       setName(profile.name);
       setDescription(String(profile.raw?.description || ""));
+      setProfileType(String(profile.raw?.profile_type || "photoperiod"));
+      setTargetMethod(String(profile.raw?.target_method || "RDWC"));
+      setAutoStageAdvance(Boolean(pol.auto_stage_advance ?? false));
+      setEcRampMode(pol.ec_ramp_mode === "step" ? "step" : "linear_ramp");
+      setAutoDimmer(Boolean(pol.auto_dimmer_control ?? true));
+      setSunriseMin(String(pol.sunrise_sunset_minutes ?? 20));
+      setAutoClimateSync(Boolean(pol.auto_climate_setpoints ?? true));
       setStages(norm.stages);
       setStageOrder(norm.order);
       const firstEnabled = norm.order.find((k) => norm.stages[k]?.enabled !== false);
@@ -531,6 +587,15 @@ export function ProfileEditorView({
       await onSave(targetId, {
         name: name.trim() || "Cannabis Profili",
         description: description.trim(),
+        profile_type: profileType,
+        target_method: targetMethod,
+        automation_policy: {
+          auto_stage_advance: autoStageAdvance,
+          ec_ramp_mode: ecRampMode,
+          auto_dimmer_control: autoDimmer,
+          sunrise_sunset_minutes: Math.max(0, Math.min(120, Number(sunriseMin) || 0)),
+          auto_climate_setpoints: autoClimateSync,
+        },
         stages,
         stage_order: stageOrder,
       });
@@ -609,6 +674,228 @@ export function ProfileEditorView({
               placeholder="Örn: 2 hf Stretch + 4 hf Peak Bloom + 7g Flush"
             />
           </label>
+          <label style={{ display: "grid", gap: 6, fontSize: 12.5, color: "var(--text-secondary)" }}>
+            Program Karakteri
+            <select className="input" value={profileType} onChange={(e) => setProfileType(e.target.value)}>
+              <option value="photoperiod">Photoperiod (18/6 → 12/12)</option>
+              <option value="autoflower">Autoflower (20/4 · Oto-Evre)</option>
+              <option value="propagation">Klon &amp; Genç Bitki Hazırlık</option>
+              <option value="finishing">Bitiriş, Flush &amp; Kurutma</option>
+              <option value="custom">Özel Program</option>
+            </select>
+          </label>
+          <label style={{ display: "grid", gap: 6, fontSize: 12.5, color: "var(--text-secondary)" }}>
+            Hedef Sistem
+            <select className="input" value={targetMethod} onChange={(e) => setTargetMethod(e.target.value)}>
+              <option value="RDWC">RDWC (Sirkülasyonlu Derin Su)</option>
+              <option value="DWC">DWC</option>
+              <option value="Coco">Coco / Damla Sulama</option>
+              <option value="Soil">Toprak / Organik</option>
+            </select>
+          </label>
+        </div>
+
+        {/* Uzman Şablon Yükleyici + Akıllı Reçete Üretici + Otonom Direktifler */}
+        <div
+          style={{
+            marginTop: 14,
+            padding: "12px 14px",
+            borderRadius: 10,
+            background: "var(--bg-elevated)",
+            border: "1px solid var(--border-subtle)",
+            display: "grid",
+            gap: 12,
+          }}
+        >
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+            <strong style={{ fontSize: 13, display: "flex", alignItems: "center", gap: 6 }}>
+              <Zap size={14} style={{ color: "var(--accent-green)" }} />
+              Otonom Sistem Direktifleri &amp; Akıllı Kurulum
+            </strong>
+            <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+              <select
+                className="input"
+                style={{ width: "auto", fontSize: 12, padding: "5px 8px" }}
+                value={selectedTplId}
+                onChange={(e) => setSelectedTplId(e.target.value)}
+              >
+                {MASTER_PROFILE_TEMPLATES.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    Şablon: {t.title} ({t.badge})
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => {
+                  const tpl = MASTER_PROFILE_TEMPLATES.find((t) => t.id === selectedTplId);
+                  if (!tpl) return;
+                  const def = buildDefaultState();
+                  const nextStages: Record<string, Record<string, any>> = {};
+                  for (const k of Object.keys(def.stages)) {
+                    nextStages[k] = { ...def.stages[k], enabled: false };
+                  }
+                  for (const [k, v] of Object.entries(tpl.stages)) {
+                    nextStages[k] = { ...(def.stages[k] || {}), ...v, enabled: true };
+                  }
+                  setProfileType(tpl.profile_type);
+                  setTargetMethod(tpl.target_method);
+                  setAutoStageAdvance(tpl.automation_policy.auto_stage_advance);
+                  setEcRampMode(tpl.automation_policy.ec_ramp_mode);
+                  setAutoDimmer(tpl.automation_policy.auto_dimmer_control);
+                  setSunriseMin(String(tpl.automation_policy.sunrise_sunset_minutes));
+                  setAutoClimateSync(tpl.automation_policy.auto_climate_setpoints);
+                  if (isNew) {
+                    setName(tpl.title);
+                    setDescription(tpl.subtitle);
+                  }
+                  setStages(nextStages);
+                  setStageOrder(Array.from(new Set([...tpl.stage_order, ...def.order])));
+                  setActiveStage(tpl.stage_order[0] || "veg");
+                }}
+              >
+                <Sparkles size={12} /> Evreleri Şablondan Doldur
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm btn-primary"
+                disabled={!inventoryFluids || inventoryFluids.length === 0}
+                title="Envanterinizdeki A+B, Cal-Mag, Silika, Bud Ignitor, Big Bud, Overdrive, B-52 ve Flawless Finish ürünlerini uygun evrelere otomatik dağıtır"
+                onClick={() => {
+                  const { nextStages } = buildSmartStageRecipes(enabledKeys, stages, inventoryFluids || []);
+                  setStages(nextStages);
+                }}
+              >
+                <FlaskConical size={12} /> Envanterimden Tüm Evrelere Akıllı Reçete Dağıt
+              </button>
+            </div>
+          </div>
+
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(215px, 1fr))", gap: 10, fontSize: 12 }}>
+            <label style={{ display: "flex", gap: 8, alignItems: "center" }}>
+              <input
+                type="checkbox"
+                checked={autoStageAdvance}
+                onChange={(e) => setAutoStageAdvance(e.target.checked)}
+              />
+              <span>Gün dolduğunda sonraki evreye otonom geç</span>
+            </label>
+            <label style={{ display: "flex", gap: 8, alignItems: "center" }}>
+              <input
+                type="checkbox"
+                checked={ecRampMode === "linear_ramp"}
+                onChange={(e) => setEcRampMode(e.target.checked ? "linear_ramp" : "step")}
+              />
+              <span>Yumuşak günlük rampa (EC/VPD/Işık interpolasyonu)</span>
+            </label>
+            <label style={{ display: "flex", gap: 8, alignItems: "center" }}>
+              <input type="checkbox" checked={autoDimmer} onChange={(e) => setAutoDimmer(e.target.checked)} />
+              <span>LED Dimmer % hedefini otonom uygula</span>
+            </label>
+            <label style={{ display: "flex", gap: 8, alignItems: "center" }}>
+              <input
+                type="checkbox"
+                checked={autoClimateSync}
+                onChange={(e) => setAutoClimateSync(e.target.checked)}
+              />
+              <span>Gündüz/Gece klima (°C) &amp; Dreo (%RH) senkronu</span>
+            </label>
+            <label style={{ display: "flex", gap: 6, alignItems: "center" }}>
+              <span style={{ color: "var(--text-muted)", whiteSpace: "nowrap" }}>Gün Doğumu/Batımı:</span>
+              <input
+                className="input"
+                type="number"
+                min={0}
+                max={120}
+                style={{ width: 70, padding: "4px 7px", fontSize: 12 }}
+                value={sunriseMin}
+                onChange={(e) => setSunriseMin(e.target.value)}
+              />
+              <span style={{ color: "var(--text-muted)" }}>dk</span>
+            </label>
+          </div>
+        </div>
+      </div>
+
+      {/* Görsel Çoklu Parametre Eğri Önizlemesi (EC / VPD / Dimmer / Sıcaklık) */}
+      <div className="card" style={{ display: "grid", gap: 10 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+          <strong style={{ fontSize: 13.5 }}>
+            Program Eğri Haritası (EC · VPD · Işık Dimmer · Reçete Yoğunluğu)
+          </strong>
+          <span style={{ fontSize: 11.5, color: "var(--text-muted)" }}>
+            Evre kutusuna tıklayarak o evreyi aşağıda düzenleyebilirsiniz
+          </span>
+        </div>
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: `repeat(${Math.max(1, timeline.length)}, minmax(92px, 1fr))`,
+            gap: 8,
+            overflowX: "auto",
+          }}
+        >
+          {timeline.map((t) => {
+            const s = t.item;
+            const ecMax = Math.min(3.0, Math.max(0, Number(s.ec_max ?? 0)));
+            const vpdVal = Math.min(2.0, Math.max(0, Number(s.vpd ?? 0)));
+            const dimVal = Math.min(100, Math.max(0, Number(s.light_intensity ?? 0)));
+            const recLen = Array.isArray(s.nutrient_recipe) ? s.nutrient_recipe.length : 0;
+            const isSel = activeStage === t.key;
+            const col = stageColor(t.key);
+            return (
+              <button
+                key={t.key}
+                type="button"
+                onClick={() => setActiveStage(t.key)}
+                style={{
+                  textAlign: "left",
+                  cursor: "pointer",
+                  padding: "9px 10px",
+                  borderRadius: 10,
+                  background: isSel ? "rgba(52,211,153,0.10)" : "var(--bg-elevated)",
+                  border: isSel ? `1.5px solid ${col}` : "1px solid var(--border-subtle)",
+                  color: "var(--text-primary)",
+                  display: "grid",
+                  gap: 6,
+                }}
+              >
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 4 }}>
+                  <strong style={{ fontSize: 11.5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    {t.label}
+                  </strong>
+                  <span style={{ fontSize: 10.5, color: col, fontWeight: 600 }}>{t.days}g</span>
+                </div>
+                {/* Mini Vertical Bars: EC, VPD, Dimmer */}
+                <div style={{ display: "flex", alignItems: "flex-end", gap: 5, height: 42, paddingTop: 4 }}>
+                  <div style={{ flex: 1, height: "100%", display: "flex", alignItems: "flex-end", background: "rgba(255,255,255,0.04)", borderRadius: 4 }}>
+                    <div
+                      style={{ width: "100%", height: `${Math.round((ecMax / 2.6) * 100)}%`, background: "var(--accent-cyan)", borderRadius: 4 }}
+                      title={`EC Maks: ${s.ec_max}`}
+                    />
+                  </div>
+                  <div style={{ flex: 1, height: "100%", display: "flex", alignItems: "flex-end", background: "rgba(255,255,255,0.04)", borderRadius: 4 }}>
+                    <div
+                      style={{ width: "100%", height: `${Math.round((vpdVal / 1.7) * 100)}%`, background: "var(--accent-amber)", borderRadius: 4 }}
+                      title={`VPD: ${s.vpd} kPa`}
+                    />
+                  </div>
+                  <div style={{ flex: 1, height: "100%", display: "flex", alignItems: "flex-end", background: "rgba(255,255,255,0.04)", borderRadius: 4 }}>
+                    <div
+                      style={{ width: "100%", height: `${dimVal}%`, background: "var(--accent-green)", borderRadius: 4 }}
+                      title={`Işık: %${dimVal}`}
+                    />
+                  </div>
+                </div>
+                <div style={{ fontSize: 10.5, color: "var(--text-muted)", lineHeight: 1.35 }}>
+                  EC {s.ec_max} · VPD {s.vpd} · %{dimVal}
+                  <br />
+                  {s.day_temperature}°/{s.night_temperature}°C · {recLen > 0 ? `${recLen} besin` : "reçetesiz"}
+                </div>
+              </button>
+            );
+          })}
         </div>
       </div>
 

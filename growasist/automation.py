@@ -17,10 +17,11 @@ from custom_components.hydroponic_system.journal import (
 )
 
 from .hardware_gateway import I2CHardwareGateway, cancel_active_operations
-from .iot import set_switch
+from .iot import set_control, set_switch
 from .targets import (
     _area_timezone,
     active_stage_targets,
+    compute_effective_dimmer,
     evaluate_ec_probes,
     extract_live_metrics,
     photoperiod_window,
@@ -438,9 +439,9 @@ def _find_calibrated_pumps(state: dict[str, Any], rt: dict[str, Any] | None = No
     return pumps
 
 
-def _dosing_targets(state: dict[str, Any]) -> tuple[dict[str, float] | None, str]:
+def _dosing_targets(state: dict[str, Any], now_utc: datetime | None = None) -> tuple[dict[str, float] | None, str]:
     dc = state.get("automation", {}).get("dosing_config", {})
-    stage = active_stage_targets(state)
+    stage = active_stage_targets(state, now_utc)
     if dc.get("target_source", "profile") == "profile" and stage:
         ph_min, ph_max = stage.get("ph_min"), stage.get("ph_max")
         ec_min, ec_max = stage.get("ec_min"), stage.get("ec_max")
@@ -466,8 +467,11 @@ def _maybe_advance_stage(state: dict[str, Any], now_utc: datetime, tz) -> bool:
     gen_snap = active.get("genetics_snapshot") if isinstance(active.get("genetics_snapshot"), dict) else {}
     cultivar = gen_snap.get("cultivar") if isinstance(gen_snap.get("cultivar"), dict) else {}
     ident = active.get("identity") if isinstance(active.get("identity"), dict) else {}
+    prof_snap = active.get("grow_profile_snapshot") if isinstance(active.get("grow_profile_snapshot"), dict) else {}
+    prof_pol = prof_snap.get("automation_policy") if isinstance(prof_snap.get("automation_policy"), dict) else {}
     is_auto_cultivar = bool(
-        cultivar.get("auto_stage_progression")
+        prof_pol.get("auto_stage_advance")
+        or cultivar.get("auto_stage_progression")
         or ident.get("growth_type") == "autoflower"
         or gen_snap.get("growth_type") == "autoflower"
     )
@@ -623,10 +627,21 @@ def evaluate_automation(service, readings: list[dict[str, Any]], now_utc: dateti
         area = tracking.get("areas", {}).get(tracking.get("single_area_id", ""), {})
         env = tracking.get("circuits", {}).get(tracking.get("single_environment_id", ""), {})
 
-        # 1. Plan Light Schedule switches
+        # 1. Plan Light Schedule switches & Dimmer % (with Sunrise/Sunset soft-ramp)
         switch_actions: list[tuple[dict[str, Any], str, bool, str]] = []
+        control_actions: list[tuple[dict[str, Any], dict[str, Any], str]] = []
+        active_cycle = active_cultivation(state)
+        prof_snap = (active_cycle or {}).get("grow_profile_snapshot") if isinstance(active_cycle, dict) else {}
+        prof_pol = (prof_snap or {}).get("automation_policy") if isinstance(prof_snap, dict) else {}
+        stage_now = active_stage_targets(state, now)
+
         if auto.get("lighting_enabled"):
             desired_light = bool(window["is_day"])
+            desired_dimmer = (
+                compute_effective_dimmer(state, window, stage_now, now)
+                if stage_now and prof_pol.get("auto_dimmer_control", False)
+                else None
+            )
             for light in area.get("lights", []):
                 dev_id = str(light.get("device_id") or "")
                 dev = devices.get(dev_id)
@@ -641,6 +656,76 @@ def evaluate_automation(service, readings: list[dict[str, Any]], now_utc: dateti
                 if bool(row.get("value")) != desired_light:
                     note = f"Işık programı ({window['on_time']}–{window['off_time']}): {'Açıldı' if desired_light else 'Kapatıldı'}"
                     switch_actions.append((dev, row["channel_id"], desired_light, note))
+                if desired_light and desired_dimmer is not None and desired_dimmer > 0:
+                    br_row = next(
+                        (
+                            r for r in readings
+                            if r.get("device_id") == dev_id
+                            and str(r.get("channel_id") or "").endswith("brightness")
+                            and r.get("quality") == "valid"
+                            and isinstance(r.get("value"), (int, float))
+                        ),
+                        None,
+                    )
+                    if br_row and abs(float(br_row["value"]) - desired_dimmer) >= 3:
+                        control_actions.append(
+                            (dev, {"brightness": desired_dimmer, "power": True}, f"Profil dimmer hedefi uygulandı: %{desired_dimmer}")
+                        )
+
+        # 1b. Plan Profile-Driven Climate Setpoints (Day/Night AC °C & Humidifier %RH)
+        setpoint_rt = auto.setdefault("setpoint_runtime", {})
+        if auto.get("climate_enabled") and stage_now and prof_pol.get("auto_climate_setpoints", False):
+            target_t = stage_now.get("day_temperature") if window["is_day"] else stage_now.get("night_temperature")
+            target_rh = stage_now.get("humidity")
+            for dev_id, dev in devices.items():
+                if not isinstance(dev, dict) or not dev.get("connection_id") or dev.get("status") != "enrolled":
+                    continue
+                adp = str(dev.get("adapter") or "").lower()
+                last_sp = _parse_iso(str(setpoint_rt.get(dev_id) or ""))
+                if last_sp and (now - last_sp).total_seconds() < 300:
+                    continue
+                if adp == "acfreedom" and isinstance(target_t, (int, float)) and 16 <= float(target_t) <= 32:
+                    t_row = next(
+                        (
+                            r for r in readings
+                            if r.get("device_id") == dev_id
+                            and r.get("channel_id") == "target_temperature"
+                            and r.get("quality") == "valid"
+                            and isinstance(r.get("value"), (int, float))
+                        ),
+                        None,
+                    )
+                    if t_row and abs(float(t_row["value"]) - float(target_t)) >= 0.5:
+                        control_actions.append(
+                            (
+                                dev,
+                                {"target_temperature": round(float(target_t), 1)},
+                                f"Profil {'gündüz' if window['is_day'] else 'gece'} klima hedefi: {float(target_t):.1f}°C",
+                            )
+                        )
+                        setpoint_rt[dev_id] = now_iso
+                        state_dirty = True
+                elif adp == "dreo" and isinstance(target_rh, (int, float)) and 30 <= float(target_rh) <= 90:
+                    rh_row = next(
+                        (
+                            r for r in readings
+                            if r.get("device_id") == dev_id
+                            and r.get("channel_id") == "target_humidity"
+                            and r.get("quality") == "valid"
+                            and isinstance(r.get("value"), (int, float))
+                        ),
+                        None,
+                    )
+                    if rh_row and abs(float(rh_row["value"]) - round(float(target_rh))) >= 2:
+                        control_actions.append(
+                            (
+                                dev,
+                                {"target_humidity": int(round(float(target_rh)))},
+                                f"Profil evre nem hedefi: %{int(round(float(target_rh)))}",
+                            )
+                        )
+                        setpoint_rt[dev_id] = now_iso
+                        state_dirty = True
 
         # 2. Plan Climate Rules
         rule_runtime = auto.setdefault("rule_runtime", {})
@@ -745,7 +830,7 @@ def evaluate_automation(service, readings: list[dict[str, Any]], now_utc: dateti
                 _ensure_ro_off("RO su valfi güvenlik kilidi nedeniyle kapatıldı")
             else:
                 vol_l = float(env.get("working_volume_l") or 0)
-                targets, target_err = _dosing_targets(state)
+                targets, target_err = _dosing_targets(state, now)
 
                 # Water level / leak interlock if configured
                 interlock_ok = True
@@ -1011,12 +1096,20 @@ def evaluate_automation(service, readings: list[dict[str, Any]], now_utc: dateti
         if state_dirty:
             service.store.save_state(state)
 
-    # Execute network switch plans outside _mutation_lock
+    # Execute network switch & setpoint/dimmer control plans outside _mutation_lock
     executed_switches = 0
     for dev, ch_id, desired, note in switch_actions:
         try:
             if _execute_switch_plan(service, dev, ch_id, desired, note, now):
                 executed_switches += 1
+        except Exception:
+            pass
+
+    for dev, ctrl_vals, note in control_actions:
+        try:
+            conn = service.connections.get(dev["connection_id"])
+            set_control(dev, conn, ctrl_vals)
+            executed_switches += 1
         except Exception:
             pass
 
