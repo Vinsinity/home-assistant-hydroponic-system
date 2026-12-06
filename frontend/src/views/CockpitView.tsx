@@ -53,13 +53,13 @@ export function CockpitView({ data, token, chartsMap, onNavigate, onToggleSwitch
         : data.metrics.some((m) => m.target_min !== null)
           ? `${data.cycleName} · ${data.dayNumber}. Gün`
           : `${data.cycleName} (${data.dayNumber}. Gün) — Hedef profili atanmamış`,
-      action: () => onNavigate("grow"),
+      action: () => onNavigate("journal"),
     },
     {
       label: "Dozaj Pompaları (EZO-PMP / Motor HAT)",
       ok: data.pumps.length > 0,
       detail: data.pumps.length > 0 ? `${data.pumps.length} pompa bağlı` : "Kayıtlı dozaj pompası yok",
-      action: () => onNavigate("automation"),
+      action: () => onNavigate("dosing"),
     },
     {
       label: "Kabin İçi Canlı Kamera (ONVIF / RTSP)",
@@ -142,13 +142,13 @@ export function CockpitView({ data, token, chartsMap, onNavigate, onToggleSwitch
           <button className="btn" onClick={onQuickNote}>
             <FileText size={14} /> Hızlı Not
           </button>
-          <button className="btn" onClick={() => onNavigate("grow")}>
+          <button className="btn" onClick={() => onNavigate("journal")}>
             <Droplets size={14} /> Ölçüm Ekle
           </button>
-          <button className="btn" onClick={() => onNavigate("automation")}>
+          <button className="btn" onClick={() => onNavigate("dosing")}>
             <FlaskConical size={14} /> Dozaj Bütçesi
           </button>
-          <button className="btn" onClick={() => onNavigate("grow")}>
+          <button className="btn" onClick={() => onNavigate("gallery")}>
             <Camera size={14} /> Fotoğraf
           </button>
         </div>

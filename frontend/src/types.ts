@@ -1,6 +1,8 @@
 export type NavSection =
   | "cockpit"
-  | "grow"
+  | "journal"
+  | "plants"
+  | "gallery"
   | "automation"
   | "dosing"
   | "monitoring"

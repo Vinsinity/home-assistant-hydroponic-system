@@ -90,7 +90,7 @@ def test_setup_tools_remain_addressable_from_secondary_navigation() -> None:
     shell = _text("growasist/web_v2/index.html")
     app_tsx = _text("frontend/src/App.tsx")
     assert "<title>GrowAsist" in shell
-    for section in ("cockpit", "grow", "automation", "dosing", "monitoring", "local", "iot", "profiles", "genetics", "nutrients", "area", "users"):
+    for section in ("cockpit", "journal", "plants", "gallery", "automation", "dosing", "monitoring", "local", "iot", "profiles", "genetics", "nutrients", "area", "users"):
         assert f'id: "{section}"' in app_tsx
     for endpoint in (
         "/api/v1/views/cockpit",

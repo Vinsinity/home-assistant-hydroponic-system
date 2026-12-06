@@ -1,12 +1,11 @@
 import { useEffect, useState } from "react";
-import { BookOpen, Camera, Leaf, MapPin, Pencil, Plus, Ruler, Trash2 } from "lucide-react";
+import { Camera, MapPin, Pencil, Plus, Ruler, Trash2 } from "lucide-react";
 import type { GrowOsState, PlantInstance } from "../types";
 import { ActionModal } from "../components/ActionModal";
 
 interface Props {
   data: GrowOsState;
   activeTab: "journal" | "plants" | "photos";
-  onTabChange: (tab: "journal" | "plants" | "photos") => void;
   onEnsureCatalogs?: () => void;
   onAddJournalNote: (note: string, type?: "note" | "measurement", title?: string) => void;
   onAddMeasurement: (ph: number, ec: number, waterTemp: number, note: string) => void;
@@ -37,7 +36,6 @@ interface Props {
 export function GrowView({
   data,
   activeTab,
-  onTabChange,
   onEnsureCatalogs,
   onAddJournalNote,
   onAddMeasurement,
@@ -52,7 +50,6 @@ export function GrowView({
   onFinishCycle,
 }: Props) {
   const tab = activeTab;
-  const setTab = onTabChange;
   const [filterType, setFilterType] = useState<string>("all");
   const [noteInput, setNoteInput] = useState("");
 
@@ -147,21 +144,6 @@ export function GrowView({
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
-      <div className="subtabs">
-        <button className={`subtab ${tab === "journal" ? "active" : ""}`} onClick={() => setTab("journal")}>
-          <BookOpen size={14} style={{ marginRight: 6, verticalAlign: -2 }} />
-          Günlük Akışı ({data.journal.length})
-        </button>
-        <button className={`subtab ${tab === "plants" ? "active" : ""}`} onClick={() => setTab("plants")}>
-          <Leaf size={14} style={{ marginRight: 6, verticalAlign: -2 }} />
-          Bitkiler &amp; Yerleşim ({data.plants.length})
-        </button>
-        <button className={`subtab ${tab === "photos" ? "active" : ""}`} onClick={() => setTab("photos")}>
-          <Camera size={14} style={{ marginRight: 6, verticalAlign: -2 }} />
-          Fotoğraf Arşivi ({data.photos.length})
-        </button>
-      </div>
-
       {tab === "journal" && (
         <div className="grid-2">
           <div className="card">

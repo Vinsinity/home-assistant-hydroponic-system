@@ -3,6 +3,7 @@ import {
   Activity,
   AlertOctagon,
   BookOpen,
+  Camera,
   CheckCircle2,
   Cpu,
   FlaskConical,
@@ -43,7 +44,9 @@ import { OnboardingModal } from "./components/OnboardingModal";
 
 const NAV_ITEMS: Array<{ id: NavSection; label: string; icon: typeof Gauge }> = [
   { id: "cockpit", label: "Kokpit", icon: Gauge },
-  { id: "grow", label: "Yetiştirme", icon: BookOpen },
+  { id: "journal", label: "Günlük", icon: BookOpen },
+  { id: "plants", label: "Bitkiler", icon: Leaf },
+  { id: "gallery", label: "Galeri", icon: Camera },
   { id: "automation", label: "Otomasyon", icon: Sparkles },
   { id: "dosing", label: "Dozaj", icon: FlaskConical },
   { id: "monitoring", label: "İzleme", icon: Activity },
@@ -109,7 +112,6 @@ const INITIAL_EMPTY_STATE: GrowOsState = {
 
 interface AppRoute {
   section: NavSection;
-  growTab: "journal" | "plants" | "photos";
   monitoringTab: "telemetry" | "devices";
   profileId?: string;
 }
@@ -120,7 +122,9 @@ function parseRoute(pathname: string): AppRoute {
   const second = parts[1] || "";
 
   const section: NavSection =
-    first === "grow" ||
+    first === "journal" ||
+    first === "plants" ||
+    first === "gallery" ||
     first === "automation" ||
     first === "dosing" ||
     first === "monitoring" ||
@@ -134,17 +138,18 @@ function parseRoute(pathname: string): AppRoute {
       ? first
       : "cockpit";
 
-  const growTab =
-    second === "plants" || second === "photos" ? second : "journal";
   const monitoringTab = second === "devices" ? "devices" : "telemetry";
   const profileId = section === "profiles" && second ? decodeURIComponent(second) : undefined;
 
-  return { section, growTab, monitoringTab, profileId };
+  return { section, monitoringTab, profileId };
 }
 
 function buildPath(section: NavSection, subtab?: string): string {
   if (
     section === "cockpit" ||
+    section === "journal" ||
+    section === "plants" ||
+    section === "gallery" ||
     section === "automation" ||
     section === "dosing" ||
     section === "local" ||
@@ -158,7 +163,6 @@ function buildPath(section: NavSection, subtab?: string): string {
   }
   if (section === "profiles") return subtab ? `/profiles/${subtab}` : "/profiles";
   if (subtab) return `/${section}/${subtab}`;
-  if (section === "grow") return "/grow/journal";
   if (section === "monitoring") return "/monitoring/telemetry";
   return "/cockpit";
 }
@@ -392,7 +396,7 @@ export function App() {
     if (section === "cockpit" || section === "monitoring") {
       return;
     }
-    if (section === "grow") {
+    if (section === "journal" || section === "plants" || section === "gallery") {
       void refreshGrow(token).catch(() => {});
     } else if (section === "automation" || section === "dosing") {
       void refreshAutomation(token).catch(() => {});
@@ -686,9 +690,17 @@ export function App() {
       title: `${state.areaName} · Canlı Kokpit`,
       subtitle: `${state.dimensions} · ${state.method}`,
     },
-    grow: {
-      title: "Yetiştirme & Günlük",
-      subtitle: "Kronolojik kayıtlar, bitki konumları ve fotoğraf arşivi",
+    journal: {
+      title: "Yetiştirme Günlüğü",
+      subtitle: "Kronolojik kayıtlar, manuel ölçümler ve aktif döngü yönetimi",
+    },
+    plants: {
+      title: "Bitkiler & Yerleşim",
+      subtitle: "Çadır içi 4 köşe bitki konumları, genetik ve saksı takibi",
+    },
+    gallery: {
+      title: "Fotoğraf Galerisi",
+      subtitle: "Döngü ve bitki bazlı görsel arşiv",
     },
     automation: {
       title: "Otomasyon & Güvenlik",
@@ -866,14 +878,13 @@ export function App() {
               chartsMap={chartsMap}
               onNavigate={(sec) => navigate(sec)}
               onToggleSwitch={handleToggleSwitch}
-              onQuickNote={() => navigate("grow", "journal")}
+              onQuickNote={() => navigate("journal")}
             />
           )}
-          {section === "grow" && (
+          {(section === "journal" || section === "plants" || section === "gallery") && (
             <GrowView
               data={state}
-              activeTab={route.growTab}
-              onTabChange={(t) => navigate("grow", t)}
+              activeTab={section === "gallery" ? "photos" : section}
               onEnsureCatalogs={ensureCycleCatalogs}
               onAddJournalNote={handleAddNote}
               onAddMeasurement={handleAddMeasurement}
