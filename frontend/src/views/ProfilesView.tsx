@@ -1,8 +1,23 @@
 import { useState } from "react";
-import { Copy, Cpu, Droplets, FlaskConical, Link2, Pencil, Plus, Sliders, Sparkles, Sun, Trash2, Zap } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  Link2,
+  Pencil,
+  Plus,
+  Sliders,
+  Sparkles,
+  Trash2,
+} from "lucide-react";
 import type { GrowOsState } from "../types";
 import { PROFILE_STAGE_DEFS, stageDisplayLabel } from "./ProfileEditorView";
-import { MASTER_PROFILE_TEMPLATES, MasterProfileTemplate, PROFILE_TYPE_LABELS, stageColor } from "../data/profileTemplates";
+import {
+  MASTER_PROFILE_TEMPLATES,
+  MasterProfileTemplate,
+  PROFILE_TYPE_LABELS,
+  stageColor,
+} from "../data/profileTemplates";
 
 interface Props {
   data: GrowOsState;
@@ -24,27 +39,44 @@ export function ProfilesView({
   onApplyProfileToCycle,
 }: Props) {
   const [showTemplates, setShowTemplates] = useState(false);
+  const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
+
+  const toggleExpand = (id: string, defaultOpen: boolean) => {
+    setExpandedIds((prev) => ({
+      ...prev,
+      [id]: !(prev[id] ?? defaultOpen),
+    }));
+  };
 
   return (
-    <div style={{ display: "grid", gap: 16 }}>
-      {/* Header & Template Launcher Card */}
-      <div className="card" style={{ display: "grid", gap: 14 }}>
-        <div className="card-head" style={{ flexWrap: "wrap", gap: 12, marginBottom: 0 }}>
+    <div style={{ display: "grid", gap: 14 }}>
+      {/* Üst Başlık & Uzman Şablon Çekmecesi */}
+      <div className="card" style={{ display: "grid", gap: 14, padding: "16px 20px" }}>
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            gap: 12,
+            flexWrap: "wrap",
+          }}
+        >
           <div>
-            <h3>
+            <h3 style={{ margin: 0, display: "flex", alignItems: "center", gap: 8, fontSize: 15.5 }}>
               <Sliders size={16} style={{ color: "var(--accent-green)" }} />
-              Otonom Yetiştirme Programları &amp; Profiller ({data.profiles.length})
+              Yetiştirme Profilleri ({data.profiles.length})
             </h3>
             <p style={{ margin: "4px 0 0", fontSize: 12.5, color: "var(--text-muted)" }}>
-              Her profil; ışık saati, dimmer eğrisi, gündüz/gece klima hedefi, VPD/nem, CO₂, su sıcaklığı/DO ve çoklu kanal besin reçetesini otonom yönetir.
+              Işık, dimmer rampası, gündüz/gece iklim, pH/EC ve çoklu kanal besin reçetelerini yöneten otonom programlar.
             </p>
           </div>
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
             <button className="btn btn-sm" onClick={() => setShowTemplates((v) => !v)}>
-              <Sparkles size={14} /> {showTemplates ? "Şablon Galerisini Gizle" : "Uzman Şablon Galerisi (6)"}
+              <Sparkles size={13} />
+              {showTemplates ? "Şablonları Gizle" : "Hazır Uzman Şablonlar (6)"}
             </button>
             <button className="btn btn-sm btn-primary" onClick={onNewProfile}>
-              <Plus size={14} /> Sıfırdan Profil Oluştur
+              <Plus size={14} /> Yeni Profil Oluştur
             </button>
           </div>
         </div>
@@ -53,9 +85,9 @@ export function ProfilesView({
           <div
             style={{
               display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(275px, 1fr))",
+              gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))",
               gap: 10,
-              paddingTop: 10,
+              paddingTop: 12,
               borderTop: "1px solid var(--border-subtle)",
             }}
           >
@@ -68,21 +100,34 @@ export function ProfilesView({
                   background: "var(--bg-elevated)",
                   border: "1px solid var(--border-subtle)",
                   display: "grid",
-                  gap: 8,
+                  gap: 10,
                   alignContent: "space-between",
                 }}
               >
                 <div style={{ display: "grid", gap: 4 }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                    <strong style={{ fontSize: 13.5 }}>{tpl.title}</strong>
-                    <span className="pill ok" style={{ fontSize: 10.5 }}>{tpl.badge}</span>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                    <strong style={{ fontSize: 13 }}>{tpl.title}</strong>
+                    <span className="pill" style={{ fontSize: 10.5, whiteSpace: "nowrap" }}>
+                      {tpl.badge}
+                    </span>
                   </div>
                   <p style={{ margin: 0, fontSize: 11.5, color: "var(--text-muted)", lineHeight: 1.45 }}>
                     {tpl.subtitle}
                   </p>
                 </div>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 4 }}>
-                  <div style={{ display: "flex", height: 6, width: 120, borderRadius: 999, overflow: "hidden", background: "rgba(255,255,255,0.06)" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
+                  <div
+                    style={{
+                      display: "flex",
+                      height: 6,
+                      flex: 1,
+                      maxWidth: 140,
+                      borderRadius: 999,
+                      overflow: "hidden",
+                      gap: 1,
+                      background: "rgba(255,255,255,0.06)",
+                    }}
+                  >
                     {tpl.stage_order.map((sk) => (
                       <div
                         key={sk}
@@ -100,7 +145,7 @@ export function ProfilesView({
                       setShowTemplates(false);
                     }}
                   >
-                    <Plus size={12} /> Bu Şablonu Ekle
+                    <Plus size={12} /> Şablonu Ekle
                   </button>
                 </div>
               </div>
@@ -109,15 +154,15 @@ export function ProfilesView({
         )}
       </div>
 
-      {/* Profiles List */}
+      {/* Profil Kartları */}
       {data.profiles.length === 0 ? (
-        <div className="card">
+        <div className="card" style={{ padding: "20px" }}>
           <p style={{ color: "var(--text-muted)", fontSize: 13, margin: 0 }}>
-            Henüz kayıtlı profil yok. Yukarıdan Uzman Şablon Galerisi ile veya sıfırdan oluşturabilirsiniz.
+            Henüz kayıtlı profil yok. Hazır uzman şablonlardan ekleyebilir veya sıfırdan oluşturabilirsiniz.
           </p>
         </div>
       ) : (
-        <div style={{ display: "grid", gap: 14 }}>
+        <div style={{ display: "grid", gap: 12 }}>
           {data.profiles.map((prof) => {
             const raw = prof.raw || {};
             const rawStages = (raw.stages || {}) as Record<string, Record<string, any>>;
@@ -139,28 +184,54 @@ export function ProfilesView({
               (k) => Array.isArray(rawStages[k]?.nutrient_recipe) && rawStages[k].nutrient_recipe.length > 0
             ).length;
 
-            // Compute Curve Extremes for Quick Glance
-            const ecVals = orderedKeys
-              .map((k) => Number(rawStages[k]?.ec_max ?? 0))
-              .filter((v) => v > 0);
-            const vpdVals = orderedKeys
-              .map((k) => Number(rawStages[k]?.vpd ?? 0))
-              .filter((v) => v > 0);
-            const dimVals = orderedKeys
-              .map((k) => Number(rawStages[k]?.light_intensity ?? 0))
-              .filter((v) => v > 0);
+            const ecVals = orderedKeys.map((k) => Number(rawStages[k]?.ec_max ?? 0)).filter((v) => v > 0);
+            const vpdVals = orderedKeys.map((k) => Number(rawStages[k]?.vpd ?? 0)).filter((v) => v > 0);
+            const tempVals = orderedKeys.map((k) => Number(rawStages[k]?.day_temperature ?? 0)).filter((v) => v > 0);
+            const dimVals = orderedKeys.map((k) => Number(rawStages[k]?.light_intensity ?? 0)).filter((v) => v > 0);
+
             const ecRange =
               ecVals.length > 0
-                ? `${Math.min(...ecVals).toFixed(1)} → ${Math.max(...ecVals).toFixed(1)} mS/cm`
+                ? `${Math.min(...ecVals).toFixed(1)} – ${Math.max(...ecVals).toFixed(1)} mS/cm`
                 : "0 mS/cm";
             const vpdRange =
               vpdVals.length > 0
-                ? `${Math.min(...vpdVals).toFixed(2)} → ${Math.max(...vpdVals).toFixed(2)} kPa`
+                ? `${Math.min(...vpdVals).toFixed(2)} – ${Math.max(...vpdVals).toFixed(2)} kPa`
+                : "—";
+            const tempRange =
+              tempVals.length > 0
+                ? `${Math.min(...tempVals).toFixed(1)}° – ${Math.max(...tempVals).toFixed(1)}°C`
                 : "—";
             const dimRange =
-              dimVals.length > 0 ? `%${Math.min(...dimVals)} → %${Math.max(...dimVals)}` : "%0";
+              dimVals.length > 0 ? `%${Math.min(...dimVals)} – %${Math.max(...dimVals)}` : "%0";
+
+            const activePolicies: string[] = [];
+            if (pol.auto_stage_advance) activePolicies.push("Oto-Evre");
+            if (pol.ec_ramp_mode === "linear_ramp") activePolicies.push("Doğrusal Rampa");
+            if (pol.auto_dimmer_control !== false) activePolicies.push("Oto-Dimmer");
+            if (pol.auto_climate_setpoints !== false) activePolicies.push("Oto-İklim");
+
+            const defaultOpen = Boolean(prof.inUse);
+            const isOpen = expandedIds[prof.id] ?? defaultOpen;
 
             let cumDay = 1;
+            const stageRows = orderedKeys.map((key) => {
+              const s = rawStages[key] || {};
+              const days = Math.max(1, Number(s.planned_days ?? s.days ?? 14));
+              const startD = cumDay;
+              const endD = cumDay + days - 1;
+              cumDay = endD + 1;
+              const recCount = Array.isArray(s.nutrient_recipe) ? s.nutrient_recipe.length : 0;
+              return {
+                key,
+                label: stageDisplayLabel(key, s),
+                days,
+                startD,
+                endD,
+                s,
+                recCount,
+                color: stageColor(key),
+              };
+            });
 
             return (
               <div
@@ -169,23 +240,24 @@ export function ProfilesView({
                 style={{
                   display: "grid",
                   gap: 12,
-                  padding: "16px 18px",
-                  border: prof.inUse ? "1px solid rgba(52, 211, 153, 0.55)" : "1px solid var(--border-subtle)",
+                  padding: "16px 20px",
+                  border: prof.inUse
+                    ? "1px solid rgba(52, 211, 153, 0.55)"
+                    : "1px solid var(--border-subtle)",
                 }}
               >
-                {/* Top Header Row */}
+                {/* Üst Satır: Sol Başlık + Sağ Sabit Aksiyonlar */}
                 <div
                   style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "flex-start",
-                    gap: 12,
-                    flexWrap: "wrap",
+                    display: "grid",
+                    gridTemplateColumns: "minmax(0, 1fr) auto",
+                    gap: 16,
+                    alignItems: "start",
                   }}
                 >
-                  <div style={{ display: "grid", gap: 4 }}>
+                  <div style={{ display: "grid", gap: 4, minWidth: 0 }}>
                     <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                      <strong style={{ fontSize: 15.5 }}>{prof.name}</strong>
+                      <strong style={{ fontSize: 15 }}>{prof.name}</strong>
                       {prof.inUse && <span className="pill ok">Aktif Döngüde</span>}
                       <span className="pill info" style={{ fontSize: 11 }}>
                         {PROFILE_TYPE_LABELS[ptype] || ptype} · {method}
@@ -193,71 +265,60 @@ export function ProfilesView({
                       <span className="pill" style={{ fontSize: 11 }}>
                         {orderedKeys.length} evre · {totalDays} gün
                       </span>
-                      {pol.auto_stage_advance && (
-                        <span className="pill ok" style={{ fontSize: 10.5 }}>
-                          <Zap size={10} style={{ marginRight: 3, verticalAlign: -1 }} />
-                          Oto-Evre
-                        </span>
-                      )}
-                      {pol.ec_ramp_mode === "linear_ramp" && (
-                        <span className="pill info" style={{ fontSize: 10.5 }}>Yumuşak Rampa</span>
-                      )}
-                      {pol.auto_dimmer_control !== false && (
-                        <span className="pill" style={{ fontSize: 10.5 }}>
-                          <Sun size={10} style={{ marginRight: 3, verticalAlign: -1 }} />
-                          Oto-Dimmer
-                        </span>
-                      )}
-                      {pol.auto_climate_setpoints !== false && (
-                        <span className="pill" style={{ fontSize: 10.5 }}>
-                          <Cpu size={10} style={{ marginRight: 3, verticalAlign: -1 }} />
-                          Gündüz/Gece İklim
-                        </span>
-                      )}
                       {recipeStageCount > 0 && (
-                        <span className="pill ok" style={{ fontSize: 10.5 }}>
-                          <FlaskConical size={10} style={{ marginRight: 3, verticalAlign: -1 }} />
-                          {recipeStageCount} Evre Reçeteli
+                        <span className="pill ok" style={{ fontSize: 11 }}>
+                          {recipeStageCount}/{orderedKeys.length} evre reçeteli
                         </span>
                       )}
                     </div>
                     {raw.description && (
-                      <div style={{ fontSize: 12, color: "var(--text-muted)" }}>{raw.description}</div>
+                      <div
+                        style={{
+                          fontSize: 12,
+                          color: "var(--text-muted)",
+                          whiteSpace: "nowrap",
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                        }}
+                        title={raw.description}
+                      >
+                        {raw.description}
+                      </div>
                     )}
-                    <div style={{ display: "flex", gap: 14, flexWrap: "wrap", fontSize: 11.5, color: "var(--text-secondary)", marginTop: 2 }}>
-                      <span>
-                        <Droplets size={11} style={{ marginRight: 4, verticalAlign: -1, color: "var(--accent-cyan)" }} />
-                        EC Eğrisi: <strong>{ecRange}</strong>
-                      </span>
-                      <span>VPD Eğrisi: <strong>{vpdRange}</strong></span>
-                      <span>Işık Dimmer: <strong>{dimRange}</strong></span>
-                    </div>
                   </div>
 
-                  <div style={{ display: "flex", gap: 6, alignItems: "center", flexShrink: 0 }}>
+                  <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "nowrap" }}>
+                    <button
+                      className="btn btn-sm"
+                      onClick={() => toggleExpand(prof.id, defaultOpen)}
+                      title="Evre detay tablosunu aç/kapat"
+                    >
+                      {isOpen ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                      {isOpen ? "Tabloyu Gizle" : "Evre Tablosu"}
+                    </button>
                     {data.hasActiveCycle && !prof.inUse && (
                       <button
                         className="btn btn-sm"
                         onClick={() => onApplyProfileToCycle(prof.id)}
                         title="Aktif döngüye bağla"
                       >
-                        <Link2 size={13} /> Döngüye Bağla
+                        <Link2 size={13} /> Bağla
                       </button>
                     )}
                     <button className="btn btn-sm btn-primary" onClick={() => onEditProfile(prof.id)}>
-                      <Pencil size={13} /> Programı Düzenle
+                      <Pencil size={13} /> Düzenle
                     </button>
                     <button
                       className="btn btn-sm"
                       onClick={() => onDuplicateProfile(prof)}
-                      title="Kopyala"
+                      title="Profili Kopyala"
                     >
                       <Copy size={13} />
                     </button>
                     <button
                       className="btn btn-sm"
                       style={{ color: "var(--accent-red)" }}
-                      title="Sil"
+                      title="Profili Sil"
                       onClick={() => {
                         if (window.confirm(`"${prof.name}" profilini silmek istiyor musunuz?`)) {
                           onDeleteProfile(prof.id);
@@ -269,88 +330,220 @@ export function ProfilesView({
                   </div>
                 </div>
 
-                {/* Proportional Multi-Stage Timeline Bar */}
-                <div
-                  style={{
-                    display: "flex",
-                    height: 8,
-                    borderRadius: 999,
-                    overflow: "hidden",
-                    background: "rgba(255,255,255,0.06)",
-                    gap: 2,
-                  }}
-                >
-                  {orderedKeys.map((key) => {
-                    const s = rawStages[key] || {};
-                    const d = Math.max(1, Number(s.planned_days ?? s.days ?? 7));
-                    return (
-                      <div
-                        key={key}
-                        style={{ flex: d, background: stageColor(key), borderRadius: 999 }}
-                        title={`${stageDisplayLabel(key, s)}: ${d} gün`}
-                      />
-                    );
-                  })}
-                </div>
-
-                {/* Stage Tiles Grid */}
+                {/* Kompakt Özet Metrik Şeridi */}
                 <div
                   style={{
                     display: "grid",
-                    gridTemplateColumns: "repeat(auto-fit, minmax(175px, 1fr))",
-                    gap: 8,
+                    gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))",
+                    gap: 10,
+                    padding: "9px 14px",
+                    borderRadius: 9,
+                    background: "var(--bg-elevated)",
+                    border: "1px solid var(--border-subtle)",
+                    fontSize: 12,
                   }}
                 >
-                  {orderedKeys.map((key) => {
-                    const s = rawStages[key] || {};
-                    const days = Math.max(1, Number(s.planned_days ?? s.days ?? 14));
-                    const startD = cumDay;
-                    const endD = cumDay + days - 1;
-                    cumDay = endD + 1;
-                    const label = stageDisplayLabel(key, s);
-                    const recCount = Array.isArray(s.nutrient_recipe) ? s.nutrient_recipe.length : 0;
-                    const color = stageColor(key);
+                  <div>
+                    <span style={{ color: "var(--text-muted)", display: "block", fontSize: 10.5 }}>
+                      EC Aralığı
+                    </span>
+                    <strong className="tabular">{ecRange}</strong>
+                  </div>
+                  <div>
+                    <span style={{ color: "var(--text-muted)", display: "block", fontSize: 10.5 }}>
+                      Gündüz Sıcaklık &amp; VPD
+                    </span>
+                    <strong className="tabular">
+                      {tempRange} · {vpdRange}
+                    </strong>
+                  </div>
+                  <div>
+                    <span style={{ color: "var(--text-muted)", display: "block", fontSize: 10.5 }}>
+                      LED Dimmer Eğrisi
+                    </span>
+                    <strong className="tabular">{dimRange}</strong>
+                  </div>
+                  <div>
+                    <span style={{ color: "var(--text-muted)", display: "block", fontSize: 10.5 }}>
+                      Otonom Sürüş
+                    </span>
+                    <strong style={{ fontWeight: 500, color: "var(--text-secondary)" }}>
+                      {activePolicies.length > 0 ? activePolicies.join(" · ") : "Standart Hedef"}
+                    </strong>
+                  </div>
+                </div>
 
-                    return (
+                {/* Orantılı Tek Satır Evre Zaman Çizelgesi (Tıklanabilir) */}
+                <div
+                  onClick={() => toggleExpand(prof.id, defaultOpen)}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") toggleExpand(prof.id, defaultOpen);
+                  }}
+                  title="Evre tablosunu açmak/kapatmak için tıklayın"
+                  style={{
+                    display: "flex",
+                    gap: 3,
+                    cursor: "pointer",
+                    userSelect: "none",
+                  }}
+                >
+                  {stageRows.map((row) => (
+                    <div
+                      key={row.key}
+                      style={{
+                        flex: Math.max(row.days, 4),
+                        minWidth: 0,
+                        padding: "6px 8px",
+                        borderRadius: 7,
+                        background: "var(--bg-elevated)",
+                        borderTop: `3px solid ${row.color}`,
+                        borderRight: "1px solid var(--border-subtle)",
+                        borderBottom: "1px solid var(--border-subtle)",
+                        borderLeft: "1px solid var(--border-subtle)",
+                      }}
+                      title={`${row.label} · Gün ${row.startD}–${row.endD} (${row.days}g) · EC ${row.s.ec_min ?? 0}–${row.s.ec_max ?? 0}`}
+                    >
                       <div
-                        key={key}
                         style={{
-                          padding: "9px 11px",
-                          borderRadius: 9,
-                          background: "var(--bg-elevated)",
-                          border: "1px solid var(--border-subtle)",
-                          borderLeft: `3px solid ${color}`,
-                          display: "grid",
-                          gap: 3,
+                          fontSize: 11.5,
+                          fontWeight: 600,
+                          whiteSpace: "nowrap",
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
                         }}
                       >
-                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 4 }}>
-                          <strong style={{ fontSize: 12.5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                            {label}
-                          </strong>
-                          <span style={{ fontSize: 11, fontWeight: 600, color, whiteSpace: "nowrap" }}>
-                            {days}g ({startD}–{endD})
-                          </span>
-                        </div>
-                        <div style={{ fontSize: 11, color: "var(--text-secondary)" }}>
-                          ☀ {s.photoperiod ?? 18}s · %{s.light_intensity ?? 75} dimmer
-                          {s.co2 ? ` · ${s.co2} ppm` : ""}
-                        </div>
-                        <div style={{ fontSize: 11, color: "var(--text-muted)" }}>
-                          {s.day_temperature ?? "—"}°/{s.night_temperature ?? "—"}°C · %{s.humidity ?? "—"} · VPD {s.vpd ?? "—"}
-                        </div>
-                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 11, color: "var(--text-muted)" }}>
-                          <span>
-                            pH {s.ph_min ?? 0}–{s.ph_max ?? 0} · EC {s.ec_min ?? 0}–{s.ec_max ?? 0}
-                          </span>
-                          {recCount > 0 && (
-                            <span style={{ color: "var(--accent-green)", fontWeight: 600 }}>{recCount} besin</span>
-                          )}
-                        </div>
+                        {row.label}
                       </div>
-                    );
-                  })}
+                      <div
+                        className="tabular"
+                        style={{
+                          fontSize: 10.5,
+                          color: "var(--text-muted)",
+                          whiteSpace: "nowrap",
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                        }}
+                      >
+                        {row.days}g · EC {row.s.ec_max ?? 0}
+                      </div>
+                    </div>
+                  ))}
                 </div>
+
+                {/* Açılır Tam Hizalı Evre Tablosu (Veri Kaybı Sıfır, Taşma Sıfır) */}
+                {isOpen && (
+                  <div
+                    style={{
+                      overflowX: "auto",
+                      borderRadius: 9,
+                      border: "1px solid var(--border-subtle)",
+                      background: "var(--bg-elevated)",
+                    }}
+                  >
+                    <table
+                      style={{
+                        width: "100%",
+                        borderCollapse: "collapse",
+                        fontSize: 12,
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      <thead>
+                        <tr
+                          style={{
+                            borderBottom: "1px solid var(--border-subtle)",
+                            color: "var(--text-muted)",
+                            fontSize: 11,
+                            textAlign: "left",
+                          }}
+                        >
+                          <th style={{ padding: "8px 12px" }}>Evre</th>
+                          <th style={{ padding: "8px 10px" }}>Takvim</th>
+                          <th style={{ padding: "8px 10px" }}>Işık / Dimmer</th>
+                          <th style={{ padding: "8px 10px" }}>Gündüz / Gece</th>
+                          <th style={{ padding: "8px 10px" }}>Nem &amp; VPD</th>
+                          <th style={{ padding: "8px 10px" }}>CO₂</th>
+                          <th style={{ padding: "8px 10px" }}>pH Aralığı</th>
+                          <th style={{ padding: "8px 10px" }}>EC Hedefi</th>
+                          <th style={{ padding: "8px 10px" }}>Su / Min DO</th>
+                          <th style={{ padding: "8px 12px", textAlign: "right" }}>Reçete</th>
+                        </tr>
+                      </thead>
+                      <tbody className="tabular">
+                        {stageRows.map((row, idx) => (
+                          <tr
+                            key={row.key}
+                            style={{
+                              borderBottom:
+                                idx < stageRows.length - 1
+                                  ? "1px solid rgba(255,255,255,0.04)"
+                                  : "none",
+                            }}
+                          >
+                            <td style={{ padding: "8px 12px", fontWeight: 600 }}>
+                              <span
+                                style={{
+                                  display: "inline-block",
+                                  width: 8,
+                                  height: 8,
+                                  borderRadius: 99,
+                                  background: row.color,
+                                  marginRight: 8,
+                                }}
+                              />
+                              {row.label}
+                            </td>
+                            <td style={{ padding: "8px 10px", color: "var(--text-secondary)" }}>
+                              Gün {row.startD}–{row.endD}{" "}
+                              <span style={{ color: "var(--text-muted)" }}>({row.days}g)</span>
+                            </td>
+                            <td style={{ padding: "8px 10px" }}>
+                              {row.s.photoperiod ?? 18}s · %{row.s.light_intensity ?? 0}
+                              {Number(row.s.ppfd_target) > 0 ? (
+                                <span style={{ color: "var(--text-muted)" }}>
+                                  {" "}
+                                  ({row.s.ppfd_target} PPFD)
+                                </span>
+                              ) : null}
+                            </td>
+                            <td style={{ padding: "8px 10px" }}>
+                              {row.s.day_temperature ?? "—"}°C /{" "}
+                              <span style={{ color: "var(--text-muted)" }}>
+                                {row.s.night_temperature ?? "—"}°C
+                              </span>
+                            </td>
+                            <td style={{ padding: "8px 10px" }}>
+                              %{row.s.humidity ?? "—"} · {row.s.vpd ?? "—"} kPa
+                            </td>
+                            <td style={{ padding: "8px 10px", color: "var(--text-secondary)" }}>
+                              {row.s.co2 ? `${row.s.co2} ppm` : "—"}
+                            </td>
+                            <td style={{ padding: "8px 10px" }}>
+                              {row.s.ph_min ?? 0} – {row.s.ph_max ?? 0}
+                            </td>
+                            <td style={{ padding: "8px 10px", fontWeight: 600, color: "var(--accent-cyan)" }}>
+                              {row.s.ec_min ?? 0} – {row.s.ec_max ?? 0} mS
+                            </td>
+                            <td style={{ padding: "8px 10px", color: "var(--text-secondary)" }}>
+                              {row.s.water_temperature ?? "—"}°C · {row.s.do_minimum ?? "—"} mg/L
+                            </td>
+                            <td style={{ padding: "8px 12px", textAlign: "right" }}>
+                              {row.recCount > 0 ? (
+                                <span className="pill ok" style={{ fontSize: 10.5 }}>
+                                  {row.recCount} ürün
+                                </span>
+                              ) : (
+                                <span style={{ color: "var(--text-muted)", fontSize: 11 }}>Sade Su</span>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
               </div>
             );
           })}
