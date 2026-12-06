@@ -15,7 +15,6 @@ from custom_components.hydroponic_system.journal import active_cultivation, appe
 from .hardware_gateway import I2CHardwareGateway
 from .media import MediaStore
 from .monitoring import MonitoringWorker
-from .nvr import NvrManager
 from .telemetry import ConnectionStore, NotificationStore, TelemetryStore
 from .tracking import TrackingService, _tracking, plant_in_cultivation
 from .areas import workspace
@@ -32,8 +31,6 @@ class GrowFeatures:
         self.tracking = TrackingService(self.store)
         self.journal = JournalWorkflows(self.store, self.tracking)
         self.monitoring = MonitoringWorker(self)
-        self.nvr = NvrManager(Path(self.store.database_path).parent)
-        self._resume_nvr_recordings()
 
     def feature_bootstrap(self, state: dict) -> dict:
         from .atlas_catalog import atlas_catalog
@@ -57,7 +54,6 @@ class GrowFeatures:
             "device_registry": registry, "telemetry": readings,
             "targets": evaluate_targets(state, readings),
             "monitoring": dict(self.monitoring.status),
-            "nvr": self.nvr.status(),
             "media": self.media.list(), "channel_bindings": deepcopy(state.get("channel_bindings", {})),
             "probe_setups": {key: current_setup(state, key) for key in probe_devices(state)},
             "support_catalog": {"atlas": atlas_catalog(), "iot": connector_catalog()},
@@ -514,9 +510,6 @@ class GrowFeatures:
             raise ValueError("Kamera bağlantısı bulunamadı")
         return stream_camera_frames(device, self.connections.get(device["connection_id"]), channel_id)
 
-    def _resume_nvr_recordings(self) -> None:
-        return None
-
     def camera_ptz(self, payload: dict) -> dict:
         from .adapters.camera import ptz_control
         device_id = str(payload.get("device_id") or "")
@@ -533,27 +526,6 @@ class GrowFeatures:
             zoom=float(payload.get("zoom") or 0.0),
             duration=float(payload.get("duration") or 0.45),
         )
-
-    def toggle_camera_recording(self, payload: dict) -> dict:
-        device_id = str(payload.get("device_id") or "")
-        if bool(payload.get("enabled", True)):
-            raise ValueError("Pi dahili diskine sürekli video kaydı devre dışı bırakıldı")
-        return {"nvr": self.nvr.stop_recording(device_id), "status": self.nvr.status()}
-
-    def camera_recordings(self, device_id: str = "") -> dict:
-        return {
-            "recordings": self.nvr.list_recordings(device_id or None),
-            "status": self.nvr.status(),
-        }
-
-    def camera_recording_file(self, device_id: str, filename: str) -> Path:
-        return self.nvr.get_recording_path(device_id, filename)
-
-    def delete_camera_recording(self, payload: dict) -> dict:
-        device_id = str(payload.get("device_id") or "")
-        filename = str(payload.get("filename") or "")
-        deleted = self.nvr.delete_recording(device_id, filename)
-        return {"deleted": deleted, "recordings": self.nvr.list_recordings(device_id or None)}
 
     def run_atlas_pump_calibration(self, payload: dict) -> dict:
         assignment, bus = self._hardware_assignment(int(payload.get("address") or -1))

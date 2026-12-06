@@ -87,50 +87,30 @@ def test_image_contains_release_and_sync_dependencies() -> None:
 
 
 def test_setup_tools_remain_addressable_from_secondary_navigation() -> None:
-    shell = _text("growasist/web/index.html")
-    application = _text("growasist/web/app.js")
-    for module in ("plants", "profiles", "nutrients", "hardware", "iot"):
-        assert f'data-nb-view="setup/{module}"' in shell
-        assert f'"{module}"' in application
-    assert 'data-nb-view="area"' in shell
-    assert 'data-nb-view="dosing"' in shell
-    assert 'data-setup-shortcut="dosing"' not in shell
-    assert 'data-nb-view="setup/profiles"' in shell
-    assert "state.profiles?.[stage]?.nutrient_ids" not in application
-    assert "function renderProfiles" in application
-    assert "Kayıtlı profiller" in application
-    assert "Profil, aşama sürelerini ve ölçüm hedeflerini saklar." in application
-    assert 'name="plant_id"' in application
-    assert 'name="grow_profile_id"' in application
-    assert "/api/v1/grow-profiles" in application
-    assert "/api/v1/grow-profiles/remove" in application
-    assert "Kopyala" in application
-    assert "Markalar ve ürünler" in application
-    assert "Benim ürünlerim" in application
-    assert "renderNutrientProfiles" not in application
-    assert "/api/v1/nutrients/catalog/add" in application
-    assert "/api/v1/i2c/discover" in application
-    assert "/api/v1/i2c/enroll" in application
-    assert "/api/v1/i2c/remove" in application
-    assert "function renderIoT" in application
-    assert "Yerel ağ cihazları" in application
-    assert "/api/v1/dosing/calibration/start" in application
-    assert "data-add-hardware" not in application
-    assert "I²C adresi" not in application
-    assert "Ölçülen hacim · ml" in application
-    assert "data-start-nutrient-set" in application
-    assert "Döngünün ürün listesi" in application
-    assert "Aşamalara göre kullanım miktarı tanımlı değildir." in application
-    assert "<h3>Aşamalar</h3>" in application
-    assert "stageNutrientFields" not in application
-    assert "#setup/${setupView || currentSetupView}" in application
-    assert "KÜTÜPHANE" in shell
-    assert "CİHAZLAR VE KONTROL" in shell
-    assert "Bugün" in _text("growasist/web/notebook.js")
-    for view in ("monitoring", "setup/iot", "photos"):
-        assert f'data-nb-view="{view}"' in shell
-    for technical_copy in ("Home Assistant kullanılmıyor", "Raspberry Pi üzerinde", "SQLITE"):
-        assert technical_copy not in shell + application
+    shell = _text("growasist/web_v2/index.html")
+    app_tsx = _text("frontend/src/App.tsx")
+    assert "<title>GrowAsist" in shell
+    for section in ("cockpit", "grow", "automation", "monitoring", "local", "iot", "library"):
+        assert f'id: "{section}"' in app_tsx
+    for endpoint in (
+        "/api/v1/views/cockpit",
+        "/api/v1/views/grow",
+        "/api/v1/views/automation",
+        "/api/v1/views/local-devices",
+        "/api/v1/views/iot-devices",
+        "/api/v1/catalogs/plants",
+        "/api/v1/catalogs/nutrients",
+        "/api/v1/grow-profiles",
+        "/api/v1/grow-profiles/remove",
+        "/api/v1/nutrients/catalog/add",
+        "/api/v1/i2c/discover",
+        "/api/v1/i2c/enroll",
+        "/api/v1/i2c/remove",
+        "/api/v1/dosing/calibration/start",
+    ):
+        assert endpoint in app_tsx
+    for legacy_endpoint in ("/api/v1/bootstrap", "/api/v1/events", "/api/v1/cockpit"):
+        assert legacy_endpoint not in app_tsx
 
 
 def test_operational_scripts_are_executable() -> None:

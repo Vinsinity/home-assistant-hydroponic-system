@@ -56,28 +56,7 @@ def build_handler(
     """Create a request handler bound to one store and token."""
     application = service or GrowAsistService(store)
     auth = AuthManager(store.database_path)
-    web_root = resources.files("growasist.web")
     web_v2_root = resources.files("growasist.web_v2")
-    assets = {
-        "/legacy": (web_root / "index.html", "text/html; charset=utf-8"),
-        "/assets/app.css": (web_root / "app.css", "text/css; charset=utf-8"),
-        "/assets/app.js": (web_root / "app.js", "text/javascript; charset=utf-8"),
-        "/assets/icon.svg": (web_root / "icon.svg", "image/svg+xml"),
-        "/assets/workspaces.js": (web_root / "workspaces.js", "text/javascript; charset=utf-8"),
-        "/assets/workspaces.css": (web_root / "workspaces.css", "text/css; charset=utf-8"),
-        "/assets/tracking.js": (web_root / "tracking.js", "text/javascript; charset=utf-8"),
-        "/assets/daily.js": (web_root / "daily.js", "text/javascript; charset=utf-8"),
-        "/assets/areas.js": (web_root / "areas.js", "text/javascript; charset=utf-8"),
-        "/assets/garden.js": (web_root / "garden.js", "text/javascript; charset=utf-8"),
-        "/assets/garden.css": (web_root / "garden.css", "text/css; charset=utf-8"),
-        "/assets/notebook.js": (web_root / "notebook.js", "text/javascript; charset=utf-8"),
-        "/assets/notebook.css": (web_root / "notebook.css", "text/css; charset=utf-8"),
-        "/assets/trends.js": (web_root / "trends.js", "text/javascript; charset=utf-8"),
-        "/assets/trends.css": (web_root / "trends.css", "text/css; charset=utf-8"),
-        "/assets/tracking.css": (web_root / "tracking.css", "text/css; charset=utf-8"),
-        "/assets/cockpit.js": (web_root / "cockpit.js", "text/javascript; charset=utf-8"),
-        "/assets/cockpit.css": (web_root / "cockpit.css", "text/css; charset=utf-8"),
-    }
 
     class GrowAsistHandler(BaseHTTPRequestHandler):
         server_version = "GrowAsistCore"
@@ -169,7 +148,6 @@ def build_handler(
                 if (
                     not path.startswith("/api/")
                     and not path.startswith("/assets/")
-                    and path != "/legacy"
                     and "." not in path.rsplit("/", 1)[-1]
                     and (web_v2_root / "index.html").is_file()
                 ):
@@ -182,10 +160,6 @@ def build_handler(
                         cache = "public, max-age=31536000, immutable" if rel_name.startswith("index-") else "no-store"
                         self._send_bytes(HTTPStatus.OK, (web_v2_root / "assets" / rel_name).read_bytes(), ctype, cache_control=cache)
                         return
-                if path in assets:
-                    asset, content_type = assets[path]
-                    self._send_bytes(HTTPStatus.OK, asset.read_bytes(), content_type)
-                    return
                 if path == "/api/v1/health":
                     health = store.health()
                     info = build_info()
@@ -257,22 +231,6 @@ def build_handler(
                         },
                     )
                     return
-                if path == "/api/v1/catalogs":
-                    self._send_json(HTTPStatus.OK, application.catalogs())
-                    return
-                if path == "/api/v1/tracking/overview":
-                    self._send_json(HTTPStatus.OK, application.tracking_overview_state())
-                    return
-                if path == "/api/v1/devices/state":
-                    self._send_json(HTTPStatus.OK, application.devices_state())
-                    return
-                if path == "/api/v1/automation/state":
-                    self._send_json(HTTPStatus.OK, application.automation_state())
-                    return
-                if path == "/api/v1/journal/recent":
-                    limit = int(query.get("limit", 100))
-                    self._send_json(HTTPStatus.OK, application.journal_recent(limit))
-                    return
                 if path == "/api/v1/bootstrap":
                     boot = application.bootstrap(lite=query.get("lite") == "1")
                     boot["current_user"] = self._current_user(query.get("token", ""))
@@ -337,10 +295,7 @@ def build_handler(
                 if path == "/api/v1/notifications":
                     self._send_json(HTTPStatus.OK, {"notifications": application.notifications.list()})
                     return
-                if path == "/api/v1/cockpit":
-                    self._send_json(HTTPStatus.OK, application.cockpit_snapshot())
-                    return
-                if path in {"/api/v1/ws/charts", "/api/v1/ws/live"}:
+                if path == "/api/v1/ws/live":
                     if not accept_websocket(self):
                         self._send_json(HTTPStatus.BAD_REQUEST, {"error": "WebSocket upgrade required"})
                         return
@@ -393,34 +348,6 @@ def build_handler(
                         )
                     send_ws_close(self.connection)
                     return
-                if path == "/api/v1/events":
-                    import time
-                    self.connection.settimeout(None)
-                    self.send_response(HTTPStatus.OK.value)
-                    self.send_header("Content-Type", "text/event-stream; charset=utf-8")
-                    self.send_header("Cache-Control", "no-cache")
-                    self.send_header("Connection", "keep-alive")
-                    self.send_header("X-Accel-Buffering", "no")
-                    self.end_headers()
-                    last_payload = ""
-                    last_ping = 0.0
-                    try:
-                        while True:
-                            payload = json.dumps(application.cockpit_snapshot(), ensure_ascii=False, separators=(",", ":"))
-                            now_ts = time.monotonic()
-                            if payload != last_payload:
-                                self.wfile.write(f"event: cockpit\ndata: {payload}\n\n".encode("utf-8"))
-                                self.wfile.flush()
-                                last_payload = payload
-                                last_ping = now_ts
-                            elif now_ts - last_ping >= 15.0:
-                                self.wfile.write(b": keepalive\n\n")
-                                self.wfile.flush()
-                                last_ping = now_ts
-                            time.sleep(3.0)
-                    except (BrokenPipeError, ConnectionResetError, OSError):
-                        pass
-                    return
                 if path == "/api/v1/media":
                     self._send_json(HTTPStatus.OK, {"media": application.media.list(
                         cultivation_id=query.get("cultivation_id", ""), plant_id=query.get("plant_id", ""),
@@ -429,13 +356,6 @@ def build_handler(
                 if path.startswith("/api/v1/media/"):
                     data, mime = application.media.read(path.rsplit("/", 1)[-1])
                     self._send_bytes(HTTPStatus.OK, data, mime)
-                    return
-                if path == "/api/v1/camera/recordings":
-                    self._send_json(HTTPStatus.OK, application.camera_recordings(query.get("device_id", "")))
-                    return
-                if path == "/api/v1/camera/recordings/file":
-                    file_path = application.camera_recording_file(query.get("device_id", ""), query.get("filename", ""))
-                    self._send_bytes(HTTPStatus.OK, file_path.read_bytes(), "video/mp4")
                     return
                 if path == "/api/v1/camera/snapshot":
                     data, mime = application.camera_snapshot(query.get("device_id", ""), query.get("channel_id", ""))
@@ -579,8 +499,6 @@ def build_handler(
                     "/api/v1/notifications/remove": application.remove_notification,
                     "/api/v1/notifications/test": application.test_notification,
                     "/api/v1/camera/ptz": application.camera_ptz,
-                    "/api/v1/camera/recording": application.toggle_camera_recording,
-                    "/api/v1/camera/recordings/delete": application.delete_camera_recording,
                     "/api/v1/users/save": auth.save_user,
                     "/api/v1/users/remove": auth.remove_user,
                 }
@@ -654,7 +572,6 @@ def serve(
         from .iot import close_connections
         cancel_active_operations(shutdown=True)
         application.stop_monitoring()
-        application.nvr.stop_all()
         close_connections()
         signal.signal(signal.SIGTERM, previous_sigterm)
         server.server_close()

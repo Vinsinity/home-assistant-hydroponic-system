@@ -56,7 +56,11 @@ def test_notebook_http_auth_scope_and_retry(feature_http):
 
 
 def test_chart_assets_are_public_but_readings_require_auth(feature_http):
-    for asset in ('trends.js', 'trends.css'):
+    from pathlib import Path
+    assets_dir = Path(__file__).resolve().parent.parent / "growasist" / "web_v2" / "assets"
+    public_assets = [p.name for p in assets_dir.iterdir() if p.suffix in {".js", ".css"}]
+    assert public_assets
+    for asset in public_assets:
         status, _, content = request(feature_http, 'GET', '/assets/' + asset, authorized=False)
         assert status == 200 and content
     path = '/api/v1/telemetry/chart?device_id=missing&channel_id=ec&hours=720'
