@@ -603,6 +603,10 @@ class GrowFeatures:
             confirmed=payload.get("confirmed") is True,
         )
         self._audit_action("Atlas prob kalibrasyonu", {"address": assignment["address"], "operation": payload.get("operation")})
+        try:
+            self.monitoring.poll_once()
+        except Exception:
+            pass
         return result
 
     def run_atlas_pump(self, payload: dict) -> dict:

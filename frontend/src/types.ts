@@ -86,6 +86,13 @@ export interface I2CDeviceItem {
   status: "enrolled" | "candidate";
   online: boolean;
   supported: boolean;
+  liveValue?: number | null;
+  liveUnit?: string;
+  liveQuality?: string;
+  calibrationStatus?: string;
+  calibrationState?: string;
+  compensationTempC?: number;
+  probeK?: string;
 }
 
 export interface IoTCandidateItem {

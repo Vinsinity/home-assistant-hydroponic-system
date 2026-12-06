@@ -1113,15 +1113,19 @@ export function App() {
                   showToast(err?.message || "I²C cihazı kaldırılamadı.");
                 }
               }}
-              onCalibrateI2C={async (address) => {
+              onCalibrateI2C={async (address, operation, value) => {
                 try {
-                  await apiPost("/api/v1/i2c/calibrate", { address, command: "status" }, token);
-                  await refreshLocal(token);
-                  showToast("I²C kalibrasyon komutu gönderildi.");
+                  const payload: Record<string, any> = { address, operation, confirmed: true };
+                  if (value !== undefined) payload.value = value;
+                  const res: any = await apiPost("/api/v1/i2c/calibrate", payload, token);
+                  await Promise.all([refreshLocal(token), refreshCockpit(token)]);
+                  const calStat = res?.result?.calibration_status || "";
+                  showToast(`Kalibrasyon tamamlandı (${operation})${calStat ? ` · ${calStat}` : ""}.`);
                 } catch (err: any) {
                   showToast(err?.message || "Kalibrasyon başarısız.");
                 }
               }}
+              onNavigate={(sec) => navigate(sec)}
               />
           )}
           {section === "iot" && (

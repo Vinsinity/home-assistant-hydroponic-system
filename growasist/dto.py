@@ -906,22 +906,50 @@ def build_automation_dto(
 def build_local_devices_dto(service: Any, state: dict[str, Any] | None = None) -> dict[str, Any]:
     """Build lean Local I2C Devices DTO (~2 KB)."""
     st = service.store.peek_state() if state is None else state
+    rows = service.latest_readings()
+    bus_num = int((st.get("hardware") or {}).get("i2c_bus", 1))
+    primary_channels = {"ph", "ec", "dissolved_oxygen", "water_temperature", "co2", "air_temperature", "humidity"}
+    probe_by_dev: dict[str, dict[str, Any]] = {}
+    for r in rows:
+        dev_id = str(r.get("device_id") or "")
+        if not dev_id.startswith("i2c_"):
+            continue
+        ch = str(r.get("channel_id") or "")
+        if dev_id not in probe_by_dev or ch in primary_channels:
+            if dev_id in probe_by_dev and probe_by_dev[dev_id].get("channel_id") in {"ph", "ec", "dissolved_oxygen", "water_temperature"} and ch not in {"ph", "ec", "dissolved_oxygen", "water_temperature"}:
+                continue
+            probe_by_dev[dev_id] = r
+
     enrolled_by_addr, i2c_candidates = _build_i2c_enrolled_map(st)
     items: list[dict[str, Any]] = []
     for addr in sorted(enrolled_by_addr):
         d = enrolled_by_addr[addr]
-        items.append(
-            {
-                "id": str(d.get("id") or f"i2c_{addr}"),
-                "address": addr,
-                "hexAddress": str(d.get("address_hex") or d.get("hex_address") or f"0x{addr:02x}"),
-                "model": str(d.get("name") or d.get("model") or d.get("driver") or "I²C Cihaz"),
-                "driver": str(d.get("driver") or d.get("suggested_driver") or ""),
-                "status": "enrolled",
-                "online": bool(d.get("online", True)),
-                "supported": bool(d.get("supported", True)),
-            }
-        )
+        dev_key = f"i2c_{bus_num}_{addr:02x}"
+        prow = probe_by_dev.get(dev_key) or {}
+        meta = prow.get("metadata") if isinstance(prow.get("metadata"), dict) else {}
+        item_obj: dict[str, Any] = {
+            "id": str(d.get("id") or dev_key),
+            "address": addr,
+            "hexAddress": str(d.get("address_hex") or d.get("hex_address") or f"0x{addr:02x}"),
+            "model": str(d.get("name") or d.get("model") or d.get("driver") or "I²C Cihaz"),
+            "driver": str(d.get("driver") or d.get("suggested_driver") or ""),
+            "status": "enrolled",
+            "online": bool(d.get("online", True)),
+            "supported": bool(d.get("supported", True)),
+        }
+        if prow:
+            item_obj["liveValue"] = prow.get("value")
+            item_obj["liveUnit"] = str(prow.get("unit") or "")
+            item_obj["liveQuality"] = str(prow.get("quality") or "")
+            if meta.get("calibration_status") is not None:
+                item_obj["calibrationStatus"] = str(meta["calibration_status"])
+            if meta.get("calibration_state"):
+                item_obj["calibrationState"] = str(meta["calibration_state"])
+            if meta.get("compensation_temperature_c") is not None:
+                item_obj["compensationTempC"] = round(float(meta["compensation_temperature_c"]), 2)
+            if meta.get("probe_k"):
+                item_obj["probeK"] = str(meta["probe_k"])
+        items.append(item_obj)
     for c in i2c_candidates.values():
         if not isinstance(c, dict) or c.get("enrolled"):
             continue

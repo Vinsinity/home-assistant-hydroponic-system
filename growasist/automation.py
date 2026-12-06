@@ -779,15 +779,28 @@ def evaluate_automation(service, readings: list[dict[str, Any]], now_utc: dateti
                         pumps = _find_calibrated_pumps(state, rt)
                         ec_metric = live_metrics.get("ec")
                         ph_metric = live_metrics.get("ph")
+                        ec_uncal = any(
+                            r.get("channel_id") == "ec"
+                            and (r.get("metadata") or {}).get("calibration_state") == "uncalibrated"
+                            for r in readings
+                        )
+                        ph_uncal = any(
+                            r.get("channel_id") == "ph"
+                            and (r.get("metadata") or {}).get("calibration_state") == "uncalibrated"
+                            for r in readings
+                        )
                         ec_valid = bool(
-                            ec_metric and ec_metric.get("quality") == "valid" and ec_metric.get("value") is not None
+                            not ec_uncal and ec_metric and ec_metric.get("quality") == "valid" and ec_metric.get("value") is not None
                         )
                         ec_val = float(dual_ec["consensusMs"]) if (dual_ec["consensusMs"] is not None and ec_valid) else (
                             float(ec_metric["value"]) if ec_valid else None
                         )
 
-                        # Check Dual-EC Sanity Lock before any EC/RO action
-                        if not dual_ec["ok"]:
+                        # Check Dual-EC Sanity Lock & Calibration Lock before any EC/RO action
+                        if ec_uncal:
+                            decision = "Güvenlik kilidi: EZO EC probu kalibre edilmemiş (?CAL,0)"
+                            _ensure_ro_off("EC probu kalibrasyonsuz; RO valfi kapatıldı")
+                        elif not dual_ec["ok"]:
                             decision = f"Güvenlik kilidi: {dual_ec['reason']}"
                             _ensure_ro_off("Çift EC prob sapması nedeniyle RO valfi kapatıldı")
                         else:
@@ -941,7 +954,9 @@ def evaluate_automation(service, readings: list[dict[str, Any]], now_utc: dateti
                             ph_lock_hours = float(dc.get("ph_lock_hours", 12.0))
                             last_ph_dir = str(rt.get("last_ph_direction") or "")
                             ph_budget = max(0.0, float(dc.get("max_daily_ph_ml", 10.0)) - float(rt.get("daily_ph_ml", 0.0)))
-                            if ph_metric and ph_metric.get("quality") == "valid" and ph_metric.get("value") is not None:
+                            if ph_uncal:
+                                decision = "Güvenlik kilidi: EZO pH probu kalibre edilmemiş (?CAL,0)"
+                            elif ph_metric and ph_metric.get("quality") == "valid" and ph_metric.get("value") is not None:
                                 ph_val = float(ph_metric["value"])
                                 if not last_ph or (now - last_ph).total_seconds() >= ph_interval:
                                     role = ""
