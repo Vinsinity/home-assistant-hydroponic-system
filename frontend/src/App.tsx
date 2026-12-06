@@ -113,6 +113,7 @@ const INITIAL_EMPTY_STATE: GrowOsState = {
 interface AppRoute {
   section: NavSection;
   monitoringTab: "telemetry" | "devices";
+  nutrientsTab: "catalog" | "program" | "inventory";
   profileId?: string;
 }
 
@@ -139,9 +140,11 @@ function parseRoute(pathname: string): AppRoute {
       : "cockpit";
 
   const monitoringTab = second === "devices" ? "devices" : "telemetry";
+  const nutrientsTab =
+    second === "program" ? "program" : second === "inventory" ? "inventory" : "catalog";
   const profileId = section === "profiles" && second ? decodeURIComponent(second) : undefined;
 
-  return { section, monitoringTab, profileId };
+  return { section, monitoringTab, nutrientsTab, profileId };
 }
 
 function buildPath(section: NavSection, subtab?: string): string {
@@ -155,12 +158,12 @@ function buildPath(section: NavSection, subtab?: string): string {
     section === "local" ||
     section === "iot" ||
     section === "genetics" ||
-    section === "nutrients" ||
     section === "area" ||
     section === "users"
   ) {
     return `/${section}`;
   }
+  if (section === "nutrients") return subtab && subtab !== "catalog" ? `/nutrients/${subtab}` : "/nutrients";
   if (section === "profiles") return subtab ? `/profiles/${subtab}` : "/profiles";
   if (subtab) return `/${section}/${subtab}`;
   if (section === "monitoring") return "/monitoring/telemetry";
@@ -1312,6 +1315,8 @@ export function App() {
           {section === "nutrients" && (
             <NutrientsView
               data={state}
+              activeTab={route.nutrientsTab}
+              onTabChange={(t) => navigate("nutrients", t === "catalog" ? undefined : t)}
               onToggleNutrientInventory={async (id) => {
                 try {
                   const owned = state.nutrients.find((n) => n.id === id)?.inInventory;
