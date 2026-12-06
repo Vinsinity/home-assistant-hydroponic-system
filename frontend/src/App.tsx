@@ -31,6 +31,7 @@ import { MonitoringView } from "./views/MonitoringView";
 import { LocalDevicesView } from "./views/LocalDevicesView";
 import { IoTDevicesView } from "./views/IoTDevicesView";
 import { LibraryView } from "./views/LibraryView";
+import { GeneticsView } from "./views/GeneticsView";
 import { ProfilesView } from "./views/ProfilesView";
 import { ProfileEditorView } from "./views/ProfileEditorView";
 import { OnboardingModal } from "./components/OnboardingModal";
@@ -43,6 +44,7 @@ const NAV_ITEMS: Array<{ id: NavSection; label: string; icon: typeof Gauge }> = 
   { id: "local", label: "Yerel Cihazlar", icon: Cpu },
   { id: "iot", label: "IoT Cihazları", icon: Wifi },
   { id: "profiles", label: "Yetiştirme Profilleri", icon: Sliders },
+  { id: "genetics", label: "Genetikler", icon: Leaf },
   { id: "library", label: "Kütüphane & Ayarlar", icon: BookOpen },
 ];
 
@@ -101,7 +103,7 @@ interface AppRoute {
   section: NavSection;
   growTab: "journal" | "plants" | "photos";
   monitoringTab: "telemetry" | "devices";
-  libraryTab: "genetics" | "nutrients" | "area";
+  libraryTab: "nutrients" | "area";
   profileId?: string;
 }
 
@@ -117,8 +119,16 @@ function parseRoute(pathname: string): AppRoute {
       section: "profiles",
       growTab: "journal",
       monitoringTab: "telemetry",
-      libraryTab: "genetics",
+      libraryTab: "nutrients",
       profileId: third ? decodeURIComponent(third) : undefined,
+    };
+  }
+  if (first === "library" && second === "genetics") {
+    return {
+      section: "genetics",
+      growTab: "journal",
+      monitoringTab: "telemetry",
+      libraryTab: "nutrients",
     };
   }
 
@@ -129,6 +139,7 @@ function parseRoute(pathname: string): AppRoute {
     first === "local" ||
     first === "iot" ||
     first === "profiles" ||
+    first === "genetics" ||
     first === "library"
       ? first
       : "cockpit";
@@ -136,20 +147,19 @@ function parseRoute(pathname: string): AppRoute {
   const growTab =
     second === "plants" || second === "photos" ? second : "journal";
   const monitoringTab = second === "devices" ? "devices" : "telemetry";
-  const libraryTab =
-    second === "nutrients" || second === "area" ? second : "genetics";
+  const libraryTab = second === "area" ? "area" : "nutrients";
   const profileId = section === "profiles" && second ? decodeURIComponent(second) : undefined;
 
   return { section, growTab, monitoringTab, libraryTab, profileId };
 }
 
 function buildPath(section: NavSection, subtab?: string): string {
-  if (section === "cockpit" || section === "automation" || section === "local" || section === "iot") return `/${section}`;
+  if (section === "cockpit" || section === "automation" || section === "local" || section === "iot" || section === "genetics") return `/${section}`;
   if (section === "profiles") return subtab ? `/profiles/${subtab}` : "/profiles";
   if (subtab) return `/${section}/${subtab}`;
   if (section === "grow") return "/grow/journal";
   if (section === "monitoring") return "/monitoring/telemetry";
-  if (section === "library") return "/library/genetics";
+  if (section === "library") return "/library/nutrients";
   return "/cockpit";
 }
 
@@ -392,10 +402,11 @@ export function App() {
       void refreshIoT(token).catch(() => {});
     } else if (section === "profiles") {
       void refreshProfiles(token).catch(() => {});
+    } else if (section === "genetics") {
+      void refreshPlantsCatalog(token).catch(() => {});
+      void refreshProfiles(token).catch(() => {});
     } else if (section === "library") {
-      if (route.libraryTab === "genetics") {
-        void refreshPlantsCatalog(token).catch(() => {});
-      } else if (route.libraryTab === "nutrients") {
+      if (route.libraryTab === "nutrients") {
         void refreshNutrientsCatalog(token).catch(() => {});
       }
     }
@@ -702,9 +713,13 @@ export function App() {
       title: "Yetiştirme Profilleri & Evre Planlayıcı",
       subtitle: "Evre ekleme/çıkarma, gün takvimi, iklim/VPD, pH/EC ve fotoperiyot hedef reçeteleri",
     },
+    genetics: {
+      title: "Cannabis Genetik Kataloğu",
+      subtitle: "Breeder bazlı genetikler, büyüme süreleri, EC hassasiyeti ve profil eşleştirmeleri",
+    },
     library: {
       title: "Kütüphane & Sistem Ayarları",
-      subtitle: "Cannabis genetik kataloğu, üretici besin envanteri ve alan/kullanıcı ayarları",
+      subtitle: "Üretici besin envanteri, alan ve kullanıcı ayarları",
     },
   };
 
@@ -1235,6 +1250,40 @@ export function App() {
               />
             )
           )}
+          {section === "genetics" && (
+            <GeneticsView
+              data={state}
+              onSaveCultivar={async (cultivar) => {
+                try {
+                  await apiPost(
+                    "/api/v1/plants",
+                    {
+                      plant_id: "cannabis",
+                      values: { cultivars: [cultivar] },
+                    },
+                    token
+                  );
+                  await refreshPlantsCatalog(token, true);
+                  showToast(`"${cultivar.name}" genetik detayları kaydedildi.`);
+                } catch (err: any) {
+                  showToast(err?.message || "Genetik detayları kaydedilemedi.");
+                }
+              }}
+              onApplyProfileToCycle={async (id) => {
+                try {
+                  await apiPost(
+                    "/api/v1/cultivations/profile",
+                    { cultivation_id: state.cycleId, grow_profile_id: id },
+                    token
+                  );
+                  await Promise.all([refreshProfiles(token), refreshCockpit(token)]);
+                  showToast("Profil aktif döngüye bağlandı.");
+                } catch (err: any) {
+                  showToast(err?.message || "Profil döngüye bağlanamadı.");
+                }
+              }}
+            />
+          )}
           {section === "library" && (
             <LibraryView
               data={state}
@@ -1279,35 +1328,6 @@ export function App() {
                   );
                 } catch (err: any) {
                   showToast(err?.message || "Besin programı eklenemedi.");
-                }
-              }}
-              onSaveCultivar={async (cultivar) => {
-                try {
-                  await apiPost(
-                    "/api/v1/plants",
-                    {
-                      plant_id: "cannabis",
-                      values: { cultivars: [cultivar] },
-                    },
-                    token
-                  );
-                  await refreshPlantsCatalog(token, true);
-                  showToast(`"${cultivar.name}" genetik detayları kaydedildi.`);
-                } catch (err: any) {
-                  showToast(err?.message || "Genetik detayları kaydedilemedi.");
-                }
-              }}
-              onApplyProfileToCycle={async (id) => {
-                try {
-                  await apiPost(
-                    "/api/v1/cultivations/profile",
-                    { cultivation_id: state.cycleId, grow_profile_id: id },
-                    token
-                  );
-                  await Promise.all([refreshProfiles(token), refreshCockpit(token)]);
-                  showToast("Profil aktif döngüye bağlandı.");
-                } catch (err: any) {
-                  showToast(err?.message || "Profil döngüye bağlanamadı.");
                 }
               }}
               onUpdateArea={async (name) => {
