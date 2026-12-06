@@ -5,7 +5,6 @@ export type NavSection =
   | "gallery"
   | "automation"
   | "dosing"
-  | "monitoring"
   | "local"
   | "iot"
   | "profiles"

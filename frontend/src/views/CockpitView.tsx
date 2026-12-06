@@ -43,7 +43,7 @@ export function CockpitView({ data, token, chartsMap, onNavigate, onToggleSwitch
             ? `${validCornerCount}/4 köşe bağlı`
             : `${data.coverage.external_device_count} harici sensör (köşe atanmamış)`
           : "Eksik (Dreo dahili nemi referans alınmaz)",
-      action: () => onNavigate("monitoring"),
+      action: () => onNavigate("iot"),
     },
     {
       label: "Aktif Yetiştirme Döngüsü & Aşama Profili",
@@ -65,7 +65,7 @@ export function CockpitView({ data, token, chartsMap, onNavigate, onToggleSwitch
       label: "Kabin İçi Canlı Kamera (ONVIF / RTSP)",
       ok: data.cameras.length > 0,
       detail: data.cameras.length > 0 ? `${data.cameras.length} kamera bağlı` : "Kamera bağlı değil",
-      action: () => onNavigate("monitoring"),
+      action: () => onNavigate("iot"),
     },
   ];
 

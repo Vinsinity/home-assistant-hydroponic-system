@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  Activity,
   AlertOctagon,
   BookOpen,
   Camera,
@@ -31,7 +30,6 @@ import type { ChartsMap } from "./components/InlineMetricChart";
 import { GrowView } from "./views/GrowView";
 import { AutomationView } from "./views/AutomationView";
 import { DosingView } from "./views/DosingView";
-import { MonitoringView } from "./views/MonitoringView";
 import { LocalDevicesView } from "./views/LocalDevicesView";
 import { IoTDevicesView } from "./views/IoTDevicesView";
 import { NutrientsView } from "./views/NutrientsView";
@@ -51,7 +49,6 @@ const NAV_ITEMS: Array<{ id: NavSection; label: string; icon: typeof Gauge }> = 
   { id: "gallery", label: "Galeri", icon: Camera },
   { id: "automation", label: "Otomasyon", icon: Sparkles },
   { id: "dosing", label: "Dozaj", icon: FlaskConical },
-  { id: "monitoring", label: "İzleme", icon: Activity },
   { id: "local", label: "Yerel Cihazlar", icon: Cpu },
   { id: "iot", label: "IoT Cihazları", icon: Wifi },
   { id: "profiles", label: "Yetiştirme Profilleri", icon: Sliders },
@@ -114,7 +111,6 @@ const INITIAL_EMPTY_STATE: GrowOsState = {
 
 interface AppRoute {
   section: NavSection;
-  monitoringTab: "telemetry" | "devices";
   nutrientsTab: "catalog" | "program" | "inventory";
   profileId?: string;
   cultivarId?: string;
@@ -132,7 +128,6 @@ function parseRoute(pathname: string): AppRoute {
     first === "gallery" ||
     first === "automation" ||
     first === "dosing" ||
-    first === "monitoring" ||
     first === "local" ||
     first === "iot" ||
     first === "profiles" ||
@@ -143,7 +138,6 @@ function parseRoute(pathname: string): AppRoute {
       ? first
       : "cockpit";
 
-  const monitoringTab = second === "devices" ? "devices" : "telemetry";
   const nutrientsTab =
     second === "program" ? "program" : second === "inventory" ? "inventory" : "catalog";
   const profileId = section === "profiles" && second ? decodeURIComponent(second) : undefined;
@@ -153,7 +147,7 @@ function parseRoute(pathname: string): AppRoute {
       ? decodeURIComponent(parts[2])
       : undefined;
 
-  return { section, monitoringTab, nutrientsTab, profileId, cultivarId, nutrientId };
+  return { section, nutrientsTab, profileId, cultivarId, nutrientId };
 }
 
 function buildPath(section: NavSection, subtab?: string): string {
@@ -175,7 +169,6 @@ function buildPath(section: NavSection, subtab?: string): string {
   if (section === "nutrients") return subtab && subtab !== "catalog" ? `/nutrients/${subtab}` : "/nutrients";
   if (section === "profiles") return subtab ? `/profiles/${subtab}` : "/profiles";
   if (subtab) return `/${section}/${subtab}`;
-  if (section === "monitoring") return "/monitoring/telemetry";
   return "/cockpit";
 }
 
@@ -405,7 +398,7 @@ export function App() {
   // Lazy-load ONLY the visited section / library sub-tab DTO
   useEffect(() => {
     if (!token) return;
-    if (section === "cockpit" || section === "monitoring") {
+    if (section === "cockpit") {
       return;
     }
     if (section === "journal" || section === "plants" || section === "gallery") {
@@ -722,10 +715,6 @@ export function App() {
       title: "Dozaj & Kalibrasyon",
       subtitle: "Motor HAT / EZO-PMP pompa kanalları, besin ataması ve 2 aşamalı kalibrasyon",
     },
-    monitoring: {
-      title: "İzleme & Kameralar",
-      subtitle: "Canlı telemetri grafikleri, köşe kapsama durumu ve ONVIF kameralar",
-    },
     local: {
       title: "Yerel I²C Cihazları",
       subtitle: "Pi I²C veri yoluna doğrudan bağlı problar, pompalar ve yerel sensörler",
@@ -790,13 +779,11 @@ export function App() {
             const badge =
               item.id === "cockpit" && state.alarms.length > 0
                 ? state.alarms.length
-                : item.id === "monitoring"
-                  ? `${state.coverage.corners.filter((c) => c.quality === "valid").length}/4`
-                  : item.id === "local"
-                    ? i2cBadgeCount
-                    : item.id === "iot"
-                      ? iotBadgeCount
-                      : null;
+                : item.id === "local"
+                  ? i2cBadgeCount
+                  : item.id === "iot"
+                    ? iotBadgeCount
+                    : null;
             return (
               <button
                 key={item.id}
@@ -808,15 +795,7 @@ export function App() {
               >
                 <Icon size={17} />
                 <span>{item.label}</span>
-                {badge !== null && (
-                  <span
-                    className={`os-nav-badge ${
-                      !state.coverage.has_minimum_external && item.id === "monitoring" ? "warn" : ""
-                    }`}
-                  >
-                    {badge}
-                  </span>
-                )}
+                {badge !== null && <span className="os-nav-badge">{badge}</span>}
               </button>
             );
           })}
@@ -1059,14 +1038,6 @@ export function App() {
                 }
               }}
               />
-          )}
-          {section === "monitoring" && (
-            <MonitoringView
-              data={state}
-              token={token}
-              chartsMap={chartsMap}
-              onNavigate={(sec) => navigate(sec)}
-            />
           )}
           {section === "local" && (
             <LocalDevicesView
