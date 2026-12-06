@@ -1,44 +1,17 @@
 import { useState } from "react";
-import { ChevronDown, ChevronRight, ExternalLink, Leaf, Pencil, Search } from "lucide-react";
+import { ChevronDown, ChevronRight, Leaf, Pencil, Search } from "lucide-react";
 import type { GeneticItem, GrowOsState } from "../types";
-import { ActionModal } from "../components/ActionModal";
 
 interface Props {
   data: GrowOsState;
-  onSaveCultivar: (cultivar: Record<string, any>) => void;
-  onApplyProfileToCycle?: (id: string) => void;
+  onOpenCultivar: (cultivarId: string) => void;
 }
 
-export function GeneticsView({ data, onSaveCultivar, onApplyProfileToCycle }: Props) {
+export function GeneticsView({ data, onOpenCultivar }: Props) {
   const [query, setQuery] = useState("");
   const [breederFilter, setBreederFilter] = useState("all");
   const [growthFilter, setGrowthFilter] = useState("all");
   const [expandedBreeders, setExpandedBreeders] = useState<Record<string, boolean>>({});
-  const [editCultivar, setEditCultivar] = useState<GeneticItem | null>(null);
-  const [cGrowthType, setCGrowthType] = useState("photoperiod");
-  const [cDominance, setCDominance] = useState("");
-  const [cEcSens, setCEcSens] = useState<"low" | "medium" | "high">("medium");
-  const [cStretch, setCStretch] = useState<"low" | "medium" | "high">("medium");
-  const [cAutoStage, setCAutoStage] = useState(false);
-  const [cVegDays, setCVegDays] = useState("28");
-  const [cFlowerDays, setCFlowerDays] = useState("56");
-  const [cTotalDays, setCTotalDays] = useState("90");
-  const [cProfileId, setCProfileId] = useState("");
-  const [cNotes, setCNotes] = useState("");
-
-  const openCultivarModal = (g: GeneticItem) => {
-    setEditCultivar(g);
-    setCGrowthType(g.type === "Autoflower" ? "autoflower" : "photoperiod");
-    setCDominance(g.dominance || "");
-    setCEcSens(g.ecSensitivity || "medium");
-    setCStretch(g.stretchFactor || "medium");
-    setCAutoStage(g.autoStageProgression ?? g.type === "Autoflower");
-    setCVegDays(String(g.vegDays ?? (g.type === "Autoflower" ? 14 : 28)));
-    setCFlowerDays(String(g.floweringDays ?? (g.type === "Autoflower" ? 45 : 56)));
-    setCTotalDays(String(g.totalDays ?? (g.type === "Autoflower" ? 75 : 90)));
-    setCProfileId(g.recommendedProfileId || "");
-    setCNotes(g.notes || "");
-  };
 
   const qLower = query.trim().toLowerCase();
   const breederCounts = data.genetics.reduce<Record<string, number>>((acc, g) => {
@@ -103,7 +76,7 @@ export function GeneticsView({ data, onSaveCultivar, onApplyProfileToCycle }: Pr
               Cannabis Genetik Kataloğu
             </h3>
             <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 2 }}>
-              Markalara göre gruplu — açmak için markaya tıklayın, EC hassasiyeti, süre ve profil eşleştirmek için Detay &amp; Profil kullanın.
+              Markalara göre gruplu — açmak için markaya tıklayın, EC hassasiyeti, süre ve profil eşleştirmek için Detay &amp; Profil sayfasını açın.
             </div>
           </div>
           <span className="pill ok">
@@ -187,7 +160,7 @@ export function GeneticsView({ data, onSaveCultivar, onApplyProfileToCycle }: Pr
                                 {linkedProf ? ` · Profil: ${linkedProf.name}` : ""}
                               </div>
                             </div>
-                            <button className="btn btn-sm" onClick={() => openCultivarModal(g)}>
+                            <button className="btn btn-sm" onClick={() => onOpenCultivar(g.id)}>
                               <Pencil size={12} /> Detay &amp; Profil
                             </button>
                           </div>
@@ -201,187 +174,6 @@ export function GeneticsView({ data, onSaveCultivar, onApplyProfileToCycle }: Pr
           })()
         )}
       </div>
-
-      <ActionModal
-        open={Boolean(editCultivar)}
-        onClose={() => setEditCultivar(null)}
-        title={editCultivar ? `${editCultivar.name} · Detay & Profil` : "Genetik Detayı"}
-        subtitle={editCultivar ? `${editCultivar.breeder} · Büyüme süresi ve profil eşleştirmesi` : ""}
-      >
-        {editCultivar && (
-          <div style={{ display: "grid", gap: 12 }}>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-              <label style={{ display: "grid", gap: 6, fontSize: 12.5, color: "var(--text-secondary)" }}>
-                Genetik Tipi
-                <select
-                  className="input"
-                  value={cGrowthType}
-                  onChange={(e) => setCGrowthType(e.target.value)}
-                >
-                  <option value="photoperiod">Photoperiod</option>
-                  <option value="autoflower">Autoflower</option>
-                </select>
-              </label>
-              <label style={{ display: "grid", gap: 6, fontSize: 12.5, color: "var(--text-secondary)" }}>
-                Dominans
-                <input
-                  className="input"
-                  value={cDominance}
-                  onChange={(e) => setCDominance(e.target.value)}
-                  placeholder="Örn: Indica %70 / Sativa %30"
-                />
-              </label>
-            </div>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10 }}>
-              <label style={{ display: "grid", gap: 6, fontSize: 12.5, color: "var(--text-secondary)" }}>
-                Veg (gün)
-                <input
-                  className="input"
-                  type="number"
-                  min={1}
-                  max={180}
-                  value={cVegDays}
-                  onChange={(e) => setCVegDays(e.target.value)}
-                />
-              </label>
-              <label style={{ display: "grid", gap: 6, fontSize: 12.5, color: "var(--text-secondary)" }}>
-                Çiçeklenme (gün)
-                <input
-                  className="input"
-                  type="number"
-                  min={14}
-                  max={180}
-                  value={cFlowerDays}
-                  onChange={(e) => setCFlowerDays(e.target.value)}
-                />
-              </label>
-              <label style={{ display: "grid", gap: 6, fontSize: 12.5, color: "var(--text-secondary)" }}>
-                Toplam Hasat (gün)
-                <input
-                  className="input"
-                  type="number"
-                  min={30}
-                  max={365}
-                  value={cTotalDays}
-                  onChange={(e) => setCTotalDays(e.target.value)}
-                />
-              </label>
-            </div>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10 }}>
-              <label style={{ display: "grid", gap: 6, fontSize: 12.5, color: "var(--text-secondary)" }}>
-                EC Hassasiyeti
-                <select
-                  className="input"
-                  value={cEcSens}
-                  onChange={(e) => setCEcSens(e.target.value as "low" | "medium" | "high")}
-                >
-                  <option value="low">Düşük (Hassas)</option>
-                  <option value="medium">Orta (Standart)</option>
-                  <option value="high">Yüksek (Ağır Beslenen)</option>
-                </select>
-              </label>
-              <label style={{ display: "grid", gap: 6, fontSize: 12.5, color: "var(--text-secondary)" }}>
-                Stretch (Uzama)
-                <select
-                  className="input"
-                  value={cStretch}
-                  onChange={(e) => setCStretch(e.target.value as "low" | "medium" | "high")}
-                >
-                  <option value="low">Düşük (&lt;1.5x)</option>
-                  <option value="medium">Orta (1.5–2x)</option>
-                  <option value="high">Yüksek (&gt;2x)</option>
-                </select>
-              </label>
-              <label style={{ display: "grid", gap: 6, fontSize: 12.5, color: "var(--text-secondary)" }}>
-                Otonom Evre Geçişi
-                <select
-                  className="input"
-                  value={cAutoStage ? "yes" : "no"}
-                  onChange={(e) => setCAutoStage(e.target.value === "yes")}
-                >
-                  <option value="yes">Açık (Gün/Yaş Bazlı)</option>
-                  <option value="no">Kapalı (Manuel / Işık)</option>
-                </select>
-              </label>
-            </div>
-            <label style={{ display: "grid", gap: 6, fontSize: 12.5, color: "var(--text-secondary)" }}>
-              Önerilen / Bağlı Yetiştirme Profili
-              <select
-                className="input"
-                value={cProfileId}
-                onChange={(e) => setCProfileId(e.target.value)}
-              >
-                <option value="">Profil Seç...</option>
-                {data.profiles.map((pr) => (
-                  <option key={pr.id} value={pr.id}>
-                    {pr.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label style={{ display: "grid", gap: 6, fontSize: 12.5, color: "var(--text-secondary)" }}>
-              Genetik Notları
-              <input
-                className="input"
-                value={cNotes}
-                onChange={(e) => setCNotes(e.target.value)}
-                placeholder="Örn: Yüksek EC toleranslı, LST önerilir..."
-              />
-            </label>
-            {editCultivar.referenceUrl && (
-              <a
-                href={editCultivar.referenceUrl}
-                target="_blank"
-                rel="noreferrer"
-                style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, color: "var(--accent-green)" }}
-              >
-                <ExternalLink size={12} /> Üretici Referans Sayfası
-              </a>
-            )}
-            <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap", marginTop: 4 }}>
-              {cProfileId && data.hasActiveCycle ? (
-                <button
-                  className="btn"
-                  onClick={() => {
-                    onApplyProfileToCycle?.(cProfileId);
-                  }}
-                >
-                  Bu Profili Aktif Döngüye Bağla
-                </button>
-              ) : (
-                <span />
-              )}
-              <div style={{ display: "flex", gap: 8 }}>
-                <button className="btn" onClick={() => setEditCultivar(null)}>İptal</button>
-                <button
-                  className="btn btn-primary"
-                  onClick={() => {
-                    onSaveCultivar({
-                      ...(editCultivar.raw || {}),
-                      id: editCultivar.id,
-                      name: editCultivar.name,
-                      breeder_id: editCultivar.breederId || editCultivar.raw?.breeder_id || "",
-                      growth_type: cGrowthType,
-                      dominance: cDominance,
-                      ec_sensitivity: cEcSens,
-                      stretch_factor: cStretch,
-                      auto_stage_progression: cAutoStage,
-                      veg_days: Number(cVegDays) || 28,
-                      flowering_days: Number(cFlowerDays) || 56,
-                      total_days: Number(cTotalDays) || 90,
-                      recommended_profile_id: cProfileId,
-                      notes: cNotes,
-                    });
-                    setEditCultivar(null);
-                  }}
-                >
-                  Kaydet
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-      </ActionModal>
     </div>
   );
 }
