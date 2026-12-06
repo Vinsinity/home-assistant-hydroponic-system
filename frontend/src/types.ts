@@ -5,6 +5,7 @@ export type NavSection =
   | "monitoring"
   | "local"
   | "iot"
+  | "profiles"
   | "library";
 
 export type CornerSlot = "nw" | "ne" | "sw" | "se";

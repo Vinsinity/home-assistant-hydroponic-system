@@ -31,6 +31,7 @@ import { MonitoringView } from "./views/MonitoringView";
 import { LocalDevicesView } from "./views/LocalDevicesView";
 import { IoTDevicesView } from "./views/IoTDevicesView";
 import { LibraryView } from "./views/LibraryView";
+import { ProfilesView } from "./views/ProfilesView";
 import { ProfileEditorView } from "./views/ProfileEditorView";
 import { OnboardingModal } from "./components/OnboardingModal";
 
@@ -41,7 +42,8 @@ const NAV_ITEMS: Array<{ id: NavSection; label: string; icon: typeof Gauge }> = 
   { id: "monitoring", label: "İzleme", icon: Activity },
   { id: "local", label: "Yerel Cihazlar", icon: Cpu },
   { id: "iot", label: "IoT Cihazları", icon: Wifi },
-  { id: "library", label: "Kütüphane & Ayarlar", icon: Sliders },
+  { id: "profiles", label: "Yetiştirme Profilleri", icon: Sliders },
+  { id: "library", label: "Kütüphane & Ayarlar", icon: BookOpen },
 ];
 
 const INITIAL_EMPTY_STATE: GrowOsState = {
@@ -99,7 +101,7 @@ interface AppRoute {
   section: NavSection;
   growTab: "journal" | "plants" | "photos";
   monitoringTab: "telemetry" | "devices";
-  libraryTab: "genetics" | "nutrients" | "profiles" | "area";
+  libraryTab: "genetics" | "nutrients" | "area";
   profileId?: string;
 }
 
@@ -109,8 +111,25 @@ function parseRoute(pathname: string): AppRoute {
   const second = parts[1] || "";
   const third = parts[2] || "";
 
+  // Support legacy /library/profiles[/id] URLs cleanly by mapping them to top-level profiles
+  if (first === "library" && second === "profiles") {
+    return {
+      section: "profiles",
+      growTab: "journal",
+      monitoringTab: "telemetry",
+      libraryTab: "genetics",
+      profileId: third ? decodeURIComponent(third) : undefined,
+    };
+  }
+
   const section: NavSection =
-    first === "grow" || first === "automation" || first === "monitoring" || first === "local" || first === "iot" || first === "library"
+    first === "grow" ||
+    first === "automation" ||
+    first === "monitoring" ||
+    first === "local" ||
+    first === "iot" ||
+    first === "profiles" ||
+    first === "library"
       ? first
       : "cockpit";
 
@@ -118,14 +137,15 @@ function parseRoute(pathname: string): AppRoute {
     second === "plants" || second === "photos" ? second : "journal";
   const monitoringTab = second === "devices" ? "devices" : "telemetry";
   const libraryTab =
-    second === "nutrients" || second === "profiles" || second === "area" ? second : "genetics";
-  const profileId = section === "library" && libraryTab === "profiles" && third ? decodeURIComponent(third) : undefined;
+    second === "nutrients" || second === "area" ? second : "genetics";
+  const profileId = section === "profiles" && second ? decodeURIComponent(second) : undefined;
 
   return { section, growTab, monitoringTab, libraryTab, profileId };
 }
 
 function buildPath(section: NavSection, subtab?: string): string {
   if (section === "cockpit" || section === "automation" || section === "local" || section === "iot") return `/${section}`;
+  if (section === "profiles") return subtab ? `/profiles/${subtab}` : "/profiles";
   if (subtab) return `/${section}/${subtab}`;
   if (section === "grow") return "/grow/journal";
   if (section === "monitoring") return "/monitoring/telemetry";
@@ -370,13 +390,13 @@ export function App() {
       void refreshLocal(token).catch(() => {});
     } else if (section === "iot") {
       void refreshIoT(token).catch(() => {});
+    } else if (section === "profiles") {
+      void refreshProfiles(token).catch(() => {});
     } else if (section === "library") {
       if (route.libraryTab === "genetics") {
         void refreshPlantsCatalog(token).catch(() => {});
       } else if (route.libraryTab === "nutrients") {
         void refreshNutrientsCatalog(token).catch(() => {});
-      } else if (route.libraryTab === "profiles") {
-        void refreshProfiles(token).catch(() => {});
       }
     }
   }, [
@@ -678,9 +698,13 @@ export function App() {
       title: "Wi-Fi & Ağ IoT Cihazları",
       subtitle: "Shelly, Dreo, ACFreedom (Baymak), Tapo ve kameralar için tek merkezden ekleme ve entity kontrolü",
     },
+    profiles: {
+      title: "Yetiştirme Profilleri & Evre Planlayıcı",
+      subtitle: "Evre ekleme/çıkarma, gün takvimi, iklim/VPD, pH/EC ve fotoperiyot hedef reçeteleri",
+    },
     library: {
       title: "Kütüphane & Sistem Ayarları",
-      subtitle: "Cannabis genetik kataloğu, üretici besin envanteri, bağımsız profiller ve alan ayarları",
+      subtitle: "Cannabis genetik kataloğu, üretici besin envanteri ve alan/kullanıcı ayarları",
     },
   };
 
@@ -1121,44 +1145,97 @@ export function App() {
               }}
             />
           )}
-          {section === "library" && route.libraryTab === "profiles" && route.profileId ? (
-            <ProfileEditorView
-              isNew={route.profileId === "new"}
-              profile={
-                route.profileId === "new"
-                  ? undefined
-                  : state.profiles.find((p) => p.id === route.profileId)
-              }
-              hasActiveCycle={state.hasActiveCycle}
-              onBack={() => navigate("library", "profiles")}
-              onSave={async (profileId, values) => {
-                try {
-                  await apiPost("/api/v1/grow-profiles", { profile_id: profileId, values }, token);
-                  await Promise.all([
-                    refreshProfiles(token),
-                    state.hasActiveCycle ? refreshCockpit(token) : Promise.resolve(),
-                  ]);
-                  showToast(`"${values.name}" profili kaydedildi.`);
-                } catch (err: any) {
-                  showToast(err?.message || "Profil kaydedilemedi.");
-                  throw err;
+          {section === "profiles" && (
+            route.profileId ? (
+              <ProfileEditorView
+                isNew={route.profileId === "new"}
+                profile={
+                  route.profileId === "new"
+                    ? undefined
+                    : state.profiles.find((p) => p.id === route.profileId)
                 }
-              }}
-              onApplyToCycle={async (id) => {
-                try {
-                  await apiPost(
-                    "/api/v1/cultivations/profile",
-                    { cultivation_id: state.cycleId, grow_profile_id: id },
-                    token
-                  );
-                  await Promise.all([refreshProfiles(token), refreshCockpit(token)]);
-                  showToast("Profil aktif döngüye bağlandı.");
-                } catch (err: any) {
-                  showToast(err?.message || "Profil döngüye bağlanamadı.");
-                }
-              }}
-            />
-          ) : section === "library" && (
+                hasActiveCycle={state.hasActiveCycle}
+                onBack={() => navigate("profiles")}
+                onSave={async (profileId, values) => {
+                  try {
+                    await apiPost("/api/v1/grow-profiles", { profile_id: profileId, values }, token);
+                    await Promise.all([
+                      refreshProfiles(token),
+                      state.hasActiveCycle ? refreshCockpit(token) : Promise.resolve(),
+                    ]);
+                    showToast(`"${values.name}" profili kaydedildi.`);
+                  } catch (err: any) {
+                    showToast(err?.message || "Profil kaydedilemedi.");
+                    throw err;
+                  }
+                }}
+                onApplyToCycle={async (id) => {
+                  try {
+                    await apiPost(
+                      "/api/v1/cultivations/profile",
+                      { cultivation_id: state.cycleId, grow_profile_id: id },
+                      token
+                    );
+                    await Promise.all([refreshProfiles(token), refreshCockpit(token)]);
+                    showToast("Profil aktif döngüye bağlandı.");
+                  } catch (err: any) {
+                    showToast(err?.message || "Profil döngüye bağlanamadı.");
+                  }
+                }}
+              />
+            ) : (
+              <ProfilesView
+                data={state}
+                onNewProfile={() => navigate("profiles", "new")}
+                onEditProfile={(profileId) => navigate("profiles", encodeURIComponent(profileId))}
+                onDuplicateProfile={async (prof) => {
+                  try {
+                    const copyId = `prof_${Date.now()}`;
+                    const copyName = `${prof.name} (Kopya)`;
+                    await apiPost(
+                      "/api/v1/grow-profiles",
+                      {
+                        profile_id: copyId,
+                        values: {
+                          name: copyName,
+                          description: prof.raw?.description || "",
+                          stages: prof.raw?.stages || prof.stages || {},
+                        },
+                      },
+                      token
+                    );
+                    await refreshProfiles(token);
+                    showToast(`"${copyName}" oluşturuldu.`);
+                  } catch (err: any) {
+                    showToast(err?.message || "Profil kopyalanamadı.");
+                  }
+                }}
+                onDeleteProfile={async (id) => {
+                  try {
+                    await apiPost("/api/v1/grow-profiles/remove", { profile_id: id }, token);
+                    await refreshProfiles(token);
+                    showToast("Profil silindi.");
+                  } catch (err: any) {
+                    showToast(err?.message || "Profil silinemedi.");
+                  }
+                }}
+                onApplyProfileToCycle={async (id) => {
+                  try {
+                    await apiPost(
+                      "/api/v1/cultivations/profile",
+                      { cultivation_id: state.cycleId, grow_profile_id: id },
+                      token
+                    );
+                    await Promise.all([refreshProfiles(token), refreshCockpit(token)]);
+                    showToast("Profil aktif döngüye bağlandı.");
+                  } catch (err: any) {
+                    showToast(err?.message || "Profil döngüye bağlanamadı.");
+                  }
+                }}
+              />
+            )
+          )}
+          {section === "library" && (
             <LibraryView
               data={state}
               token={token}
@@ -1204,10 +1281,6 @@ export function App() {
                   showToast(err?.message || "Besin programı eklenemedi.");
                 }
               }}
-              onNewProfile={() => navigate("library", "profiles/new")}
-              onEditProfile={(profileId) =>
-                navigate("library", `profiles/${encodeURIComponent(profileId)}`)
-              }
               onSaveCultivar={async (cultivar) => {
                 try {
                   await apiPost(
@@ -1222,15 +1295,6 @@ export function App() {
                   showToast(`"${cultivar.name}" genetik detayları kaydedildi.`);
                 } catch (err: any) {
                   showToast(err?.message || "Genetik detayları kaydedilemedi.");
-                }
-              }}
-              onDeleteProfile={async (id) => {
-                try {
-                  await apiPost("/api/v1/grow-profiles/remove", { profile_id: id }, token);
-                  await refreshProfiles(token);
-                  showToast("Profil silindi.");
-                } catch (err: any) {
-                  showToast(err?.message || "Profil silinemedi.");
                 }
               }}
               onApplyProfileToCycle={async (id) => {

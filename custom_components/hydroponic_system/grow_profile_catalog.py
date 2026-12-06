@@ -231,9 +231,10 @@ DEFAULT_GROW_PROFILES = {
 
 def _normalize_stage(value: Any, fallback: dict[str, Any]) -> dict[str, Any]:
     value = value if isinstance(value, dict) else {}
+    raw_days = value.get("planned_days") if value.get("planned_days") is not None else value.get("days")
     result = {
         "enabled": _enabled(value.get("enabled"), bool(fallback["enabled"])),
-        "planned_days": _integer(value.get("planned_days"), fallback["planned_days"], 1, 365),
+        "planned_days": _integer(raw_days, fallback["planned_days"], 1, 365),
         "photoperiod": _number(value.get("photoperiod"), fallback["photoperiod"], 0, 24),
         "light_intensity": _number(value.get("light_intensity"), fallback["light_intensity"], 0, 100),
         "day_temperature": _number(value.get("day_temperature"), fallback["day_temperature"], 0, 50),

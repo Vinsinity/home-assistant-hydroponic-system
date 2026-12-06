@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ChevronDown, ChevronRight, Download, ExternalLink, FlaskConical, Leaf, Pencil, Plus, Search, Settings, Shield, Sliders, Trash2, UserPlus } from "lucide-react";
+import { ChevronDown, ChevronRight, Download, ExternalLink, FlaskConical, Leaf, Pencil, Plus, Search, Settings, Shield, Trash2, UserPlus } from "lucide-react";
 import type { GeneticItem, GrowOsState } from "../types";
 import { ActionModal } from "../components/ActionModal";
 
@@ -7,15 +7,12 @@ interface Props {
   data: GrowOsState;
   token?: string;
   currentUser?: { id: string; username: string; display_name: string; role: "admin" | "operator" | "viewer" } | null;
-  activeTab: "genetics" | "nutrients" | "profiles" | "area";
-  onTabChange: (tab: "genetics" | "nutrients" | "profiles" | "area") => void;
+  activeTab: "genetics" | "nutrients" | "area";
+  onTabChange: (tab: "genetics" | "nutrients" | "area") => void;
   onOpenOnboarding: () => void;
   onToggleNutrientInventory: (id: string) => void;
   onAddNutrientProgram: (programId: string, scope: "core" | "complete") => void;
-  onNewProfile: () => void;
-  onEditProfile: (profileId: string) => void;
   onSaveCultivar: (cultivar: Record<string, any>) => void;
-  onDeleteProfile: (id: string) => void;
   onApplyProfileToCycle?: (id: string) => void;
   onUpdateArea: (name: string, dimensions: string, method: string) => void;
   onExportBackup: () => void;
@@ -30,10 +27,7 @@ export function LibraryView({
   onOpenOnboarding,
   onToggleNutrientInventory,
   onAddNutrientProgram,
-  onNewProfile,
-  onEditProfile,
   onSaveCultivar,
-  onDeleteProfile,
   onApplyProfileToCycle,
   onUpdateArea,
   onExportBackup,
@@ -227,10 +221,6 @@ export function LibraryView({
         <button className={`subtab ${tab === "nutrients" ? "active" : ""}`} onClick={() => setTab("nutrients")}>
           <FlaskConical size={14} style={{ marginRight: 6, verticalAlign: -2 }} />
           Besin Kataloğu ({data.nutrients.length})
-        </button>
-        <button className={`subtab ${tab === "profiles" ? "active" : ""}`} onClick={() => setTab("profiles")}>
-          <Sliders size={14} style={{ marginRight: 6, verticalAlign: -2 }} />
-          Yetiştirme Profilleri ({data.profiles.length})
         </button>
         <button className={`subtab ${tab === "area" ? "active" : ""}`} onClick={() => setTab("area")}>
           <Settings size={14} style={{ marginRight: 6, verticalAlign: -2 }} />
@@ -703,52 +693,6 @@ export function LibraryView({
                 );
               });
             })()
-          )}
-        </div>
-      )}
-
-      {tab === "profiles" && (
-        <div className="card">
-          <div className="card-head" style={{ flexWrap: "wrap", gap: 8 }}>
-            <h3>Cannabis Yetiştirme Profilleri</h3>
-            <button className="btn btn-sm btn-primary" onClick={onNewProfile}>
-              <Plus size={13} /> Yeni Profil Oluştur
-            </button>
-          </div>
-          {data.profiles.length === 0 ? (
-            <p style={{ color: "var(--text-muted)", fontSize: 13 }}>Henüz kayıtlı profil yok.</p>
-          ) : (
-            data.profiles.map((prof) => (
-              <div key={prof.id} className="list-row">
-                <div>
-                  <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                    <strong>{prof.name}</strong>
-                    {prof.inUse && <span className="pill ok">Aktif Döngüde</span>}
-                  </div>
-                  <div style={{ display: "grid", gap: 2, fontSize: 12, color: "var(--text-muted)", marginTop: 4 }}>
-                    {prof.method.split(/\s*\|\s*/).map((line, idx) => (
-                      <div key={idx}>{line}</div>
-                    ))}
-                  </div>
-                </div>
-                <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
-                  <button className="btn btn-sm" onClick={() => onEditProfile(prof.id)}>
-                    <Pencil size={12} /> Düzenle
-                  </button>
-                  <button
-                    className="btn btn-sm"
-                    style={{ color: "var(--accent-red)" }}
-                    onClick={() => {
-                      if (window.confirm(`"${prof.name}" profilini silmek istiyor musunuz?`)) {
-                        onDeleteProfile(prof.id);
-                      }
-                    }}
-                  >
-                    <Trash2 size={12} />
-                  </button>
-                </div>
-              </div>
-            ))
           )}
         </div>
       )}
