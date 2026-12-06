@@ -11,6 +11,8 @@ import {
   Loader2,
   Lock,
   Menu,
+  Settings,
+  Shield,
   Sliders,
   Sparkles,
   Wifi,
@@ -30,7 +32,9 @@ import { AutomationView } from "./views/AutomationView";
 import { MonitoringView } from "./views/MonitoringView";
 import { LocalDevicesView } from "./views/LocalDevicesView";
 import { IoTDevicesView } from "./views/IoTDevicesView";
-import { LibraryView } from "./views/LibraryView";
+import { NutrientsView } from "./views/NutrientsView";
+import { AreaSettingsView } from "./views/AreaSettingsView";
+import { UsersView } from "./views/UsersView";
 import { GeneticsView } from "./views/GeneticsView";
 import { ProfilesView } from "./views/ProfilesView";
 import { ProfileEditorView } from "./views/ProfileEditorView";
@@ -45,7 +49,9 @@ const NAV_ITEMS: Array<{ id: NavSection; label: string; icon: typeof Gauge }> = 
   { id: "iot", label: "IoT Cihazları", icon: Wifi },
   { id: "profiles", label: "Yetiştirme Profilleri", icon: Sliders },
   { id: "genetics", label: "Genetikler", icon: Leaf },
-  { id: "library", label: "Kütüphane & Ayarlar", icon: BookOpen },
+  { id: "nutrients", label: "Besin Kataloğu", icon: FlaskConical },
+  { id: "area", label: "Alan Ayarları", icon: Settings },
+  { id: "users", label: "Kullanıcılar", icon: Shield },
 ];
 
 const INITIAL_EMPTY_STATE: GrowOsState = {
@@ -103,7 +109,6 @@ interface AppRoute {
   section: NavSection;
   growTab: "journal" | "plants" | "photos";
   monitoringTab: "telemetry" | "devices";
-  libraryTab: "nutrients" | "area";
   profileId?: string;
 }
 
@@ -113,23 +118,23 @@ function parseRoute(pathname: string): AppRoute {
   const second = parts[1] || "";
   const third = parts[2] || "";
 
-  // Support legacy /library/profiles[/id] URLs cleanly by mapping them to top-level profiles
-  if (first === "library" && second === "profiles") {
-    return {
-      section: "profiles",
-      growTab: "journal",
-      monitoringTab: "telemetry",
-      libraryTab: "nutrients",
-      profileId: third ? decodeURIComponent(third) : undefined,
-    };
-  }
-  if (first === "library" && second === "genetics") {
-    return {
-      section: "genetics",
-      growTab: "journal",
-      monitoringTab: "telemetry",
-      libraryTab: "nutrients",
-    };
+  // Support legacy /library/* URLs cleanly
+  if (first === "library") {
+    if (second === "profiles") {
+      return {
+        section: "profiles",
+        growTab: "journal",
+        monitoringTab: "telemetry",
+        profileId: third ? decodeURIComponent(third) : undefined,
+      };
+    }
+    if (second === "genetics") {
+      return { section: "genetics", growTab: "journal", monitoringTab: "telemetry" };
+    }
+    if (second === "area") {
+      return { section: "area", growTab: "journal", monitoringTab: "telemetry" };
+    }
+    return { section: "nutrients", growTab: "journal", monitoringTab: "telemetry" };
   }
 
   const section: NavSection =
@@ -140,26 +145,37 @@ function parseRoute(pathname: string): AppRoute {
     first === "iot" ||
     first === "profiles" ||
     first === "genetics" ||
-    first === "library"
+    first === "nutrients" ||
+    first === "area" ||
+    first === "users"
       ? first
       : "cockpit";
 
   const growTab =
     second === "plants" || second === "photos" ? second : "journal";
   const monitoringTab = second === "devices" ? "devices" : "telemetry";
-  const libraryTab = second === "area" ? "area" : "nutrients";
   const profileId = section === "profiles" && second ? decodeURIComponent(second) : undefined;
 
-  return { section, growTab, monitoringTab, libraryTab, profileId };
+  return { section, growTab, monitoringTab, profileId };
 }
 
 function buildPath(section: NavSection, subtab?: string): string {
-  if (section === "cockpit" || section === "automation" || section === "local" || section === "iot" || section === "genetics") return `/${section}`;
+  if (
+    section === "cockpit" ||
+    section === "automation" ||
+    section === "local" ||
+    section === "iot" ||
+    section === "genetics" ||
+    section === "nutrients" ||
+    section === "area" ||
+    section === "users"
+  ) {
+    return `/${section}`;
+  }
   if (section === "profiles") return subtab ? `/profiles/${subtab}` : "/profiles";
   if (subtab) return `/${section}/${subtab}`;
   if (section === "grow") return "/grow/journal";
   if (section === "monitoring") return "/monitoring/telemetry";
-  if (section === "library") return "/library/nutrients";
   return "/cockpit";
 }
 
@@ -405,15 +421,12 @@ export function App() {
     } else if (section === "genetics") {
       void refreshPlantsCatalog(token).catch(() => {});
       void refreshProfiles(token).catch(() => {});
-    } else if (section === "library") {
-      if (route.libraryTab === "nutrients") {
-        void refreshNutrientsCatalog(token).catch(() => {});
-      }
+    } else if (section === "nutrients") {
+      void refreshNutrientsCatalog(token).catch(() => {});
     }
   }, [
     token,
     section,
-    route.libraryTab,
     refreshGrow,
     refreshAutomation,
     refreshLocal,
@@ -717,9 +730,17 @@ export function App() {
       title: "Cannabis Genetik Kataloğu",
       subtitle: "Breeder bazlı genetikler, büyüme süreleri, EC hassasiyeti ve profil eşleştirmeleri",
     },
-    library: {
-      title: "Kütüphane & Sistem Ayarları",
-      subtitle: "Üretici besin envanteri, alan ve kullanıcı ayarları",
+    nutrients: {
+      title: "Besin Kataloğu & Envanter",
+      subtitle: "Üretici besin ürünleri, hazır besleme programları ve envanter yönetimi",
+    },
+    area: {
+      title: "Alan Ayarları & Sistem Yedekleme",
+      subtitle: "Yetiştirme alanı ölçüleri, yöntem, kurulum sihirbazı ve JSON yedekleme",
+    },
+    users: {
+      title: "Kullanıcılar & Yetkiler (RBAC)",
+      subtitle: "Admin, Operatör ve İzleyici hesapları ve erişim rolleri",
     },
   };
 
@@ -1284,14 +1305,9 @@ export function App() {
               }}
             />
           )}
-          {section === "library" && (
-            <LibraryView
+          {section === "nutrients" && (
+            <NutrientsView
               data={state}
-              token={token}
-              currentUser={currentUser}
-              activeTab={route.libraryTab}
-              onTabChange={(t) => navigate("library", t)}
-              onOpenOnboarding={() => setOnboardingOpen(true)}
               onToggleNutrientInventory={async (id) => {
                 try {
                   const owned = state.nutrients.find((n) => n.id === id)?.inInventory;
@@ -1330,6 +1346,12 @@ export function App() {
                   showToast(err?.message || "Besin programı eklenemedi.");
                 }
               }}
+            />
+          )}
+          {section === "area" && (
+            <AreaSettingsView
+              data={state}
+              onOpenOnboarding={() => setOnboardingOpen(true)}
               onUpdateArea={async (name) => {
                 await apiPost("/api/v1/settings/growing-area", { name }, token).catch(() => {});
                 await refreshCockpit(token);
@@ -1344,6 +1366,9 @@ export function App() {
                 showToast("JSON yedek dosyası indirildi.");
               }}
             />
+          )}
+          {section === "users" && (
+            <UsersView token={token} currentUser={currentUser} />
           )}
         </div>
       </main>

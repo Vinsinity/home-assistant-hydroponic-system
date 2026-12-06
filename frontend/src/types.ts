@@ -7,7 +7,9 @@ export type NavSection =
   | "iot"
   | "profiles"
   | "genetics"
-  | "library";
+  | "nutrients"
+  | "area"
+  | "users";
 
 export type CornerSlot = "nw" | "ne" | "sw" | "se";
 
