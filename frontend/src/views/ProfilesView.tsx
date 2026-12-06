@@ -22,14 +22,14 @@ export function ProfilesView({
   return (
     <div style={{ display: "grid", gap: 16 }}>
       <div className="card">
-        <div className="card-head" style={{ flexWrap: "wrap", gap: 10 }}>
+        <div className="card-head" style={{ flexWrap: "wrap", gap: 12 }}>
           <div>
             <h3>
               <Sliders size={16} style={{ color: "var(--accent-green)" }} />
               Yetiştirme Profilleri ({data.profiles.length})
             </h3>
             <p style={{ margin: "4px 0 0", fontSize: 12.5, color: "var(--text-muted)" }}>
-              Her profil; evre sırası, gün planı, iklim/VPD, pH/EC ve fotoperiyot hedeflerini bağımsız şablon olarak saklar.
+              Evre sırası, gün planı, iklim/VPD, pH/EC ve fotoperiyot hedef şablonları
             </p>
           </div>
           <button className="btn btn-sm btn-primary" onClick={onNewProfile}>
@@ -40,7 +40,7 @@ export function ProfilesView({
         {data.profiles.length === 0 ? (
           <p style={{ color: "var(--text-muted)", fontSize: 13 }}>Henüz kayıtlı profil yok.</p>
         ) : (
-          <div style={{ display: "grid", gap: 10 }}>
+          <div style={{ display: "grid", gap: 12 }}>
             {data.profiles.map((prof) => {
               const rawStages = (prof.raw?.stages || {}) as Record<string, Record<string, any>>;
               const activeStages = PROFILE_STAGE_DEFS.filter((d) => rawStages[d.key]?.enabled !== false);
@@ -51,77 +51,132 @@ export function ProfilesView({
               return (
                 <div
                   key={prof.id}
-                  className="list-row"
                   style={{
-                    alignItems: "center",
-                    padding: "14px 16px",
-                    borderRadius: 10,
+                    display: "grid",
+                    gap: 12,
+                    padding: "16px 18px",
+                    borderRadius: 12,
                     background: "var(--bg-elevated)",
-                    border: prof.inUse ? "1px solid rgba(52, 211, 153, 0.45)" : "1px solid var(--border-subtle)",
+                    border: prof.inUse
+                      ? "1px solid rgba(52, 211, 153, 0.45)"
+                      : "1px solid var(--border-subtle)",
                   }}
                 >
-                  <div style={{ display: "grid", gap: 6 }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                      <strong style={{ fontSize: 14.5 }}>{prof.name}</strong>
+                  {/* Üst satır: Başlık + Rozetler solda, Tek satır sabit butonlar sağda */}
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      gap: 12,
+                      flexWrap: "wrap",
+                    }}
+                  >
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", minWidth: 0 }}>
+                      <strong style={{ fontSize: 15 }}>{prof.name}</strong>
                       {prof.inUse && <span className="pill ok">Aktif Döngüde</span>}
                       <span className="pill">
                         {activeStages.length} evre · {totalDays} gün
                       </span>
                     </div>
-                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                      {activeStages.map((d) => {
-                        const s = rawStages[d.key] || {};
-                        const days = s.planned_days ?? s.days ?? d.defaultDays;
-                        return (
-                          <span
-                            key={d.key}
-                            style={{
-                              fontSize: 11.5,
-                              padding: "2px 8px",
-                              borderRadius: 6,
-                              background: "var(--bg-card)",
-                              color: "var(--text-secondary)",
-                            }}
-                            className="tabular"
-                          >
-                            {d.short}: {days}g · {s.day_temperature ?? "—"}°C · %{s.humidity ?? "—"} · EC {s.ec_min ?? "—"}–{s.ec_max ?? "—"}
-                          </span>
-                        );
-                      })}
+
+                    <div
+                      style={{
+                        display: "flex",
+                        gap: 6,
+                        alignItems: "center",
+                        flexShrink: 0,
+                        flexWrap: "nowrap",
+                      }}
+                    >
+                      {data.hasActiveCycle && !prof.inUse && (
+                        <button
+                          className="btn btn-sm"
+                          onClick={() => onApplyProfileToCycle(prof.id)}
+                          title="Aktif döngüye bağla"
+                          style={{ whiteSpace: "nowrap" }}
+                        >
+                          <Link2 size={13} /> Döngüye Bağla
+                        </button>
+                      )}
+                      <button
+                        className="btn btn-sm"
+                        onClick={() => onEditProfile(prof.id)}
+                        style={{ whiteSpace: "nowrap" }}
+                      >
+                        <Pencil size={13} /> Düzenle
+                      </button>
+                      <button
+                        className="btn btn-sm"
+                        onClick={() => onDuplicateProfile(prof)}
+                        title="Kopyala"
+                        aria-label="Profili kopyala"
+                      >
+                        <Copy size={13} />
+                      </button>
+                      <button
+                        className="btn btn-sm"
+                        style={{ color: "var(--accent-red)" }}
+                        title="Sil"
+                        aria-label="Profili sil"
+                        onClick={() => {
+                          if (window.confirm(`"${prof.name}" profilini silmek istiyor musunuz?`)) {
+                            onDeleteProfile(prof.id);
+                          }
+                        }}
+                      >
+                        <Trash2 size={13} />
+                      </button>
                     </div>
                   </div>
 
-                  <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
-                    {data.hasActiveCycle && !prof.inUse && (
-                      <button
-                        className="btn btn-sm"
-                        onClick={() => onApplyProfileToCycle(prof.id)}
-                        title="Aktif döngüye uygula"
-                      >
-                        <Link2 size={12} /> Döngüye Bağla
-                      </button>
-                    )}
-                    <button className="btn btn-sm btn-primary" onClick={() => onEditProfile(prof.id)}>
-                      <Pencil size={12} /> Düzenle
-                    </button>
-                    <button
-                      className="btn btn-sm"
-                      onClick={() => onDuplicateProfile(prof)}
-                      title="Bu profili kopyalayarak yeni profil oluştur"
-                    >
-                      <Copy size={12} />
-                    </button>
-                    <button
-                      className="btn btn-sm"
-                      style={{ color: "var(--accent-red)" }}
-                      onClick={() => {
-                        if (window.confirm(`"${prof.name}" profilini silmek istiyor musunuz?`)) {
-                          onDeleteProfile(prof.id);
-                        }
-                      }}
-                    >
-                      <Trash2 size={12} />
-                    </button>
+                  {/* Alt satır: Düzenli, hizalı evre ızgarası */}
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "repeat(auto-fit, minmax(165px, 1fr))",
+                      gap: 8,
+                    }}
+                  >
+                    {activeStages.map((d) => {
+                      const s = rawStages[d.key] || {};
+                      const days = s.planned_days ?? s.days ?? d.defaultDays;
+                      return (
+                        <div
+                          key={d.key}
+                          style={{
+                            padding: "8px 10px",
+                            borderRadius: 8,
+                            background: "var(--bg-card)",
+                            border: "1px solid var(--border-subtle)",
+                            display: "grid",
+                            gap: 2,
+                          }}
+                        >
+                          <div
+                            style={{
+                              display: "flex",
+                              justifyContent: "space-between",
+                              alignItems: "center",
+                              fontSize: 12,
+                              fontWeight: 600,
+                              color: "var(--text-primary)",
+                            }}
+                          >
+                            <span>{d.short}</span>
+                            <span style={{ color: "var(--accent-green)", fontSize: 11 }} className="tabular">
+                              {days}g · {s.photoperiod ?? d.defaultPhoto}s
+                            </span>
+                          </div>
+                          <div style={{ fontSize: 11, color: "var(--text-muted)" }} className="tabular">
+                            {s.day_temperature ?? "—"}°C · %{s.humidity ?? "—"} · VPD {s.vpd ?? "—"}
+                          </div>
+                          <div style={{ fontSize: 11, color: "var(--text-muted)" }} className="tabular">
+                            pH {s.ph_min ?? "—"}–{s.ph_max ?? "—"} · EC {s.ec_min ?? "—"}–{s.ec_max ?? "—"}
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
               );
