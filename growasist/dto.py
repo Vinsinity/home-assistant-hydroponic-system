@@ -921,6 +921,12 @@ def build_local_devices_dto(service: Any, state: dict[str, Any] | None = None) -
             probe_by_dev[dev_id] = r
 
     enrolled_by_addr, i2c_candidates = _build_i2c_enrolled_map(st)
+    hw_assign_by_addr = {
+        int(a["address"]): a
+        for a in ((st.get("hardware") or {}).get("device_assignments") or [])
+        if isinstance(a, dict) and a.get("address") is not None
+    }
+    inv_records = ((st.get("nutrient_inventory") or {}).get("records")) or {}
     items: list[dict[str, Any]] = []
     for addr in sorted(enrolled_by_addr):
         d = enrolled_by_addr[addr]
@@ -949,6 +955,34 @@ def build_local_devices_dto(service: Any, state: dict[str, Any] | None = None) -
                 item_obj["compensationTempC"] = round(float(meta["compensation_temperature_c"]), 2)
             if meta.get("probe_k"):
                 item_obj["probeK"] = str(meta["probe_k"])
+        hw_assign = hw_assign_by_addr.get(addr) or {}
+        if isinstance(hw_assign.get("channels"), list) and "motor_hat" in item_obj["driver"]:
+            m_channels: list[dict[str, Any]] = []
+            for ch in hw_assign["channels"]:
+                if not isinstance(ch, dict):
+                    continue
+                cal = ch.get("calibration") if isinstance(ch.get("calibration"), dict) else {}
+                fid = str(ch.get("fluid_id") or "unassigned")
+                f_rec = inv_records.get(fid) if isinstance(inv_records, dict) else None
+                f_name = (
+                    str(f_rec["name"])
+                    if isinstance(f_rec, dict) and f_rec.get("name")
+                    else ("pH Up" if fid == "ph_up" else "pH Down" if fid == "ph_down" else "")
+                )
+                m_channels.append(
+                    {
+                        "id": str(ch.get("id") or ""),
+                        "name": str(ch.get("name") or f"Motor {ch.get('id')}"),
+                        "calibrated": ch.get("calibration_status") in {"measured", "verified"},
+                        "calibrationStatus": str(ch.get("calibration_status") or "unverified"),
+                        "flowMlS": float(cal["flow_ml_s"]) if isinstance(cal.get("flow_ml_s"), (int, float)) else None,
+                        "speed": int(cal["speed"]) if isinstance(cal.get("speed"), (int, float)) else 80,
+                        "seconds": float(cal["seconds"]) if isinstance(cal.get("seconds"), (int, float)) else None,
+                        "volumeMl": float(cal["volume_ml"]) if isinstance(cal.get("volume_ml"), (int, float)) else None,
+                        "fluidName": f_name,
+                    }
+                )
+            item_obj["motorChannels"] = m_channels
         items.append(item_obj)
     for c in i2c_candidates.values():
         if not isinstance(c, dict) or c.get("enrolled"):

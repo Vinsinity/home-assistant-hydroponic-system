@@ -77,6 +77,18 @@ export interface SwitchDevice {
   powerWatts?: number;
 }
 
+export interface MotorChannelItem {
+  id: string;
+  name: string;
+  calibrated: boolean;
+  calibrationStatus: string;
+  flowMlS: number | null;
+  speed: number;
+  seconds: number | null;
+  volumeMl: number | null;
+  fluidName: string;
+}
+
 export interface I2CDeviceItem {
   id: string;
   address: number;
@@ -93,6 +105,7 @@ export interface I2CDeviceItem {
   calibrationState?: string;
   compensationTempC?: number;
   probeK?: string;
+  motorChannels?: MotorChannelItem[];
 }
 
 export interface IoTCandidateItem {

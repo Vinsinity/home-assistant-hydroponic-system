@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { AlertTriangle, CheckCircle2, Cpu, Plus, RefreshCw, Sliders, Trash2 } from "lucide-react";
-import type { GrowOsState, I2CDeviceItem } from "../types";
+import { AlertTriangle, CheckCircle2, Cpu, Play, Plus, RefreshCw, Sliders, Trash2 } from "lucide-react";
+import type { GrowOsState, I2CDeviceItem, MotorChannelItem } from "../types";
 import { ActionModal } from "../components/ActionModal";
 
 interface Props {
@@ -9,7 +9,9 @@ interface Props {
   onEnrollI2C: (candidateId: string, driver: string) => Promise<void> | void;
   onRemoveI2C: (address: number) => Promise<void> | void;
   onCalibrateI2C: (address: number, operation: string, value?: number) => Promise<void> | void;
-  onNavigate?: (section: "dosing") => void;
+  onTestMotorChannel: (address: number, channelId: string, modelName: string) => Promise<void> | void;
+  onStartPumpCalibration: (address: number, channelId: string, seconds: number, speed: number, label: string) => Promise<string | null>;
+  onCompletePumpCalibration: (runToken: string, measuredMl: number) => Promise<void> | void;
 }
 
 function classifyI2C(dev: I2CDeviceItem): { category: string; brand: string } {
@@ -51,7 +53,9 @@ export function LocalDevicesView({
   onEnrollI2C,
   onRemoveI2C,
   onCalibrateI2C,
-  onNavigate,
+  onTestMotorChannel,
+  onStartPumpCalibration,
+  onCompletePumpCalibration,
 }: Props) {
   const [scanning, setScanning] = useState(false);
   const [driverDrafts, setDriverDrafts] = useState<Record<string, string>>({});
@@ -67,6 +71,17 @@ export function LocalDevicesView({
   const [ecLowVal, setEcLowVal] = useState("1413");
   const [ecHighVal, setEcHighVal] = useState("12880");
   const [rtdRefVal, setRtdRefVal] = useState("21.0");
+
+  // Motor HAT Channel Flow Calibration Modal State
+  const [pumpCalTarget, setPumpCalTarget] = useState<{ dev: I2CDeviceItem; ch: MotorChannelItem } | null>(null);
+  const [pc1, setPc1] = useState(false);
+  const [pc2, setPc2] = useState(false);
+  const [pc3, setPc3] = useState(false);
+  const [pcSeconds, setPcSeconds] = useState("10");
+  const [pcSpeed, setPcSpeed] = useState("80");
+  const [pcToken, setPcToken] = useState<string | null>(null);
+  const [pcBusy, setPcBusy] = useState(false);
+  const [pcMeasuredMl, setPcMeasuredMl] = useState("10.0");
 
   const enrolled = data.i2cDevices.filter((d) => d.status === "enrolled");
   const candidates = data.i2cDevices.filter((d) => d.status === "candidate");
@@ -101,10 +116,10 @@ export function LocalDevicesView({
           <div>
             <h3>
               <Cpu size={16} />
-              Ekli Yerel Cihazlar ({enrolled.length})
+              Ekli Yerel Cihazlar &amp; Donanım Kalibrasyonu ({enrolled.length})
             </h3>
             <p style={{ margin: "4px 0 0", fontSize: 12, color: "var(--text-muted)" }}>
-              Canlı I²C su probları, kalibrasyon durumları (?CAL), RTD kompanzasyonu ve motor kartları.
+              Su problarının referans kalibrasyonu ve Motor HAT kanallarının fiziksel akış (mL/sn) kalibrasyonu buradan tamamlanıp Dozaj ekranına hazır gönderilir.
             </p>
           </div>
           <button
@@ -191,7 +206,7 @@ export function LocalDevicesView({
                 </h3>
               </div>
               {orderedBrands.map((brand) => (
-                <div key={brand} style={{ display: "grid", gap: 6 }}>
+                <div key={brand} style={{ display: "grid", gap: 8 }}>
                   <div
                     style={{
                       fontSize: 11,
@@ -207,95 +222,181 @@ export function LocalDevicesView({
                   {brandMap.get(brand)!.map((dev) => {
                     const calBadge = formatCalLabel(dev);
                     const isAtlasSensor = ["atlas_ph", "atlas_ec", "atlas_do", "atlas_rtd", "atlas_orp"].includes(dev.driver);
-                    const isMotorHat = dev.driver.includes("motor") || dev.driver.includes("pmp");
+                    const motorChannels = dev.motorChannels || [];
+                    const calMotorCount = motorChannels.filter((m) => m.calibrated).length;
+
                     return (
                       <div
                         key={dev.id}
                         style={{
-                          display: "flex",
-                          flexWrap: "wrap",
-                          alignItems: "center",
-                          justifyContent: "space-between",
-                          gap: 12,
-                          padding: "10px 12px",
+                          display: "grid",
+                          gap: 10,
+                          padding: "12px 14px",
                           borderRadius: 10,
                           background: "rgba(255,255,255,0.025)",
                           border: `1px solid ${calBadge?.tone === "warn" ? "rgba(245,158,11,0.45)" : "rgba(255,255,255,0.06)"}`,
                         }}
                       >
-                        <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 220 }}>
-                          <span
-                            title={dev.online ? "Çevrimiçi" : "Çevrimdışı"}
-                            style={{
-                              width: 8,
-                              height: 8,
-                              borderRadius: "50%",
-                              flexShrink: 0,
-                              background: dev.online ? "#34d399" : "#fbbf24",
-                              boxShadow: dev.online ? "0 0 8px rgba(52,211,153,0.6)" : "none",
-                            }}
-                          />
-                          <div>
-                            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                              <span style={{ fontSize: 13.5, fontWeight: 600 }}>{dev.model}</span>
-                              {dev.liveValue !== undefined && dev.liveValue !== null && (
-                                <span className="pill info" style={{ fontSize: 11.5, fontWeight: 600 }}>
-                                  {dev.driver === "atlas_ec" && dev.liveUnit === "µS/cm"
-                                    ? `${dev.liveValue} µS/cm (${(Number(dev.liveValue) / 1000).toFixed(2)} mS)`
-                                    : `${dev.liveValue} ${dev.liveUnit || ""}`}
-                                </span>
-                              )}
-                              {calBadge && (
-                                <span className={`pill ${calBadge.tone}`} style={{ fontSize: 11 }}>
-                                  {calBadge.tone === "warn" ? (
-                                    <AlertTriangle size={11} style={{ marginRight: 4, verticalAlign: -1 }} />
-                                  ) : calBadge.tone === "ok" ? (
-                                    <CheckCircle2 size={11} style={{ marginRight: 4, verticalAlign: -1 }} />
-                                  ) : null}
-                                  {calBadge.text}
-                                </span>
-                              )}
+                        <div
+                          style={{
+                            display: "flex",
+                            flexWrap: "wrap",
+                            alignItems: "center",
+                            justifyContent: "space-between",
+                            gap: 12,
+                          }}
+                        >
+                          <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 220 }}>
+                            <span
+                              title={dev.online ? "Çevrimiçi" : "Çevrimdışı"}
+                              style={{
+                                width: 8,
+                                height: 8,
+                                borderRadius: "50%",
+                                flexShrink: 0,
+                                background: dev.online ? "#34d399" : "#fbbf24",
+                                boxShadow: dev.online ? "0 0 8px rgba(52,211,153,0.6)" : "none",
+                              }}
+                            />
+                            <div>
+                              <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                                <span style={{ fontSize: 13.5, fontWeight: 600 }}>{dev.model}</span>
+                                {dev.liveValue !== undefined && dev.liveValue !== null && (
+                                  <span className="pill info" style={{ fontSize: 11.5, fontWeight: 600 }}>
+                                    {dev.driver === "atlas_ec" && dev.liveUnit === "µS/cm"
+                                      ? `${dev.liveValue} µS/cm (${(Number(dev.liveValue) / 1000).toFixed(2)} mS)`
+                                      : `${dev.liveValue} ${dev.liveUnit || ""}`}
+                                  </span>
+                                )}
+                                {calBadge && (
+                                  <span className={`pill ${calBadge.tone}`} style={{ fontSize: 11 }}>
+                                    {calBadge.tone === "warn" ? (
+                                      <AlertTriangle size={11} style={{ marginRight: 4, verticalAlign: -1 }} />
+                                    ) : calBadge.tone === "ok" ? (
+                                      <CheckCircle2 size={11} style={{ marginRight: 4, verticalAlign: -1 }} />
+                                    ) : null}
+                                    {calBadge.text}
+                                  </span>
+                                )}
+                                {motorChannels.length > 0 && (
+                                  <span
+                                    className={`pill ${calMotorCount === motorChannels.length ? "ok" : "warn"}`}
+                                    style={{ fontSize: 11 }}
+                                  >
+                                    {calMotorCount}/{motorChannels.length} Kanal Kalibreli
+                                  </span>
+                                )}
+                              </div>
+                              <div style={{ fontSize: 11.5, color: "var(--text-muted)", marginTop: 2 }}>
+                                {dev.hexAddress} · {dev.driver || "—"}
+                                {dev.compensationTempC !== undefined && ` · Kompanzasyon: ${dev.compensationTempC}°C`}
+                                {dev.probeK && ` · ${dev.probeK.replace("?", "")}`}
+                              </div>
                             </div>
-                            <div style={{ fontSize: 11.5, color: "var(--text-muted)", marginTop: 2 }}>
-                              {dev.hexAddress} · {dev.driver || "—"}
-                              {dev.compensationTempC !== undefined && ` · Kompanzasyon: ${dev.compensationTempC}°C`}
-                              {dev.probeK && ` · ${dev.probeK.replace("?", "")}`}
-                            </div>
+                          </div>
+
+                          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                            <span className={`pill ${dev.online ? "ok" : "warn"}`} style={{ fontSize: 11.5 }}>
+                              {dev.online ? "Çevrimiçi" : "Çevrimdışı"}
+                            </span>
+                            {isAtlasSensor && (
+                              <button
+                                className={`btn btn-sm ${calBadge?.tone === "warn" ? "btn-primary" : ""}`}
+                                onClick={() => {
+                                  setCalDev(dev);
+                                  setConfirmedReady(false);
+                                  if (dev.driver === "atlas_rtd" && dev.liveValue) {
+                                    setRtdRefVal(String(Number(dev.liveValue).toFixed(1)));
+                                  }
+                                }}
+                              >
+                                <Sliders size={12} /> Prob Kalibrasyonu
+                              </button>
+                            )}
+                            <button
+                              className="btn btn-sm"
+                              style={{ color: "var(--accent-red)" }}
+                              title="Cihazı Kaldır"
+                              onClick={() => onRemoveI2C(dev.address)}
+                            >
+                              <Trash2 size={12} />
+                            </button>
                           </div>
                         </div>
 
-                        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                          <span className={`pill ${dev.online ? "ok" : "warn"}`} style={{ fontSize: 11.5 }}>
-                            {dev.online ? "Çevrimiçi" : "Çevrimdışı"}
-                          </span>
-                          {isAtlasSensor && (
-                            <button
-                              className={`btn btn-sm ${calBadge?.tone === "warn" ? "btn-primary" : ""}`}
-                              onClick={() => {
-                                setCalDev(dev);
-                                setConfirmedReady(false);
-                                if (dev.driver === "atlas_rtd" && dev.liveValue) {
-                                  setRtdRefVal(String(Number(dev.liveValue).toFixed(1)));
-                                }
-                              }}
-                            >
-                              <Sliders size={12} /> Prob Kalibrasyonu
-                            </button>
-                          )}
-                          {isMotorHat && onNavigate && (
-                            <button className="btn btn-sm" onClick={() => onNavigate("dosing")}>
-                              <Sliders size={12} /> Dozaj Kanalları
-                            </button>
-                          )}
-                          <button
-                            className="btn btn-sm"
-                            style={{ color: "var(--accent-red)" }}
-                            title="Kaldır"
-                            onClick={() => onRemoveI2C(dev.address)}
+                        {/* WaveShare Motor HAT Physical Channels (Motor A & Motor B) */}
+                        {motorChannels.length > 0 && (
+                          <div
+                            style={{
+                              display: "grid",
+                              gap: 6,
+                              paddingTop: 8,
+                              borderTop: "1px solid var(--border-subtle)",
+                            }}
                           >
-                            <Trash2 size={12} />
-                          </button>
-                        </div>
+                            {motorChannels.map((ch) => (
+                              <div
+                                key={ch.id}
+                                style={{
+                                  display: "flex",
+                                  justifyContent: "space-between",
+                                  alignItems: "center",
+                                  flexWrap: "wrap",
+                                  gap: 8,
+                                  padding: "7px 10px",
+                                  borderRadius: 8,
+                                  background: "rgba(0,0,0,0.18)",
+                                }}
+                              >
+                                <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                                  <strong style={{ fontSize: 12.5 }}>{ch.name}</strong>
+                                  {ch.calibrated && ch.flowMlS ? (
+                                    <span className="pill ok" style={{ fontSize: 10.5 }}>
+                                      <CheckCircle2 size={10} style={{ marginRight: 3, verticalAlign: -1 }} />
+                                      {ch.flowMlS.toFixed(2)} mL/sn (%{ch.speed} hız)
+                                    </span>
+                                  ) : (
+                                    <span className="pill warn" style={{ fontSize: 10.5 }}>
+                                      Kalibrasyon Gerekli
+                                    </span>
+                                  )}
+                                  {ch.fluidName && (
+                                    <span className="pill info" style={{ fontSize: 10.5 }}>
+                                      Atanan: {ch.fluidName}
+                                    </span>
+                                  )}
+                                </div>
+
+                                <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                                  <button
+                                    className="btn btn-sm"
+                                    disabled={!dev.online || data.estopActive}
+                                    onClick={() => void onTestMotorChannel(dev.address, ch.id, `${dev.model} · ${ch.name}`)}
+                                    title="Hortumu doldurmak veya dönüş yönünü doğrulamak için 2 sn çalıştır"
+                                  >
+                                    <Play size={11} /> Hortum Test (2 sn)
+                                  </button>
+                                  <button
+                                    className={`btn btn-sm ${!ch.calibrated ? "btn-primary" : ""}`}
+                                    disabled={!dev.online || data.estopActive}
+                                    onClick={() => {
+                                      setPumpCalTarget({ dev, ch });
+                                      setPc1(false);
+                                      setPc2(false);
+                                      setPc3(false);
+                                      setPcToken(null);
+                                      setPcSeconds(ch.seconds ? String(ch.seconds) : "10");
+                                      setPcSpeed(String(ch.speed || 80));
+                                      setPcMeasuredMl(ch.volumeMl ? String(ch.volumeMl) : "10.0");
+                                    }}
+                                  >
+                                    <Sliders size={12} /> Akış Kalibrasyonu (mL/sn)
+                                  </button>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
                       </div>
                     );
                   })}
@@ -305,6 +406,110 @@ export function LocalDevicesView({
           );
         })
       )}
+
+      {/* Motor HAT Physical Flow Calibration Modal */}
+      <ActionModal
+        open={pumpCalTarget !== null}
+        title={
+          pumpCalTarget
+            ? `Motor Akış Kalibrasyonu · ${pumpCalTarget.dev.model} · ${pumpCalTarget.ch.name}`
+            : "Motor Akış Kalibrasyonu"
+        }
+        subtitle="Pompa Dozaj ekranına hazır gitmeden önce 3 güvenlik ön koşulunu onaylayıp mL/sn debisini ölçün."
+        onClose={() => setPumpCalTarget(null)}
+      >
+        <div style={{ display: "grid", gap: 10, fontSize: 13 }}>
+          <label style={{ display: "flex", gap: 8, alignItems: "center" }}>
+            <input type="checkbox" checked={pc1} onChange={(e) => setPc1(e.target.checked)} />
+            Hortumda yalnızca temiz su var (besin veya pH şişesi bağlı değil)
+          </label>
+          <label style={{ display: "flex", gap: 8, alignItems: "center" }}>
+            <input type="checkbox" checked={pc2} onChange={(e) => setPc2(e.target.checked)} />
+            Hortum havasız ve sıvı ile tamamen dolu (primed)
+          </label>
+          <label style={{ display: "flex", gap: 8, alignItems: "center" }}>
+            <input type="checkbox" checked={pc3} onChange={(e) => setPc3(e.target.checked)} />
+            Çıkış ucu tanka değil, ayrı bir dereceli ölçüm kabına yönlendirildi
+          </label>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginTop: 4 }}>
+            <label style={{ display: "grid", gap: 5, fontSize: 12 }}>
+              Çalıştırma Süresi (sn)
+              <input
+                className="input"
+                type="number"
+                min={2}
+                max={30}
+                value={pcSeconds}
+                onChange={(e) => setPcSeconds(e.target.value)}
+                disabled={Boolean(pcToken)}
+              />
+            </label>
+            <label style={{ display: "grid", gap: 5, fontSize: 12 }}>
+              Motor PWM Hızı (%)
+              <input
+                className="input"
+                type="number"
+                min={20}
+                max={100}
+                value={pcSpeed}
+                onChange={(e) => setPcSpeed(e.target.value)}
+                disabled={Boolean(pcToken)}
+              />
+            </label>
+          </div>
+          {pcToken && (
+            <label style={{ display: "grid", gap: 5, fontSize: 12, marginTop: 4 }}>
+              Ölçüm Kabında Biriken Gerçek Hacim (mL)
+              <input className="input" value={pcMeasuredMl} onChange={(e) => setPcMeasuredMl(e.target.value)} />
+            </label>
+          )}
+        </div>
+        <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+          <button className="btn" onClick={() => setPumpCalTarget(null)}>
+            İptal
+          </button>
+          {!pcToken ? (
+            <button
+              className="btn btn-primary"
+              disabled={!(pc1 && pc2 && pc3) || pcBusy}
+              onClick={async () => {
+                if (!pumpCalTarget) return;
+                setPcBusy(true);
+                try {
+                  const tok = await onStartPumpCalibration(
+                    pumpCalTarget.dev.address,
+                    pumpCalTarget.ch.id,
+                    Number(pcSeconds) || 10,
+                    Number(pcSpeed) || 80,
+                    `${pumpCalTarget.dev.model} · ${pumpCalTarget.ch.name}`
+                  );
+                  if (tok) setPcToken(tok);
+                } finally {
+                  setPcBusy(false);
+                }
+              }}
+            >
+              {pcBusy ? "Pompa Çalışıyor..." : "1. Pompayı Çalıştır (Ölçüm)"}
+            </button>
+          ) : (
+            <button
+              className="btn btn-primary"
+              disabled={pcBusy}
+              onClick={async () => {
+                setPcBusy(true);
+                try {
+                  await onCompletePumpCalibration(pcToken, Number(pcMeasuredMl) || 10);
+                  setPumpCalTarget(null);
+                } finally {
+                  setPcBusy(false);
+                }
+              }}
+            >
+              2. Akış Kalibrasyonunu Kaydet
+            </button>
+          )}
+        </div>
+      </ActionModal>
 
       {/* Atlas Scientific EZO Probe Calibration Wizard Modal */}
       <ActionModal
@@ -391,8 +596,10 @@ export function LocalDevicesView({
 
             {liveModalDev.driver === "atlas_do" && (
               <div style={{ display: "grid", gap: 10 }}>
-                <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
-                  <strong>Sıvısız Atmosferik Kalibrasyon:</strong> DO probunu tanktan çıkarın, ucundaki su damlasını kağıt havluyla hafifçe alın (membrana bastırmayın) ve <strong>açık havada 45–60 saniye</strong> bekledikten sonra aşağıdaki butona basın.
+                <div style={{ display: "grid", gap: 4, fontSize: 12, color: "var(--text-muted)" }}>
+                  <span>
+                    <strong>Sıvısız Atmosferik Kalibrasyon:</strong> DO probunu tanktan çıkarın, ucundaki su damlasını kağıt havluyla hafifçe alın (membrana bastırmayın) ve <strong>açık havada 45–60 saniye</strong> bekledikten sonra aşağıdaki butona basın.
+                  </span>
                 </div>
                 <button
                   className="btn btn-primary"

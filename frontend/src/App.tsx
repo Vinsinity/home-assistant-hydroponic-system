@@ -1081,6 +1081,7 @@ export function App() {
                   showToast(err?.message || "Kalibrasyon kaydedilemedi.");
                 }
               }}
+              onNavigateLocal={() => navigate("local")}
               />
           )}
           {section === "local" && (
@@ -1125,7 +1126,46 @@ export function App() {
                   showToast(err?.message || "Kalibrasyon başarısız.");
                 }
               }}
-              onNavigate={(sec) => navigate(sec)}
+              onTestMotorChannel={async (address, channelId, label) => {
+                try {
+                  await apiPost(
+                    "/api/v1/dosing/test",
+                    { address, channel: channelId, seconds: 2, speed: 80, confirm: true, confirmed: true },
+                    token
+                  );
+                  await refreshLocal(token);
+                  showToast(`${label} 2 sn test edildi.`);
+                } catch (err: any) {
+                  showToast(err?.message || "Motor testi başarısız.");
+                }
+              }}
+              onStartPumpCalibration={async (address, channelId, seconds, speed, label) => {
+                try {
+                  const res: any = await apiPost(
+                    "/api/v1/dosing/calibration/start",
+                    { address, channel: channelId, seconds, speed, confirm: true, confirmed: true },
+                    token
+                  );
+                  showToast(`${label} ${seconds} sn çalıştırıldı. Ölçülen mL değerini girin.`);
+                  return res?.result?.token || null;
+                } catch (err: any) {
+                  showToast(err?.message || "Akış kalibrasyonu başlatılamadı.");
+                  return null;
+                }
+              }}
+              onCompletePumpCalibration={async (runToken, volumeMl) => {
+                try {
+                  await apiPost(
+                    "/api/v1/dosing/calibration/complete",
+                    { token: runToken, volume_ml: volumeMl },
+                    token
+                  );
+                  await Promise.all([refreshLocal(token), refreshAutomation(token)]);
+                  showToast("Motor kanalı akış kalibrasyonu (mL/sn) kaydedildi.");
+                } catch (err: any) {
+                  showToast(err?.message || "Akış kalibrasyonu kaydedilemedi.");
+                }
+              }}
               />
           )}
           {section === "iot" && (

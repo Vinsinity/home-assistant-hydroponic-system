@@ -25,11 +25,12 @@ interface Props {
     pump: DosingPump,
     payload: { daily_limit_ml?: number; bottle_capacity_ml?: number; bottle_remaining_ml?: number | null; refill?: boolean }
   ) => Promise<void> | void;
-  onStartCalibration: (pump: DosingPump, seconds: number, speed: number) => Promise<string | null>;
-  onCompleteCalibration: (runToken: string, measuredMl: number) => Promise<void> | void;
+  onStartCalibration?: (pump: DosingPump, seconds: number, speed: number) => Promise<string | null>;
+  onCompleteCalibration?: (runToken: string, measuredMl: number) => Promise<void> | void;
   onSaveAutomationConfig: (payload: Record<string, any>) => Promise<void> | void;
   onEvaluateNow: () => Promise<void> | void;
   onLinkRtd: (enabled: boolean) => Promise<void> | void;
+  onNavigateLocal?: () => void;
 }
 
 export function DosingView({
@@ -37,11 +38,10 @@ export function DosingView({
   onDosePump,
   onAssignPumpFluid,
   onSaveChannelConfig,
-  onStartCalibration,
-  onCompleteCalibration,
   onSaveAutomationConfig,
   onEvaluateNow,
   onLinkRtd,
+  onNavigateLocal,
 }: Props) {
   const autoCfg = data.automationConfig;
   const dc = autoCfg?.dosingConfig || {};
@@ -51,17 +51,6 @@ export function DosingView({
   const rtd = autoCfg?.rtdCompensation;
   const stageRecipe = autoCfg?.activeStageRecipe || [];
   const dosingEnabled = Boolean(autoCfg?.dosingEnabled && data.engineEnabled);
-
-  // Calibration modal state
-  const [calPump, setCalPump] = useState<DosingPump | null>(null);
-  const [c1, setC1] = useState(false);
-  const [c2, setC2] = useState(false);
-  const [c3, setC3] = useState(false);
-  const [calSeconds, setCalSeconds] = useState("10");
-  const [calSpeed, setCalSpeed] = useState("80");
-  const [calToken, setCalToken] = useState<string | null>(null);
-  const [calBusy, setCalBusy] = useState(false);
-  const [measuredMl, setMeasuredMl] = useState("10.0");
 
   // Channel Stock & Quota modal state
   const [stockPump, setStockPump] = useState<DosingPump | null>(null);
@@ -521,27 +510,28 @@ export function DosingView({
                     <button
                       className="btn btn-sm"
                       onClick={() => void onDosePump(p, 2)}
-                      disabled={p.online === false || p.dailyUsedMl + 2 > p.dailyLimitMl || data.estopActive || emptyStock}
-                      title={p.online === false ? "Cihaz çevrimdışı" : p.address !== undefined ? "2 sn güvenli pompa testi" : "Güvenli 2 mL test dozu uygula"}
+                      disabled={!p.calibrated || p.online === false || p.dailyUsedMl + 2 > p.dailyLimitMl || data.estopActive || emptyStock}
+                      title={
+                        !p.calibrated
+                          ? "Önce Yerel Cihazlar sekmesinden bu kanalın akış kalibrasyonunu yapın"
+                          : p.online === false
+                            ? "Cihaz çevrimdışı"
+                            : p.address !== undefined
+                              ? "2 sn güvenli pompa testi"
+                              : "Güvenli 2 mL test dozu uygula"
+                      }
                     >
                       <Play size={11} /> {p.address !== undefined ? "Test (2 sn)" : "+2 mL"}
                     </button>
-                    <button
-                      className="btn btn-sm"
-                      disabled={p.online === false}
-                      onClick={() => {
-                        setCalPump(p);
-                        setC1(false);
-                        setC2(false);
-                        setC3(false);
-                        setCalToken(null);
-                        setCalSeconds("10");
-                        setCalSpeed("80");
-                        setMeasuredMl("10.0");
-                      }}
-                    >
-                      <Sliders size={12} /> Kalibre Et
-                    </button>
+                    {!p.calibrated && onNavigateLocal && (
+                      <button
+                        className="btn btn-sm btn-primary"
+                        onClick={onNavigateLocal}
+                        title="Fiziksel akış (mL/sn) kalibrasyonunu Yerel Cihazlar sekmesinde yapın"
+                      >
+                        <Sliders size={12} /> Yerel Cihazlar'da Kalibre Et
+                      </button>
+                    )}
                   </div>
                 </div>
 
@@ -567,82 +557,6 @@ export function DosingView({
           })
         )}
       </div>
-
-      {/* Pump Calibration Modal */}
-      <ActionModal
-        open={calPump !== null}
-        title={calPump ? `Pompa Kalibrasyonu · ${calPump.nutrientName}` : "Kalibrasyon"}
-        subtitle="Fiziksel dozaj güvenliği için 3 ön koşulun da işaretlenmesi zorunludur."
-        onClose={() => setCalPump(null)}
-      >
-        <div style={{ display: "grid", gap: 10, fontSize: 13 }}>
-          <label style={{ display: "flex", gap: 8, alignItems: "center" }}>
-            <input type="checkbox" checked={c1} onChange={(e) => setC1(e.target.checked)} />
-            Hortumda yalnızca temiz su var (besin şişesi bağlı değil)
-          </label>
-          <label style={{ display: "flex", gap: 8, alignItems: "center" }}>
-            <input type="checkbox" checked={c2} onChange={(e) => setC2(e.target.checked)} />
-            Hortum havasız ve sıvı ile tamamen dolu (primed)
-          </label>
-          <label style={{ display: "flex", gap: 8, alignItems: "center" }}>
-            <input type="checkbox" checked={c3} onChange={(e) => setC3(e.target.checked)} />
-            Çıkış ucu ayrı bir dereceli ölçüm kabına yönlendirildi
-          </label>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginTop: 4 }}>
-            <label style={{ display: "grid", gap: 5, fontSize: 12 }}>
-              Çalıştırma Süresi (sn)
-              <input className="input" type="number" min={2} max={30} value={calSeconds} onChange={(e) => setCalSeconds(e.target.value)} disabled={Boolean(calToken)} />
-            </label>
-            <label style={{ display: "grid", gap: 5, fontSize: 12 }}>
-              Motor Hızı (%)
-              <input className="input" type="number" min={20} max={100} value={calSpeed} onChange={(e) => setCalSpeed(e.target.value)} disabled={Boolean(calToken)} />
-            </label>
-          </div>
-          {calToken && (
-            <label style={{ display: "grid", gap: 5, fontSize: 12, marginTop: 4 }}>
-              Ölçülen Gerçek Hacim (mL)
-              <input className="input" value={measuredMl} onChange={(e) => setMeasuredMl(e.target.value)} />
-            </label>
-          )}
-        </div>
-        <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-          <button className="btn" onClick={() => setCalPump(null)}>İptal</button>
-          {!calToken ? (
-            <button
-              className="btn btn-primary"
-              disabled={!(c1 && c2 && c3) || calBusy}
-              onClick={async () => {
-                if (!calPump) return;
-                setCalBusy(true);
-                try {
-                  const tok = await onStartCalibration(calPump, Number(calSeconds) || 10, Number(calSpeed) || 80);
-                  if (tok) setCalToken(tok);
-                } finally {
-                  setCalBusy(false);
-                }
-              }}
-            >
-              {calBusy ? "Pompa Çalışıyor..." : "1. Pompayı Çalıştır (Ölçüm)"}
-            </button>
-          ) : (
-            <button
-              className="btn btn-primary"
-              disabled={calBusy}
-              onClick={async () => {
-                setCalBusy(true);
-                try {
-                  await onCompleteCalibration(calToken, Number(measuredMl) || 10);
-                  setCalPump(null);
-                } finally {
-                  setCalBusy(false);
-                }
-              }}
-            >
-              2. Kalibrasyonu Kaydet
-            </button>
-          )}
-        </div>
-      </ActionModal>
 
       {/* Channel Stock & Daily Limit Modal */}
       <ActionModal
