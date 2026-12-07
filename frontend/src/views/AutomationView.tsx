@@ -1,5 +1,15 @@
 import { useState } from "react";
-import { AlertOctagon, Plus, ShieldCheck, Sparkles, Sun, Trash2 } from "lucide-react";
+import {
+  AlertOctagon,
+  Droplets,
+  Plus,
+  RotateCcw,
+  ShieldCheck,
+  Sparkles,
+  Sun,
+  Thermometer,
+  Trash2,
+} from "lucide-react";
 import type { GrowOsState } from "../types";
 import { ActionModal } from "../components/ActionModal";
 
@@ -31,181 +41,342 @@ export function AutomationView({
   const [onTime, setOnTime] = useState(ls?.onTime || "06:00");
   const [photoHours, setPhotoHours] = useState(String(ls?.photoperiodHours ?? 18));
   const [useProfPhoto, setUseProfPhoto] = useState(ls?.useProfilePhotoperiod ?? true);
+  const [selectedLightIds, setSelectedLightIds] = useState<string[]>([]);
+
+  const lightCapableSwitches = data.switches.filter(
+    (s) =>
+      String(s.channelId || "").startsWith("light:") ||
+      s.role === "light_dimmer" ||
+      s.role === "light_power" ||
+      s.name.toLowerCase().includes("ışık") ||
+      s.name.toLowerCase().includes("isik") ||
+      s.name.toLowerCase().includes("led")
+  );
+  const allCandidateLights = lightCapableSwitches.length > 0 ? lightCapableSwitches : data.switches;
+
+  const openLightScheduleModal = () => {
+    setOnTime(ls?.onTime || "06:00");
+    setPhotoHours(String(ls?.photoperiodHours ?? 18));
+    setUseProfPhoto(ls?.useProfilePhotoperiod ?? true);
+    const savedIds = ls?.lightDeviceIds || [];
+    if (savedIds.length > 0) {
+      setSelectedLightIds(savedIds);
+    } else {
+      setSelectedLightIds(lightCapableSwitches.map((s) => s.id));
+    }
+    setLsOpen(true);
+  };
+
+  const lightingOn = Boolean(data.automationConfig?.lightingEnabled);
+  const climateOn = Boolean(data.automationConfig?.climateEnabled);
+  const dosingOn = Boolean(data.automationConfig?.dosingEnabled);
+  const faultLocked = Boolean(data.automationConfig?.faultLocked);
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
-      <div
-        className="card"
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          flexWrap: "wrap",
-          gap: 14,
-        }}
-      >
-        <div>
-          <h2 style={{ margin: 0, fontSize: 17, display: "flex", alignItems: "center", gap: 8 }}>
-            <ShieldCheck size={18} style={{ color: "var(--accent-green)" }} />
-            Otonom Motor & Güvenlik Kilitleri
-          </h2>
-          <p style={{ margin: "4px 0 0", fontSize: 12.5, color: "var(--text-secondary)" }}>
-            Harici ortam sensörü doğrulaması olmadan iklim/VPD kuralları, 3 aşamalı kalibrasyon ve günlük limit
-            olmadan dozaj pompaları çalışmaz.
-          </p>
+    <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+      {/* Ana Otonom Şalter + E-STOP + Alt Sistem Anahtarları */}
+      <div className="card" style={{ display: "grid", gap: 14 }}>
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            flexWrap: "wrap",
+            gap: 14,
+          }}
+        >
+          <div>
+            <h2 style={{ margin: 0, fontSize: 16.5, display: "flex", alignItems: "center", gap: 8 }}>
+              <ShieldCheck size={18} style={{ color: "var(--accent-green)" }} />
+              Otonom Motor &amp; Alt Sistem Şalterleri
+            </h2>
+            <p style={{ margin: "4px 0 0", fontSize: 12.5, color: "var(--text-secondary)" }}>
+              Ana motoru tek tuşla başlatabilir veya Işık, İklim ve RDWC Dozaj katmanlarını birbirinden bağımsız yönetebilirsiniz.
+            </p>
+          </div>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            {data.estopActive && (
+              <button
+                className="btn btn-sm"
+                onClick={() => onSaveAutomationConfig({ clear_estop: true })}
+                title="Acil durdurma kilidini kaldır"
+              >
+                <RotateCcw size={13} /> E-STOP Kilidini Kaldır
+              </button>
+            )}
+            <button
+              className={`btn ${data.engineEnabled ? "btn-primary" : ""}`}
+              onClick={onToggleEngine}
+              disabled={!data.coverage.has_minimum_external || data.estopActive}
+              title={
+                data.estopActive
+                  ? "Önce E-STOP kilidini kaldırın"
+                  : !data.coverage.has_minimum_external
+                    ? "Önce en az 1 harici ortam sensörü bağlayın"
+                    : ""
+              }
+            >
+              {data.engineEnabled ? "Otonom Motor: Aktif" : "Otonom Motoru Başlat"}
+            </button>
+            <button className="btn btn-estop" onClick={onTriggerEstop}>
+              <AlertOctagon size={14} /> E-STOP
+            </button>
+          </div>
         </div>
-        <div style={{ display: "flex", gap: 10 }}>
-          <button
-            className={`btn ${data.engineEnabled ? "btn-primary" : ""}`}
-            onClick={onToggleEngine}
-            disabled={!data.coverage.has_minimum_external}
-            title={!data.coverage.has_minimum_external ? "Önce en az 1 harici ortam sensörü bağlayın" : ""}
+
+        {/* 3 Bağımsız Modül Şalteri */}
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))",
+            gap: 10,
+            paddingTop: 12,
+            borderTop: "1px solid var(--border-subtle)",
+          }}
+        >
+          <div
+            style={{
+              padding: "12px 14px",
+              borderRadius: 10,
+              background: "var(--bg-elevated)",
+              border: lightingOn ? "1px solid rgba(52, 211, 153, 0.45)" : "1px solid var(--border-subtle)",
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              gap: 10,
+            }}
           >
-            {data.engineEnabled ? "Otonom Motor: Aktif" : "Otonom Motoru Başlat"}
-          </button>
-          <button className="btn btn-estop" onClick={onTriggerEstop}>
-            <AlertOctagon size={14} /> E-STOP
-          </button>
+            <div>
+              <div style={{ display: "flex", alignItems: "center", gap: 6, fontWeight: 600, fontSize: 13 }}>
+                <Sun size={14} style={{ color: "var(--accent-green)" }} />
+                <span>Işık &amp; Dimmer Otomasyonu</span>
+              </div>
+              <div style={{ fontSize: 11.5, color: "var(--text-muted)", marginTop: 2 }}>
+                {ls?.lightDeviceIds && ls.lightDeviceIds.length > 0
+                  ? `${ls.lightDeviceIds.length} seçili ışık kanalı`
+                  : `${lightCapableSwitches.length} otomatik algılanan ışık`}
+              </div>
+            </div>
+            <button
+              className={`btn btn-sm ${lightingOn ? "btn-primary" : ""}`}
+              disabled={data.estopActive}
+              onClick={() =>
+                onSaveAutomationConfig({
+                  lighting_enabled: !lightingOn,
+                  ...(!lightingOn ? { engine_enabled: true } : {}),
+                })
+              }
+            >
+              {lightingOn ? "Açık" : "Kapalı"}
+            </button>
+          </div>
+
+          <div
+            style={{
+              padding: "12px 14px",
+              borderRadius: 10,
+              background: "var(--bg-elevated)",
+              border: climateOn ? "1px solid rgba(52, 211, 153, 0.45)" : "1px solid var(--border-subtle)",
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              gap: 10,
+            }}
+          >
+            <div>
+              <div style={{ display: "flex", alignItems: "center", gap: 6, fontWeight: 600, fontSize: 13 }}>
+                <Thermometer size={14} style={{ color: "var(--accent-amber)" }} />
+                <span>İklim &amp; Setpoint Senkronu</span>
+              </div>
+              <div style={{ fontSize: 11.5, color: "var(--text-muted)", marginTop: 2 }}>
+                Gündüz/gece klima (°C), Dreo (%RH) &amp; {data.rules.length} kural
+              </div>
+            </div>
+            <button
+              className={`btn btn-sm ${climateOn ? "btn-primary" : ""}`}
+              disabled={data.estopActive || !data.coverage.has_minimum_external}
+              onClick={() =>
+                onSaveAutomationConfig({
+                  climate_enabled: !climateOn,
+                  ...(!climateOn ? { engine_enabled: true } : {}),
+                })
+              }
+            >
+              {climateOn ? "Açık" : "Kapalı"}
+            </button>
+          </div>
+
+          <div
+            style={{
+              padding: "12px 14px",
+              borderRadius: 10,
+              background: "var(--bg-elevated)",
+              border: dosingOn ? "1px solid rgba(52, 211, 153, 0.45)" : "1px solid var(--border-subtle)",
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              gap: 10,
+            }}
+          >
+            <div>
+              <div style={{ display: "flex", alignItems: "center", gap: 6, fontWeight: 600, fontSize: 13 }}>
+                <Droplets size={14} style={{ color: "var(--accent-cyan)" }} />
+                <span>RDWC pH / EC Dozaj</span>
+              </div>
+              <div style={{ fontSize: 11.5, color: "var(--text-muted)", marginTop: 2 }}>
+                {faultLocked
+                  ? "Güvenlik kilidinde (Dozaj sekmesinden inceleyin)"
+                  : `${data.pumps.filter((p) => p.calibrated && p.fluidId && p.fluidId !== "unassigned").length}/${data.pumps.length} kanal dozaja hazır`}
+              </div>
+            </div>
+            <button
+              className={`btn btn-sm ${dosingOn ? "btn-primary" : ""}`}
+              disabled={data.estopActive || faultLocked}
+              onClick={() =>
+                onSaveAutomationConfig({
+                  dosing_enabled: !dosingOn,
+                  ...(!dosingOn ? { engine_enabled: true } : {}),
+                })
+              }
+            >
+              {dosingOn ? "Açık" : "Kapalı"}
+            </button>
+          </div>
         </div>
       </div>
 
+      {/* Işık Takvimi & İklim Histerezis Kuralları */}
       <div className="card">
         <div className="card-head" style={{ flexWrap: "wrap", gap: 8 }}>
-            <h3>
-              <Sun size={16} />
-              Işık &amp; İklim Histerezis Kuralları
-            </h3>
-            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
-              <button
-                className="btn btn-sm"
-                onClick={() => {
-                  setOnTime(ls?.onTime || "06:00");
-                  setPhotoHours(String(ls?.photoperiodHours ?? 18));
-                  setUseProfPhoto(ls?.useProfilePhotoperiod ?? true);
-                  setLsOpen(true);
-                }}
-              >
-                {data.photoperiodText}
-              </button>
-              <button
-                className="btn btn-sm"
-                onClick={() => {
-                  const existing = Array.isArray(data.automationConfig?.rawRules)
-                    ? [...data.automationConfig.rawRules]
-                    : [];
-                  const humMetric = data.metrics.find((m) => m.key === "humidity");
-                  const tempMetric = data.metrics.find((m) => m.key === "air_temperature");
-                  const targetHum = Number(humMetric?.target_ideal ?? 58);
-                  const targetTemp = Number(tempMetric?.target_ideal ?? 25);
+          <h3>
+            <Sun size={16} />
+            Işık Takvimi &amp; İklim Histerezis Kuralları
+          </h3>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+            <button className="btn btn-sm" onClick={openLightScheduleModal}>
+              <Sun size={12} /> Işık &amp; Dimmer Cihazları ({data.photoperiodText})
+            </button>
+            <button
+              className="btn btn-sm"
+              onClick={() => {
+                const existing = Array.isArray(data.automationConfig?.rawRules)
+                  ? [...data.automationConfig.rawRules]
+                  : [];
+                const humMetric = data.metrics.find((m) => m.key === "humidity");
+                const tempMetric = data.metrics.find((m) => m.key === "air_temperature");
+                const targetHum = Number(humMetric?.target_ideal ?? 58);
+                const targetTemp = Number(tempMetric?.target_ideal ?? 25);
 
-                  const humSwitch = data.switches.find(
-                    (s) =>
-                      s.role === "humidifier" ||
-                      s.name.toLowerCase().includes("nem") ||
-                      s.name.toLowerCase().includes("dreo")
-                  );
-                  const acSwitch = data.switches.find(
-                    (s) =>
-                      s.name.toLowerCase().includes("klima") ||
-                      s.name.toLowerCase().includes("baymak") ||
-                      s.name.toLowerCase().includes("ac")
-                  );
+                const humSwitch = data.switches.find(
+                  (s) =>
+                    s.adapter.toLowerCase() === "dreo" ||
+                    s.role === "humidifier" ||
+                    s.name.toLowerCase().includes("nem") ||
+                    s.name.toLowerCase().includes("dreo")
+                );
+                const acSwitch = data.switches.find(
+                  (s) =>
+                    s.adapter.toLowerCase() === "acfreedom" ||
+                    s.name.toLowerCase().includes("klima") ||
+                    s.name.toLowerCase().includes("baymak") ||
+                    s.name.toLowerCase().includes("ac")
+                );
 
-                  const generated: any[] = [];
-                  if (humSwitch && !existing.some((r: any) => r.target_device_id === humSwitch.id)) {
-                    generated.push({
-                      id: `rule_hum_${Date.now()}`,
-                      name: `${humSwitch.name} · Profil Nem Kontrolü`,
-                      enabled: true,
-                      source_metric: "humidity",
-                      mode: "below_on",
-                      on_threshold: Math.max(20, Number((targetHum - 3).toFixed(1))),
-                      off_threshold: Math.min(90, Number((targetHum + 2).toFixed(1))),
-                      target_device_id: humSwitch.id,
-                      target_channel_id: humSwitch.channelId || "switch",
-                      min_dwell_seconds: 60,
-                      fail_safe: "off",
-                      respect_photoperiod: "always",
-                    });
-                  }
-                  if (acSwitch && !existing.some((r: any) => r.target_device_id === acSwitch.id)) {
-                    generated.push({
-                      id: `rule_temp_${Date.now() + 1}`,
-                      name: `${acSwitch.name} · Profil Sıcaklık Kontrolü`,
-                      enabled: true,
-                      source_metric: "air_temperature",
-                      mode: "above_on",
-                      on_threshold: Number((targetTemp + 1.5).toFixed(1)),
-                      off_threshold: Number((targetTemp - 0.5).toFixed(1)),
-                      target_device_id: acSwitch.id,
-                      target_channel_id: acSwitch.channelId || "switch",
-                      min_dwell_seconds: 120,
-                      fail_safe: "off",
-                      respect_photoperiod: "always",
-                    });
-                  }
-                  if (generated.length > 0) {
-                    onSaveAutomationConfig({ climate_rules: [...existing, ...generated] });
-                  }
-                }}
-                title="Aktif profil hedeflerine göre nemlendirici ve klima kurallarını otomatik oluştur"
-              >
-                <Sparkles size={12} /> Profilden Oluştur
-              </button>
-              <button
-                className="btn btn-sm btn-primary"
-                onClick={() => {
-                  setRTargetDev(data.switches[0]?.id || "");
-                  setRuleOpen(true);
-                }}
-              >
-                <Plus size={12} /> Kural Ekle
-              </button>
-            </div>
+                const generated: any[] = [];
+                if (humSwitch && !existing.some((r: any) => r.target_device_id === humSwitch.id)) {
+                  generated.push({
+                    id: `rule_hum_${Date.now()}`,
+                    name: `${humSwitch.name} · Profil Nem Kontrolü`,
+                    enabled: true,
+                    source_metric: "humidity",
+                    mode: "below_on",
+                    on_threshold: Math.max(20, Number((targetHum - 3).toFixed(1))),
+                    off_threshold: Math.min(90, Number((targetHum + 2).toFixed(1))),
+                    target_device_id: humSwitch.id,
+                    target_channel_id: humSwitch.channelId || "power",
+                    min_dwell_seconds: 60,
+                    fail_safe: "off",
+                    respect_photoperiod: "always",
+                  });
+                }
+                if (acSwitch && !existing.some((r: any) => r.target_device_id === acSwitch.id)) {
+                  generated.push({
+                    id: `rule_temp_${Date.now() + 1}`,
+                    name: `${acSwitch.name} · Profil Sıcaklık Kontrolü`,
+                    enabled: true,
+                    source_metric: "air_temperature",
+                    mode: "above_on",
+                    on_threshold: Number((targetTemp + 1.5).toFixed(1)),
+                    off_threshold: Number((targetTemp - 0.5).toFixed(1)),
+                    target_device_id: acSwitch.id,
+                    target_channel_id: acSwitch.channelId || "power",
+                    min_dwell_seconds: 120,
+                    fail_safe: "off",
+                    respect_photoperiod: "always",
+                  });
+                }
+                if (generated.length > 0) {
+                  onSaveAutomationConfig({ climate_rules: [...existing, ...generated] });
+                }
+              }}
+              title="Aktif profil hedeflerine göre Dreo nemlendirici ve Baymak klima kurallarını otomatik oluştur"
+            >
+              <Sparkles size={12} /> Profilden İklim Kuralları Oluştur
+            </button>
+            <button
+              className="btn btn-sm btn-primary"
+              onClick={() => {
+                setRTargetDev(data.switches[0]?.id || "");
+                setRuleOpen(true);
+              }}
+            >
+              <Plus size={12} /> Kural Ekle
+            </button>
           </div>
-          {!data.hasActiveCycle ? (
-            <p style={{ color: "var(--text-muted)", fontSize: 13 }}>
-              Aktif yetiştirme profili bekleniyor. <strong>Yetiştirme → + Döngü Başlat</strong> ile profil seçtiğinizde ışık, iklim ve dozaj hedefleri profilden otomatik gelir.
-            </p>
-          ) : data.rules.length === 0 ? (
-            <p style={{ color: "var(--text-muted)", fontSize: 13 }}>
-              Henüz iklim/VPD histerezis kuralı tanımlanmamış. "Kural Ekle" ile nemlendirici, klima veya fan kuralı ekleyebilirsiniz.
-            </p>
-          ) : (
-            data.rules.map((r) => (
-              <div key={r.id} className="list-row">
-                <div>
-                  <strong style={{ fontSize: 13.5 }}>{r.title}</strong>
-                  <div style={{ fontSize: 12, color: "var(--text-muted)" }}>{r.detail}</div>
-                </div>
-                <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                  <span className={`pill ${r.enabled ? "ok" : ""}`}>{r.badge}</span>
-                  <button
-                    className={`btn btn-sm ${r.enabled ? "btn-primary" : ""}`}
-                    onClick={() => onToggleRule(r.id)}
-                  >
-                    {r.enabled ? "Açık" : "Kapalı"}
-                  </button>
-                  <button
-                    className="btn btn-sm"
-                    style={{ color: "var(--accent-red)" }}
-                    onClick={() => {
-                      const next = (data.automationConfig?.rawRules || []).filter((item: any) => item.id !== r.id);
-                      onSaveAutomationConfig({ climate_rules: next });
-                    }}
-                  >
-                    <Trash2 size={12} />
-                  </button>
-                </div>
+        </div>
+        {!data.hasActiveCycle && data.rules.length === 0 ? (
+          <p style={{ color: "var(--text-muted)", fontSize: 13 }}>
+            Aktif yetiştirme döngüsü başlatıldığında ışık fotoperiyodu, dimmer % rampası ve gündüz/gece klima-nem hedefleri profilden otomatik okunur. İsterseniz manuel histerezis kuralı da ekleyebilirsiniz.
+          </p>
+        ) : data.rules.length === 0 ? (
+          <p style={{ color: "var(--text-muted)", fontSize: 13 }}>
+            Henüz anahtar bazlı iklim histerezis kuralı yok. Yukarıdan <strong>Profilden İklim Kuralları Oluştur</strong> veya <strong>Kural Ekle</strong> ile anında oluşturabilirsiniz.
+          </p>
+        ) : (
+          data.rules.map((r) => (
+            <div key={r.id} className="list-row">
+              <div>
+                <strong style={{ fontSize: 13.5 }}>{r.title}</strong>
+                <div style={{ fontSize: 12, color: "var(--text-muted)" }}>{r.detail}</div>
               </div>
-            ))
-          )}
+              <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                <span className={`pill ${r.enabled ? "ok" : ""}`}>{r.badge}</span>
+                <button
+                  className={`btn btn-sm ${r.enabled ? "btn-primary" : ""}`}
+                  onClick={() => onToggleRule(r.id)}
+                >
+                  {r.enabled ? "Açık" : "Kapalı"}
+                </button>
+                <button
+                  className="btn btn-sm"
+                  style={{ color: "var(--accent-red)" }}
+                  onClick={() => {
+                    const next = (data.automationConfig?.rawRules || []).filter((item: any) => item.id !== r.id);
+                    onSaveAutomationConfig({ climate_rules: next });
+                  }}
+                >
+                  <Trash2 size={12} />
+                </button>
+              </div>
+            </div>
+          ))
+        )}
       </div>
 
       <ActionModal
         open={ruleOpen}
-        title="Yeni İklim / VPD Histerezis Kuralı"
-        subtitle="Harici sensör eşiğine göre anahtar / aktüatör otomatik açılıp kapatılır."
+        title="Yeni İklim / VPD / Su Histerezis Kuralı"
+        subtitle="Harici sensör eşiğine göre klima, nemlendirici, egzoz fanı veya su soğutucu (chiller) otomatik açılıp kapatılır."
         onClose={() => setRuleOpen(false)}
       >
         <label style={{ display: "grid", gap: 5, fontSize: 12 }}>
@@ -246,13 +417,15 @@ export function AutomationView({
           <select className="input" value={rTargetDev} onChange={(e) => setRTargetDev(e.target.value)}>
             {data.switches.map((sw) => (
               <option key={sw.id} value={sw.id}>
-                {sw.name} ({sw.role})
+                {sw.name} ({sw.adapter})
               </option>
             ))}
           </select>
         </label>
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-          <button className="btn" onClick={() => setRuleOpen(false)}>İptal</button>
+          <button className="btn" onClick={() => setRuleOpen(false)}>
+            İptal
+          </button>
           <button
             className="btn btn-primary"
             disabled={!rTargetDev || !rName.trim()}
@@ -285,26 +458,95 @@ export function AutomationView({
 
       <ActionModal
         open={lsOpen}
-        title="Işık Takvimi Ayarları"
-        subtitle="Günlük ışık açılış saatini ve fotoperiyot kaynağını ayarlayın."
+        title="Işık Takvimi & Dimmer Cihaz Eşleştirmesi"
+        subtitle="Günlük ışık açılış saatini ve otonom sürülecek Shelly / LED dimmer cihazlarını seçin."
         onClose={() => setLsOpen(false)}
       >
         <label style={{ display: "grid", gap: 5, fontSize: 12 }}>
-          Açılış Saati (SS:DD)
+          Işık Açılış Saati (SS:DD)
           <input className="input" type="time" value={onTime} onChange={(e) => setOnTime(e.target.value)} />
         </label>
         <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13 }}>
           <input type="checkbox" checked={useProfPhoto} onChange={(e) => setUseProfPhoto(e.target.checked)} />
-          Aktif profilin fotoperiyot saatini kullan
+          Aktif yetiştirme profilinin fotoperiyot saatini kullan
         </label>
         {!useProfPhoto && (
           <label style={{ display: "grid", gap: 5, fontSize: 12 }}>
-            Işık Süresi (Saat)
-            <input className="input" type="number" min={0} max={24} step={0.5} value={photoHours} onChange={(e) => setPhotoHours(e.target.value)} />
+            Sabit Işık Süresi (Saat)
+            <input
+              className="input"
+              type="number"
+              min={0}
+              max={24}
+              step={0.5}
+              value={photoHours}
+              onChange={(e) => setPhotoHours(e.target.value)}
+            />
           </label>
         )}
+
+        <div style={{ display: "grid", gap: 6 }}>
+          <span style={{ fontSize: 12, color: "var(--text-secondary)", fontWeight: 600 }}>
+            Otonom Sürülecek Işık / Dimmer Cihazları ({selectedLightIds.length} seçili)
+          </span>
+          <div
+            style={{
+              display: "grid",
+              gap: 6,
+              maxHeight: 200,
+              overflowY: "auto",
+              padding: "8px 10px",
+              borderRadius: 8,
+              background: "var(--bg-elevated)",
+              border: "1px solid var(--border-subtle)",
+            }}
+          >
+            {allCandidateLights.length === 0 ? (
+              <span style={{ fontSize: 12, color: "var(--text-muted)" }}>
+                Henüz kayıtlı anahtar/dimmer cihazı yok.
+              </span>
+            ) : (
+              allCandidateLights.map((sw) => {
+                const checked = selectedLightIds.includes(sw.id);
+                return (
+                  <label
+                    key={sw.id}
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      gap: 8,
+                      fontSize: 12.5,
+                      cursor: "pointer",
+                    }}
+                  >
+                    <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={(e) => {
+                          setSelectedLightIds((prev) =>
+                            e.target.checked ? [...prev, sw.id] : prev.filter((id) => id !== sw.id)
+                          );
+                        }}
+                      />
+                      <strong>{sw.name}</strong>
+                    </span>
+                    <span style={{ fontSize: 11, color: "var(--text-muted)" }}>
+                      {sw.adapter}
+                      {typeof sw.level === "number" ? ` · %${sw.level}` : ""}
+                    </span>
+                  </label>
+                );
+              })
+            )}
+          </div>
+        </div>
+
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-          <button className="btn" onClick={() => setLsOpen(false)}>İptal</button>
+          <button className="btn" onClick={() => setLsOpen(false)}>
+            İptal
+          </button>
           <button
             className="btn btn-primary"
             onClick={() => {
@@ -314,12 +556,13 @@ export function AutomationView({
                   use_profile_photoperiod: useProfPhoto,
                   photoperiod_hours: Number(photoHours) || 18,
                   manual_override_minutes: ls?.manualOverrideMinutes ?? 15,
+                  light_device_ids: selectedLightIds,
                 },
               });
               setLsOpen(false);
             }}
           >
-            Takvimi Kaydet
+            Takvimi &amp; Cihazları Kaydet
           </button>
         </div>
       </ActionModal>

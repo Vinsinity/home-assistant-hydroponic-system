@@ -585,3 +585,54 @@ def test_master_profile_linear_ramp_dimmer_and_climate_setpoints(tmp_path, monke
     assert night_map["ac_unit"]["target_temperature"] == 19.8
 
 
+def test_multi_shelly_light_autodiscovery_and_engine_sync(tmp_path, monkeypatch):
+    service = _setup_service(tmp_path)
+    service.start_cultivation({
+        "name": "Multi Light Run",
+        "plant_species": "Cannabis",
+        "growth_type": "photoperiod",
+        "grow_profile_id": "photoperiod_18_12",
+        "initial_stage": "veg",
+        "start_date": "2026-11-20",
+    })
+
+    # Area light has empty device_id (just like default setup), while 4 Shelly lights are enrolled
+    state = service.store.load_state()
+    area_id = state["tracking"]["single_area_id"]
+    state["tracking"]["areas"][area_id]["lights"] = [{"id": "l0", "model": "LM301h", "device_id": ""}]
+    state["device_registry"]["devices"] = {
+        f"shelly_light_{i}": {
+            "id": f"shelly_light_{i}",
+            "name": f"Shelly Işık {i}",
+            "adapter": "shelly",
+            "connection_id": "c_shelly",
+            "status": "enrolled",
+        }
+        for i in range(1, 5)
+    }
+    service.store.save_state(state)
+
+    switched = []
+    dimmed = []
+    monkeypatch.setattr(service.connections, "get", lambda cid: {"id": cid})
+    monkeypatch.setattr("growasist.automation.set_switch", lambda dev, conn, ch, val: switched.append((dev["id"], ch, val)))
+    monkeypatch.setattr("growasist.automation.set_control", lambda dev, conn, vals: dimmed.append((dev["id"], vals)))
+    monkeypatch.setattr(service.monitoring, "_poll_network", lambda dev: [])
+
+    # Toggling lighting_enabled=True without explicit engine_enabled automatically arms engine_enabled!
+    cfg = update_automation_config(service, {"lighting_enabled": True})
+    assert cfg["engine_enabled"] is True
+
+    readings = []
+    for i in range(1, 5):
+        readings.append({"device_id": f"shelly_light_{i}", "channel_id": "light:0", "kind": "switch", "controllable": True, "value": False, "quality": "valid"})
+        readings.append({"device_id": f"shelly_light_{i}", "channel_id": "light:0.brightness", "kind": "sensor", "value": 3, "quality": "valid"})
+
+    t_day = datetime(2026, 11, 25, 9, 0, tzinfo=timezone.utc)  # 12:00 Istanbul -> day
+    evaluate_automation(service, readings, t_day)
+    assert len(switched) == 4
+    assert len(dimmed) == 4
+    assert {d[0] for d in dimmed} == {"shelly_light_1", "shelly_light_2", "shelly_light_3", "shelly_light_4"}
+
+
+

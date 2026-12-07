@@ -933,12 +933,18 @@ export function App() {
               onToggleEngine={async () => {
                 const next = !state.engineEnabled;
                 try {
+                  const canDose = !state.automationConfig?.faultLocked;
                   await apiPost(
                     "/api/v1/automation/config",
-                    { lighting_enabled: next, climate_enabled: next, dosing_enabled: next },
+                    {
+                      engine_enabled: next,
+                      lighting_enabled: next,
+                      climate_enabled: next,
+                      ...(next ? (canDose ? { dosing_enabled: true } : {}) : { dosing_enabled: false }),
+                    },
                     token
                   );
-                  await refreshAutomation(token);
+                  await Promise.all([refreshAutomation(token), refreshCockpit(token)]);
                   showToast(next ? "Otonom motor başlatıldı." : "Otonom motor durduruldu.");
                 } catch (err: any) {
                   showToast(err?.message || "Otonom motor değiştirilemedi.");
@@ -947,7 +953,7 @@ export function App() {
               onSaveAutomationConfig={async (payload) => {
                 try {
                   await apiPost("/api/v1/automation/config", payload, token);
-                  await refreshAutomation(token);
+                  await Promise.all([refreshAutomation(token), refreshCockpit(token)]);
                   showToast("Otomasyon ayarları kaydedildi.");
                 } catch (err: any) {
                   showToast(err?.message || "Otomasyon ayarları kaydedilemedi.");
@@ -1508,11 +1514,16 @@ export function App() {
           {section === "area" && (
             <AreaSettingsView
               data={state}
+              token={token}
               onOpenOnboarding={() => setOnboardingOpen(true)}
-              onUpdateArea={async (name) => {
-                await apiPost("/api/v1/settings/growing-area", { name }, token).catch(() => {});
-                await refreshCockpit(token);
-                showToast("Alan ayarları kaydedildi.");
+              onUpdateArea={async (areaPayload) => {
+                try {
+                  await apiPost("/api/v1/settings/growing-area", areaPayload, token);
+                  await refreshCockpit(token);
+                  showToast("Alan ölçüleri ve tank çalışma hacmi kaydedildi.");
+                } catch (err: any) {
+                  showToast(err?.message || "Alan ayarları kaydedilemedi.");
+                }
               }}
               onExportBackup={() => {
                 const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
@@ -1522,7 +1533,8 @@ export function App() {
                 a.click();
                 showToast("JSON yedek dosyası indirildi.");
               }}
-              />
+              onShowToast={showToast}
+            />
           )}
           {section === "users" && (
             <UsersView token={token} currentUser={currentUser} />

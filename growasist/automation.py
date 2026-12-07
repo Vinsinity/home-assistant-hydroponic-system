@@ -146,11 +146,19 @@ def update_automation_config(service, payload: dict[str, Any]) -> dict[str, Any]
                     raise ValueError
             except (ValueError, TypeError):
                 raise ValueError("Açılış saati SS:DD biçiminde olmalı (örn. 06:00)") from None
+            existing_ls = auto.get("light_schedule") if isinstance(auto.get("light_schedule"), dict) else {}
+            raw_lids = ls.get("light_device_ids", existing_ls.get("light_device_ids", []))
+            light_device_ids = [
+                str(item).strip()[:120]
+                for item in (raw_lids if isinstance(raw_lids, list) else [])
+                if str(item).strip()
+            ][:32]
             auto["light_schedule"] = {
                 "on_time": f"{h_i:02d}:{m_i:02d}",
-                "use_profile_photoperiod": bool(ls.get("use_profile_photoperiod", True)),
-                "photoperiod_hours": round(_finite(ls.get("photoperiod_hours", 18.0), "Işık süresi", 0, 24), 2),
-                "manual_override_minutes": int(round(_finite(ls.get("manual_override_minutes", 15), "Manuel bekleme", 0, 240))),
+                "use_profile_photoperiod": bool(ls.get("use_profile_photoperiod", existing_ls.get("use_profile_photoperiod", True))),
+                "photoperiod_hours": round(_finite(ls.get("photoperiod_hours", existing_ls.get("photoperiod_hours", 18.0)), "Işık süresi", 0, 24), 2),
+                "manual_override_minutes": int(round(_finite(ls.get("manual_override_minutes", existing_ls.get("manual_override_minutes", 15)), "Manuel bekleme", 0, 240))),
+                "light_device_ids": light_device_ids,
             }
 
         if "climate_rules" in payload:
@@ -204,9 +212,16 @@ def update_automation_config(service, payload: dict[str, Any]) -> dict[str, Any]
             if flag in payload:
                 auto[flag] = bool(payload[flag])
 
+        any_sub_enabled = bool(
+            auto.get("lighting_enabled")
+            or auto.get("climate_enabled")
+            or auto.get("dosing_enabled")
+        )
         engine_enabled = bool(state.get("engine_enabled", False))
         if "engine_enabled" in payload:
             engine_enabled = bool(payload["engine_enabled"])
+        elif any(flag in payload for flag in ("lighting_enabled", "climate_enabled", "dosing_enabled")):
+            engine_enabled = any_sub_enabled
         if engine_enabled and auto.get("emergency_stopped"):
             raise ValueError("Acil durdurma etkin; önce acil durdurmayı temizleyin")
         if auto.get("dosing_enabled") and auto.get("fault_locked"):
@@ -642,8 +657,31 @@ def evaluate_automation(service, readings: list[dict[str, Any]], now_utc: dateti
                 if stage_now and prof_pol.get("auto_dimmer_control", False)
                 else None
             )
-            for light in area.get("lights", []):
-                dev_id = str(light.get("device_id") or "")
+            ls_cfg = auto.get("light_schedule") if isinstance(auto.get("light_schedule"), dict) else {}
+            explicit_lids = [str(x).strip() for x in (ls_cfg.get("light_device_ids") or []) if str(x).strip()]
+            area_lids = [str(l.get("device_id") or "").strip() for l in area.get("lights", []) if isinstance(l, dict) and str(l.get("device_id") or "").strip()]
+            if explicit_lids:
+                candidate_light_ids = list(dict.fromkeys(explicit_lids))
+            elif area_lids:
+                candidate_light_ids = list(dict.fromkeys(area_lids))
+            else:
+                # Auto-discover enrolled light controllers (role light_* or controllable light:* channel)
+                light_ch_devs = {
+                    str(r.get("device_id") or "")
+                    for r in readings
+                    if r.get("kind") == "switch"
+                    and r.get("controllable")
+                    and str(r.get("channel_id") or "").startswith("light:")
+                }
+                candidate_light_ids = [
+                    did
+                    for did, dv in devices.items()
+                    if isinstance(dv, dict)
+                    and dv.get("status") == "enrolled"
+                    and (str(dv.get("role") or "").lower() in {"light_dimmer", "light_power"} or did in light_ch_devs)
+                ]
+
+            for dev_id in candidate_light_ids:
                 dev = devices.get(dev_id)
                 if not dev or not dev.get("connection_id"):
                     continue

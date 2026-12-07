@@ -299,6 +299,16 @@ export interface GrowOsState {
   areaName: string;
   dimensions: string;
   method: string;
+  areaConfig?: {
+    location: string;
+    timezone: string;
+    widthCm: number;
+    depthCm: number;
+    heightCm: number;
+    growingMethod: string;
+    growingMedium: string;
+    workingVolumeL: number;
+  };
   hasActiveCycle: boolean;
   cycleId?: string;
   cycleName: string;
@@ -348,6 +358,7 @@ export interface GrowOsState {
       useProfilePhotoperiod: boolean;
       photoperiodHours: number;
       manualOverrideMinutes: number;
+      lightDeviceIds?: string[];
     };
     rawRules: any[];
     dosingConfig: Record<string, any>;

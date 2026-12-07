@@ -90,18 +90,27 @@ def _area_and_cycle_header(state: dict[str, Any], targets: dict[str, Any] | None
         first_id = single_area_id if single_area_id in area_map else next(iter(area_map), "")
         area_obj = area_map.get(first_id, {}) if first_id else {}
 
+    single_env_id = str(tracking.get("single_environment_id") or area_obj.get("selected_environment_id") or "")
+    circuits_map = tracking.get("circuits") if isinstance(tracking.get("circuits"), dict) else {}
+    circuit_obj = circuits_map.get(single_env_id, {}) if single_env_id else {}
     dims = area_obj.get("dimensions") if isinstance(area_obj.get("dimensions"), dict) else {}
-    growing = area_obj.get("growing") if isinstance(area_obj.get("growing"), dict) else {}
+    growing = area_obj.get("growing") if isinstance(area_obj.get("growing"), dict) and area_obj.get("growing") else circuit_obj
+    w_cm = float(dims.get("width_cm") or area_obj.get("width_cm") or 150.0)
+    d_cm = float(dims.get("depth_cm") or area_obj.get("depth_cm") or 150.0)
+    h_cm = float(dims.get("height_cm") or area_obj.get("height_cm") or 200.0)
     if dims.get("width_cm"):
-        dimensions = f"{dims.get('width_cm')} × {dims.get('depth_cm')} × {dims.get('height_cm')} cm"
+        dimensions = f"{dims.get('width_cm'):g} × {dims.get('depth_cm'):g} × {dims.get('height_cm'):g} cm"
     elif area_obj.get("width_cm"):
         dimensions = f"{area_obj.get('width_cm')} × {area_obj.get('depth_cm')} × {area_obj.get('height_cm')} cm"
     else:
         dimensions = "Alan tanımlı"
 
+    g_method = str(growing.get("growing_method") or (state.get("system_profile") or {}).get("system", {}).get("growing_method") or "RDWC")
+    g_medium = str(growing.get("growing_medium") or "Expanded clay")
+    g_vol = float(growing.get("working_volume_l") or 0.0)
     if growing.get("growing_method"):
         vol = growing.get("working_volume_l")
-        method = f"{growing['growing_method']}{' · ' + str(vol) + ' L' if vol else ''}"
+        method = f"{growing['growing_method']}{' · ' + f'{float(vol):g}' + ' L' if vol else ''}"
     else:
         sys_prof = (state.get("system_profile") or {}).get("system") or {}
         method = str(area_obj.get("method") or sys_prof.get("growing_method") or "Standalone")
@@ -114,7 +123,7 @@ def _area_and_cycle_header(state: dict[str, Any], targets: dict[str, Any] | None
         if start_date:
             try:
                 d0 = date.fromisoformat(start_date[:10])
-                today = datetime.now(timezone.utc).date()
+                today = datetime.now(_area_timezone(state)).date()
                 computed_day = max(1, (today - d0).days + 1)
             except ValueError:
                 computed_day = 1
@@ -169,6 +178,16 @@ def _area_and_cycle_header(state: dict[str, Any], targets: dict[str, Any] | None
         "areaName": str(area_obj.get("name") or "Yetiştirme Alanı"),
         "dimensions": dimensions,
         "method": method,
+        "areaConfig": {
+            "location": str(area_obj.get("location") or ""),
+            "timezone": str(area_obj.get("timezone") or "Europe/Istanbul"),
+            "widthCm": w_cm,
+            "depthCm": d_cm,
+            "heightCm": h_cm,
+            "growingMethod": g_method,
+            "growingMedium": g_medium,
+            "workingVolumeL": g_vol,
+        },
         "hasActiveCycle": bool(active),
         "cycleName": str(
             (active.get("title") or active.get("name") or start_date or active.get("id"))
@@ -554,12 +573,7 @@ def build_cockpit_dto(
         )
 
     auto = st.get("automation") or {}
-    engine_on = bool(
-        auto.get("lighting_enabled")
-        or auto.get("climate_enabled")
-        or auto.get("dosing_enabled")
-        or st.get("engine_enabled")
-    )
+    engine_on = bool(st.get("engine_enabled"))
     enrolled_by_addr, _ = _build_i2c_enrolled_map(st)
     iot_count = sum(
         1
@@ -849,12 +863,7 @@ def build_automation_dto(
     stg_targets = active_stage_targets(st)
     stage_recipe = deepcopy(stg_targets.get("nutrient_recipe") or []) if isinstance(stg_targets.get("nutrient_recipe"), list) else []
 
-    engine_on = bool(
-        auto.get("lighting_enabled")
-        or auto.get("climate_enabled")
-        or auto.get("dosing_enabled")
-        or st.get("engine_enabled")
-    )
+    engine_on = bool(st.get("engine_enabled"))
 
     return {
         "hasActiveCycle": header["hasActiveCycle"],
@@ -878,6 +887,7 @@ def build_automation_dto(
                 "useProfilePhotoperiod": bool(ls.get("use_profile_photoperiod", True)),
                 "photoperiodHours": float(ls.get("photoperiod_hours", 18)),
                 "manualOverrideMinutes": int(ls.get("manual_override_minutes", 15)),
+                "lightDeviceIds": list(ls.get("light_device_ids") or []),
             },
             "rawRules": raw_rules,
             "dosingConfig": dc_obj,
