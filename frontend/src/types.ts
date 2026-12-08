@@ -86,6 +86,8 @@ export interface MotorChannelItem {
   speed: number;
   seconds: number | null;
   volumeMl: number | null;
+  suctionHoseCm?: number | null;
+  dischargeHoseCm?: number | null;
   fluidName: string;
 }
 
@@ -138,8 +140,11 @@ export interface DosingPump {
   online?: boolean;
   address?: number;
   channelId?: string;
+  bottleNumber?: number | null;
   fluidId?: string;
   flowMlS?: number | null;
+  suctionHoseCm?: number | null;
+  dischargeHoseCm?: number | null;
 }
 
 export interface StageRecipeItem {

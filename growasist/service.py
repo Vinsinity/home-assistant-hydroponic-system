@@ -1014,13 +1014,19 @@ class GrowAsistService(GrowFeatures):
         speed = _bounded_number(value.get("speed"), 100, 20, 100, True)
         if seconds < 1 or volume <= 0:
             return None
-        return {
+        calibration = {
             "seconds": round(float(seconds), 2),
             "volume_ml": round(float(volume), 3),
             "speed": speed,
             "flow_ml_s": round(float(volume) / float(seconds), 5),
             "calibrated_at": _text(value.get("calibrated_at"), 40),
         }
+        for key in ("suction_hose_cm", "discharge_hose_cm"):
+            if value.get(key) is not None:
+                calibration[key] = round(
+                    float(_bounded_number(value.get(key), 0, 0, 1000)), 1
+                )
+        return calibration
 
     @classmethod
     def _normalize_assignments(cls, value: Any, fluid_ids: set[str]) -> list[dict[str, Any]]:
@@ -1028,6 +1034,7 @@ class GrowAsistService(GrowFeatures):
             raise ValueError("Donanım atamaları bir liste olmalı")
         result = []
         addresses: set[int] = set()
+        bottle_numbers: set[int] = set()
         for raw in value[:32]:
             if not isinstance(raw, dict):
                 continue
@@ -1097,6 +1104,13 @@ class GrowAsistService(GrowFeatures):
                         "calibration": calibration,
                         "calibration_status": "configured" if calibration else "unverified",
                     }
+                    bottle_number = channel.get("bottle_number")
+                    if bottle_number not in (None, ""):
+                        bottle_number = int(_bounded_number(bottle_number, 0, 1, 14, True))
+                        if bottle_number in bottle_numbers:
+                            raise ValueError(f"Şişe {bottle_number} birden fazla motor kanalına atanmış")
+                        bottle_numbers.add(bottle_number)
+                        ch_obj["bottle_number"] = bottle_number
                     if channel.get("bottle_remaining_ml") is not None:
                         ch_obj["bottle_remaining_ml"] = _bounded_number(channel.get("bottle_remaining_ml"), 0.0, 0.0, 50000.0)
                     channels.append(ch_obj)
@@ -1199,7 +1213,7 @@ class GrowAsistService(GrowFeatures):
         return self.update_hardware({"device_assignments": assignments})
 
     def update_pump_channel_config(self, payload: dict[str, Any]) -> dict[str, Any]:
-        """Update per-channel daily mL quota and bottle stock (capacity / remaining mL) without disarming engine."""
+        """Update a motor channel's bottle number, daily mL quota, or bottle stock."""
         address = _bounded_number(payload.get("address"), -1, 0, 127, True)
         if address < 0:
             raise ValueError("Geçerli I²C kart adresi belirtilmelidir")
@@ -1216,6 +1230,33 @@ class GrowAsistService(GrowFeatures):
                 if ch is None:
                     raise ValueError(f"Kanal {channel_id} bulunamadı")
                 holder = ch
+            elif "bottle_number" in payload:
+                raise ValueError("Şişe numarası yalnızca Motor HAT kanalına atanabilir")
+            if "bottle_number" in payload:
+                raw_number = payload.get("bottle_number")
+                bottle_number = (
+                    None if raw_number in (None, "")
+                    else int(_bounded_number(raw_number, 0, 1, 14, True))
+                )
+                if bottle_number is not None:
+                    for assignment in assignments:
+                        for other in assignment.get("channels", []):
+                            if other is holder:
+                                continue
+                            if other.get("bottle_number") == bottle_number:
+                                other_name = assignment.get("name") or (
+                                    f"I²C 0x{int(assignment.get('address', 0)):02X}"
+                                )
+                                raise ValueError(
+                                    f"Şişe {bottle_number} zaten {other_name} · {other.get('id')} kanalına atanmış"
+                                )
+                    if holder.get("bottle_number") != bottle_number:
+                        state["engine_enabled"] = False
+                    holder["bottle_number"] = bottle_number
+                else:
+                    if holder.get("bottle_number") is not None:
+                        state["engine_enabled"] = False
+                    holder.pop("bottle_number", None)
             if "daily_limit_ml" in payload:
                 holder["daily_limit_ml"] = _bounded_number(payload.get("daily_limit_ml"), 50.0, 0.5, 5000.0)
             if "bottle_capacity_ml" in payload:
@@ -1437,6 +1478,12 @@ class GrowAsistService(GrowFeatures):
             payload.get("speed"), field="Pompa hızı", low=20, high=100,
             integer=True,
         ))
+        suction_hose_cm = _bounded_number(
+            payload.get("suction_hose_cm"), 20, 0, 1000
+        )
+        discharge_hose_cm = _bounded_number(
+            payload.get("discharge_hose_cm"), 60, 0, 1000
+        )
         state = self.store.load_state()
         _, ch_meta = self._pump_channel(state, address, channel_id)
         bus_number = int(state.get("hardware", {}).get("i2c_bus", 1))
@@ -1491,6 +1538,8 @@ class GrowAsistService(GrowFeatures):
                 "channel": channel_id,
                 "seconds": seconds,
                 "speed": speed,
+                "suction_hose_cm": suction_hose_cm,
+                "discharge_hose_cm": discharge_hose_cm,
                 "expires_at": time.monotonic() + 600,
             }
         return {
@@ -1521,6 +1570,8 @@ class GrowAsistService(GrowFeatures):
                 "volume_ml": round(volume, 3),
                 "speed": int(run["speed"]),
                 "flow_ml_s": round(volume / float(run["seconds"]), 5),
+                "suction_hose_cm": round(float(run["suction_hose_cm"]), 1),
+                "discharge_hose_cm": round(float(run["discharge_hose_cm"]), 1),
                 "calibrated_at": utc_now(),
             }
             channel["calibration"] = calibration

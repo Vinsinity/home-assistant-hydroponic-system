@@ -798,8 +798,11 @@ def build_automation_dto(
                         "online": is_online,
                         "address": addr_num,
                         "channelId": ch_id,
+                        "bottleNumber": ch.get("bottle_number"),
                         "fluidId": str(ch.get("fluid_id") or "unassigned"),
                         "flowMlS": float(flow) if isinstance(flow, (int, float)) and not isinstance(flow, bool) else None,
+                        "suctionHoseCm": float(cal["suction_hose_cm"]) if isinstance(cal.get("suction_hose_cm"), (int, float)) else None,
+                        "dischargeHoseCm": float(cal["discharge_hose_cm"]) if isinstance(cal.get("discharge_hose_cm"), (int, float)) else None,
                     }
                 )
         else:
@@ -989,6 +992,8 @@ def build_local_devices_dto(service: Any, state: dict[str, Any] | None = None) -
                         "speed": int(cal["speed"]) if isinstance(cal.get("speed"), (int, float)) else 80,
                         "seconds": float(cal["seconds"]) if isinstance(cal.get("seconds"), (int, float)) else None,
                         "volumeMl": float(cal["volume_ml"]) if isinstance(cal.get("volume_ml"), (int, float)) else None,
+                        "suctionHoseCm": float(cal["suction_hose_cm"]) if isinstance(cal.get("suction_hose_cm"), (int, float)) else None,
+                        "dischargeHoseCm": float(cal["discharge_hose_cm"]) if isinstance(cal.get("discharge_hose_cm"), (int, float)) else None,
                         "fluidName": f_name,
                     }
                 )

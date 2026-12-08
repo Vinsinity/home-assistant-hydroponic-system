@@ -1017,7 +1017,13 @@ export function App() {
                     token
                   );
                   await refreshAutomation(token);
-                  showToast(`${pump.nutrientName} stok ve kota ayarları kaydedildi.`);
+                  if (payload.bottle_number !== undefined) {
+                    showToast(payload.bottle_number === null
+                      ? `${pump.name} şişe yuvasından kaldırıldı.`
+                      : `Şişe #${payload.bottle_number} · ${pump.name} eşleştirildi.`);
+                  } else {
+                    showToast(`${pump.nutrientName} stok ve kota ayarları kaydedildi.`);
+                  }
                 } catch (err: any) {
                   showToast(err?.message || "Kanal ayarları kaydedilemedi.");
                 }
@@ -1146,11 +1152,11 @@ export function App() {
                   showToast(err?.message || "Motor testi başarısız.");
                 }
               }}
-              onStartPumpCalibration={async (address, channelId, seconds, speed, label) => {
+              onStartPumpCalibration={async (address, channelId, seconds, speed, label, suctionHoseCm, dischargeHoseCm) => {
                 try {
                   const res: any = await apiPost(
                     "/api/v1/dosing/calibration/start",
-                    { address, channel: channelId, seconds, speed, confirm: true, confirmed: true },
+                    { address, channel: channelId, seconds, speed, suction_hose_cm: suctionHoseCm, discharge_hose_cm: dischargeHoseCm, confirm: true, confirmed: true },
                     token
                   );
                   showToast(`${label} ${seconds} sn çalıştırıldı. Ölçülen mL değerini girin.`);

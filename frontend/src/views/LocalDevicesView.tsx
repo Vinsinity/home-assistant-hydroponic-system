@@ -10,7 +10,7 @@ interface Props {
   onRemoveI2C: (address: number) => Promise<void> | void;
   onCalibrateI2C: (address: number, operation: string, value?: number) => Promise<void> | void;
   onTestMotorChannel: (address: number, channelId: string, modelName: string) => Promise<void> | void;
-  onStartPumpCalibration: (address: number, channelId: string, seconds: number, speed: number, label: string) => Promise<string | null>;
+  onStartPumpCalibration: (address: number, channelId: string, seconds: number, speed: number, label: string, suctionHoseCm: number, dischargeHoseCm: number) => Promise<string | null>;
   onCompletePumpCalibration: (runToken: string, measuredMl: number) => Promise<void> | void;
 }
 
@@ -79,6 +79,8 @@ export function LocalDevicesView({
   const [pc3, setPc3] = useState(false);
   const [pcSeconds, setPcSeconds] = useState("10");
   const [pcSpeed, setPcSpeed] = useState("80");
+  const [pcSuctionHoseCm, setPcSuctionHoseCm] = useState("20");
+  const [pcDischargeHoseCm, setPcDischargeHoseCm] = useState("60");
   const [pcToken, setPcToken] = useState<string | null>(null);
   const [pcBusy, setPcBusy] = useState(false);
   const [pcMeasuredMl, setPcMeasuredMl] = useState("10.0");
@@ -387,6 +389,8 @@ export function LocalDevicesView({
                                       setPcToken(null);
                                       setPcSeconds(ch.seconds ? String(ch.seconds) : "10");
                                       setPcSpeed(String(ch.speed || 80));
+                                      setPcSuctionHoseCm(String(ch.suctionHoseCm ?? 20));
+                                      setPcDischargeHoseCm(String(ch.dischargeHoseCm ?? 60));
                                       setPcMeasuredMl(ch.volumeMl ? String(ch.volumeMl) : "10.0");
                                     }}
                                   >
@@ -415,7 +419,7 @@ export function LocalDevicesView({
             ? `Motor Akış Kalibrasyonu · ${pumpCalTarget.dev.model} · ${pumpCalTarget.ch.name}`
             : "Motor Akış Kalibrasyonu"
         }
-        subtitle="Pompa Dozaj ekranına hazır gitmeden önce 3 güvenlik ön koşulunu onaylayıp mL/sn debisini ölçün."
+        subtitle="Pompa kanalının hortum uzunluklarını kaydedip ölçülen hacim/süreden debiyi hesaplayın. Hortum değişirse kalibrasyonu yenileyin."
         onClose={() => setPumpCalTarget(null)}
       >
         <div style={{ display: "grid", gap: 10, fontSize: 13 }}>
@@ -457,6 +461,22 @@ export function LocalDevicesView({
               />
             </label>
           </div>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+            <label style={{ display: "grid", gap: 5, fontSize: 12 }}>
+              Çekiş hortumu
+              <div style={{ position: "relative" }}>
+                <input className="input" type="number" min={0} max={1000} step={0.1} value={pcSuctionHoseCm} onChange={(e) => setPcSuctionHoseCm(e.target.value)} disabled={Boolean(pcToken)} />
+                <small style={{ position: "absolute", right: 10, top: 10, color: "var(--text-muted)" }}>cm</small>
+              </div>
+            </label>
+            <label style={{ display: "grid", gap: 5, fontSize: 12 }}>
+              Çıkış hortumu
+              <div style={{ position: "relative" }}>
+                <input className="input" type="number" min={0} max={1000} step={0.1} value={pcDischargeHoseCm} onChange={(e) => setPcDischargeHoseCm(e.target.value)} disabled={Boolean(pcToken)} />
+                <small style={{ position: "absolute", right: 10, top: 10, color: "var(--text-muted)" }}>cm</small>
+              </div>
+            </label>
+          </div>
           {pcToken && (
             <label style={{ display: "grid", gap: 5, fontSize: 12, marginTop: 4 }}>
               Ölçüm Kabında Biriken Gerçek Hacim (mL)
@@ -481,7 +501,9 @@ export function LocalDevicesView({
                     pumpCalTarget.ch.id,
                     Number(pcSeconds) || 10,
                     Number(pcSpeed) || 80,
-                    `${pumpCalTarget.dev.model} · ${pumpCalTarget.ch.name}`
+                    `${pumpCalTarget.dev.model} · ${pumpCalTarget.ch.name}`,
+                    Number(pcSuctionHoseCm),
+                    Number(pcDischargeHoseCm)
                   );
                   if (tok) setPcToken(tok);
                 } finally {
