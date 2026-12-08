@@ -57,6 +57,7 @@ export function LocalDevicesView({
   onStartPumpCalibration,
   onCompletePumpCalibration,
 }: Props) {
+  const [sectionTab, setSectionTab] = useState<"devices" | "discovery">("devices");
   const [scanning, setScanning] = useState(false);
   const [driverDrafts, setDriverDrafts] = useState<Record<string, string>>({});
 
@@ -113,15 +114,25 @@ export function LocalDevicesView({
 
   return (
     <div style={{ display: "grid", gap: 16 }}>
+      <div className="subtabs" role="group" aria-label="Yerel cihaz bölümleri">
+        <button className={`subtab ${sectionTab === "devices" ? "active" : ""}`} onClick={() => setSectionTab("devices")} aria-pressed={sectionTab === "devices"}>
+          Ekli Cihazlar ({enrolled.length})
+        </button>
+        <button className={`subtab ${sectionTab === "discovery" ? "active" : ""}`} onClick={() => setSectionTab("discovery")} aria-pressed={sectionTab === "discovery"}>
+          Keşfet ve Ekle{candidates.length > 0 ? ` (${candidates.length})` : ""}
+        </button>
+      </div>
+
+      {sectionTab === "discovery" && <>
       <div className="card">
         <div className="card-head" style={{ marginBottom: 0 }}>
           <div>
             <h3>
               <Cpu size={16} />
-              Ekli Yerel Cihazlar &amp; Donanım Kalibrasyonu ({enrolled.length})
+              I²C Veri Yolu Keşfi
             </h3>
             <p style={{ margin: "4px 0 0", fontSize: 12, color: "var(--text-muted)" }}>
-              Su problarının referans kalibrasyonu ve Motor HAT kanallarının fiziksel akış (mL/sn) kalibrasyonu buradan tamamlanıp Dozaj ekranına hazır gönderilir.
+              Yeni bağlanan yerel sensörleri ve motor kartlarını tarayıp sisteme ekleyin.
             </p>
           </div>
           <button
@@ -142,7 +153,7 @@ export function LocalDevicesView({
         </div>
       </div>
 
-      {candidates.length > 0 && (
+      {candidates.length > 0 ? (
         <div className="card">
           <div className="card-head">
             <h3>Yeni Keşfedilen Adaylar · Henüz Eklenmedi ({candidates.length})</h3>
@@ -181,13 +192,13 @@ export function LocalDevicesView({
             );
           })}
         </div>
-      )}
+      ) : <div className="card"><p style={{ margin: 0, color: "var(--text-muted)" }}>Yeni I²C cihazı bulunamadı. Tarama yaptığınızda bulunan cihazlar burada listelenir.</p></div>}
+      </>}
 
-      {enrolled.length === 0 ? (
+      {sectionTab === "devices" && (enrolled.length === 0 ? (
         <div className="card">
-          <p style={{ color: "var(--text-muted)", fontSize: 13, margin: 0 }}>
-            Henüz sistemde ekli yerel cihaz yok. Yukarıdan "I²C Veri Yolunu Tara" butonuna basarak bağlı cihazları bulun.
-          </p>
+          <p style={{ color: "var(--text-muted)", fontSize: 13, margin: "0 0 12px" }}>Henüz sisteme eklenmiş yerel cihaz yok.</p>
+          <button className="btn btn-sm btn-primary" onClick={() => setSectionTab("discovery")}>Cihazları Keşfet</button>
         </div>
       ) : (
         [
@@ -409,7 +420,7 @@ export function LocalDevicesView({
             </div>
           );
         })
-      )}
+      ))}
 
       {/* Motor HAT Physical Flow Calibration Modal */}
       <ActionModal

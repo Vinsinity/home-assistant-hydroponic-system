@@ -521,8 +521,8 @@ export function DosingView({
                   </select>
                   {pump && (
                     <>
-                      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                        <button className="btn btn-sm" onClick={() => openStockEditor(pump)}>
+                      <div className="dosing-card-actions">
+                        <button className="dosing-card-stock" onClick={() => openStockEditor(pump)}>
                           <Package size={11} /> Stok &amp; Kota
                         </button>
                         <button

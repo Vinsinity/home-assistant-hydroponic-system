@@ -356,6 +356,7 @@ export function IoTDevicesView({
   onControlDevice,
   onAssignCorner,
 }: Props) {
+  const [sectionTab, setSectionTab] = useState<"devices" | "setup">("devices");
   const [scanningNet, setScanningNet] = useState(false);
   const [roleDrafts, setRoleDrafts] = useState<Record<string, string>>({});
   const [connOpen, setConnOpen] = useState(false);
@@ -407,15 +408,25 @@ export function IoTDevicesView({
 
   return (
     <div style={{ display: "grid", gap: 16 }}>
+      <div className="subtabs" role="group" aria-label="IoT cihaz bölümleri">
+        <button className={`subtab ${sectionTab === "devices" ? "active" : ""}`} onClick={() => setSectionTab("devices")} aria-pressed={sectionTab === "devices"}>
+          Cihazlar ({data.iotDevices.length})
+        </button>
+        <button className={`subtab ${sectionTab === "setup" ? "active" : ""}`} onClick={() => setSectionTab("setup")} aria-pressed={sectionTab === "setup"}>
+          Keşfet ve Ekle{data.iotCandidates.length > 0 ? ` (${data.iotCandidates.length})` : ""}
+        </button>
+      </div>
+
+      {sectionTab === "setup" && <>
       <div className="card">
         <div className="card-head" style={{ marginBottom: 0 }}>
           <div>
             <h3>
               <Wifi size={16} />
-              Ekli Cihazlar ({data.iotDevices.length})
+              Ağ Cihazı Keşfi ve Bağlantı Kurulumu
             </h3>
             <p style={{ margin: "4px 0 0", fontSize: 12, color: "var(--text-muted)" }}>
-              Marka ve cihaz tipine göre gruplanmış Wi-Fi / Ağ IoT cihazları.
+              Yeni cihazları tarayın veya bağlantı bilgileriyle sisteme ekleyin.
             </p>
           </div>
           <div style={{ display: "flex", gap: 8 }}>
@@ -484,7 +495,20 @@ export function IoTDevicesView({
           ))}
         </div>
       )}
+      {data.iotCandidates.length === 0 && (
+        <div className="card"><p style={{ margin: 0, color: "var(--text-muted)" }}>Bekleyen cihaz adayı yok. Ağı tarayın veya cihazı bağlantı bilgileriyle ekleyin.</p></div>
+      )}
+      </>}
 
+      {sectionTab === "devices" && <>
+      <div className="card">
+        <div className="card-head" style={{ marginBottom: 0 }}>
+          <div>
+            <h3><Wifi size={16} /> Ekli Cihazlar ({data.iotDevices.length})</h3>
+            <p style={{ margin: "4px 0 0", fontSize: 12, color: "var(--text-muted)" }}>Bağlı cihazların durum ve çalışma kontrolleri.</p>
+          </div>
+        </div>
+      </div>
       {data.iotDevices.length === 0 ? (
         <div className="card">
           <p style={{ color: "var(--text-muted)", fontSize: 13, margin: 0 }}>
@@ -541,6 +565,7 @@ export function IoTDevicesView({
           );
         })
       )}
+      </>}
 
       <ActionModal
         open={connOpen}

@@ -48,6 +48,7 @@ export function AreaSettingsView({
   onExportBackup,
   onShowToast,
 }: Props) {
+  const [activeTab, setActiveTab] = useState<"area" | "notifications" | "system">("area");
   const cfg = data.areaConfig;
   const [areaEditOpen, setAreaEditOpen] = useState(false);
   const [aName, setAName] = useState(data.areaName);
@@ -101,22 +102,23 @@ export function AreaSettingsView({
 
   return (
     <div style={{ display: "grid", gap: 16 }}>
+      <div className="subtabs" role="group" aria-label="Alan ayarları bölümleri">
+        <button className={`subtab ${activeTab === "area" ? "active" : ""}`} onClick={() => setActiveTab("area")} aria-pressed={activeTab === "area"}>Alan ve Tank</button>
+        <button className={`subtab ${activeTab === "notifications" ? "active" : ""}`} onClick={() => setActiveTab("notifications")} aria-pressed={activeTab === "notifications"}>Bildirimler ({channels.length})</button>
+        <button className={`subtab ${activeTab === "system" ? "active" : ""}`} onClick={() => setActiveTab("system")} aria-pressed={activeTab === "system"}>Yedekleme ve Kurulum</button>
+      </div>
+
+      {activeTab === "area" && <>
       {/* 1. Alan, Ölçüler & RDWC Su Hacmi */}
       <div className="card">
         <div className="card-head" style={{ flexWrap: "wrap", gap: 10 }}>
           <h3>
             <Settings size={16} style={{ color: "var(--accent-green)" }} />
-            Alan Konfigürasyonu, Tank Hacmi &amp; Sistem Yedekleme
+            Yetiştirme Alanı ve Tank
           </h3>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
             <button className="btn btn-sm btn-primary" onClick={openAreaEditor}>
               Alan &amp; Tank Hacmini Düzenle
-            </button>
-            <button className="btn btn-sm" onClick={onExportBackup}>
-              <Download size={12} /> JSON Yedek İndir
-            </button>
-            <button className="btn btn-sm" onClick={onOpenOnboarding}>
-              Kurulum Sihirbazı
             </button>
           </div>
         </div>
@@ -145,7 +147,9 @@ export function AreaSettingsView({
           <strong>Min. 1 Harici · Önerilen 4 Köşe (Sıcaklık + Nem + CO₂)</strong>
         </div>
       </div>
+      </>}
 
+      {activeTab === "notifications" && <>
       {/* 2. Uzaktan Alarm Bildirim Kanalları (Telegram / ntfy / Webhook) */}
       <div className="card">
         <div className="card-head" style={{ flexWrap: "wrap", gap: 10 }}>
@@ -241,6 +245,22 @@ export function AreaSettingsView({
           ))
         )}
       </div>
+      </>}
+
+      {activeTab === "system" && (
+        <div className="card">
+          <div className="card-head">
+            <h3><Settings size={16} /> Sistem Araçları</h3>
+          </div>
+          <p style={{ margin: "0 0 14px", color: "var(--text-secondary)", fontSize: 12.5 }}>
+            Kurulum sihirbazını yeniden açın veya GrowAsist yapılandırmasının JSON yedeğini indirin.
+          </p>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <button className="btn btn-primary" onClick={onOpenOnboarding}>Kurulum Sihirbazı</button>
+            <button className="btn" onClick={onExportBackup}><Download size={12} /> JSON Yedek İndir</button>
+          </div>
+        </div>
+      )}
 
       {/* Modal 1: Alan & Çalışma Hacmi Düzenle */}
       <ActionModal

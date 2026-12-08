@@ -28,6 +28,7 @@ export function AutomationView({
   onTriggerEstop,
   onToggleRule,
 }: Props) {
+  const [sectionTab, setSectionTab] = useState<"control" | "lighting" | "climate">("control");
   const [ruleOpen, setRuleOpen] = useState(false);
   const [rName, setRName] = useState("Yüksek Nem Egzoz / Nem Alma");
   const [rMetric, setRMetric] = useState("humidity");
@@ -74,6 +75,18 @@ export function AutomationView({
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+      <div className="subtabs" role="group" aria-label="Otomasyon bölümleri">
+        <button className={`subtab ${sectionTab === "control" ? "active" : ""}`} onClick={() => setSectionTab("control")} aria-pressed={sectionTab === "control"}>
+          Sistem Kontrolü
+        </button>
+        <button className={`subtab ${sectionTab === "lighting" ? "active" : ""}`} onClick={() => setSectionTab("lighting")} aria-pressed={sectionTab === "lighting"}>
+          Işık Takvimi
+        </button>
+        <button className={`subtab ${sectionTab === "climate" ? "active" : ""}`} onClick={() => setSectionTab("climate")} aria-pressed={sectionTab === "climate"}>
+          İklim Kuralları ({data.rules.length})
+        </button>
+      </div>
+
       {/* Ana Otonom Şalter + E-STOP + Alt Sistem Anahtarları */}
       <div className="card" style={{ display: "grid", gap: 14 }}>
         <div
@@ -245,17 +258,30 @@ export function AutomationView({
         </div>
       </div>
 
-      {/* Işık Takvimi & İklim Histerezis Kuralları */}
+      {sectionTab === "lighting" && (
+        <div className="card">
+          <div className="card-head" style={{ marginBottom: 8 }}>
+            <h3><Sun size={16} /> Işık Takvimi</h3>
+            <span className={`pill ${lightingOn ? "ok" : ""}`}>{data.photoperiodText}</span>
+          </div>
+          <p style={{ margin: "0 0 14px", color: "var(--text-secondary)", fontSize: 12.5 }}>
+            Fotoperiyot ve otomatik dimmer için kullanılacak cihazları burada eşleştirin.
+          </p>
+          <button className="btn btn-primary" onClick={openLightScheduleModal}>
+            <Sun size={13} /> Işık ve Dimmer Takvimini Düzenle
+          </button>
+        </div>
+      )}
+
+      {/* İklim Histerezis Kuralları */}
+      {sectionTab === "climate" && (
       <div className="card">
         <div className="card-head" style={{ flexWrap: "wrap", gap: 8 }}>
           <h3>
-            <Sun size={16} />
-            Işık Takvimi &amp; İklim Histerezis Kuralları
+            <Thermometer size={16} />
+            İklim Histerezis Kuralları
           </h3>
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
-            <button className="btn btn-sm" onClick={openLightScheduleModal}>
-              <Sun size={12} /> Işık &amp; Dimmer Cihazları ({data.photoperiodText})
-            </button>
             <button
               className="btn btn-sm"
               onClick={() => {
@@ -372,6 +398,7 @@ export function AutomationView({
           ))
         )}
       </div>
+      )}
 
       <ActionModal
         open={ruleOpen}

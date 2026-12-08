@@ -425,6 +425,7 @@ export function ProfileEditorView({
 
   const [selectedTplId, setSelectedTplId] = useState<string>(MASTER_PROFILE_TEMPLATES[0].id);
   const [showTplBar, setShowTplBar] = useState<boolean>(false);
+  const [showProfileSettings, setShowProfileSettings] = useState<boolean>(isNew);
   const [showAddStageBar, setShowAddStageBar] = useState<boolean>(false);
   const [workspaceTab, setWorkspaceTab] = useState<"targets" | "recipe" | "matrix">("targets");
 
@@ -688,6 +689,7 @@ export function ProfileEditorView({
               <strong style={{ fontSize: 15.5 }}>
                 {isNew ? "Yeni Yetiştirme Profili" : name || profile?.name || "Profil Düzenle"}
               </strong>
+              <span style={{ color: "var(--text-muted)", fontSize: 11.5 }}>{profileType} · {targetMethod}</span>
               {profile?.inUse && <span className="pill ok">Aktif Döngüde</span>}
               <span className="pill">
                 {enabledKeys.length} evre · {totalDays} gün
@@ -696,6 +698,9 @@ export function ProfileEditorView({
           </div>
 
           <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+            <button type="button" className="btn btn-sm" onClick={() => setShowProfileSettings((value) => !value)} aria-expanded={showProfileSettings}>
+              <Sliders size={13} /> {showProfileSettings ? "Temel Ayarları Gizle" : "Temel Ayarlar"}
+            </button>
             <button type="button" className="btn btn-sm" onClick={() => setShowTplBar((v) => !v)}>
               <Sparkles size={13} /> Şablondan Doldur
             </button>
@@ -756,7 +761,7 @@ export function ProfileEditorView({
       </div>
 
       {/* 2. Kimlik & Otonom Sürüş Politikası (Temiz 2 Sütun) */}
-      <div
+      {showProfileSettings && <div
         style={{
           display: "grid",
           gridTemplateColumns: "repeat(auto-fit, minmax(340px, 1fr))",
@@ -861,7 +866,7 @@ export function ProfileEditorView({
             </div>
           </div>
         </div>
-      </div>
+      </div>}
 
       {/* 3. Tek Birleşik Evre Zaman Çizelgesi + Seçili Evre Çalışma Alanı */}
       <div className="card" style={{ padding: "16px 20px", display: "grid", gap: 14 }}>
