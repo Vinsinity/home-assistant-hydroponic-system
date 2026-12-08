@@ -58,6 +58,7 @@ export function DosingView({
   const [stBottleCap, setStBottleCap] = useState("1000");
   const [stBottleRem, setStBottleRem] = useState("1000");
   const motorChannelPumps = data.pumps.filter((pump) => pump.address !== undefined && Boolean(pump.channelId));
+  const otherPumps = data.pumps.filter((pump) => !motorChannelPumps.some((channel) => channel.id === pump.id));
   const openStockEditor = (pump: DosingPump) => {
     setStockPump(pump);
     setStDailyLimit(String(pump.dailyLimitMl ?? 50));
@@ -434,46 +435,73 @@ export function DosingView({
           <span className="pill">{pol.mixing_wait_minutes ?? 20} dk karışım kilidi</span>
         </div>
 
-        <section style={{ padding: "12px 0 18px", borderBottom: "1px solid var(--border-subtle)" }}>
+        <section style={{ padding: "12px 0 18px" }}>
           <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center", flexWrap: "wrap", marginBottom: 10 }}>
-            <strong style={{ fontSize: 13 }}>Şişe–Motor Eşleşmesi</strong>
+            <strong style={{ fontSize: 13 }}>Şişe yuvaları ve motor kanalları</strong>
             <span className="pill">{motorChannelPumps.length} Motor kanalı · 14 şişe yuvası</span>
           </div>
           <p style={{ margin: "0 0 12px", color: "var(--text-muted)", fontSize: 11.5 }}>
-            Şişe numarası fiziksel yuvayı, motor adresi ve A/B çıkışı pompa kanalını gösterir. Bir kanalı başka numaraya taşımak için önce eski yuvasından kaldırın.
+            Her şişe yuvasında bağlı çıkışı, içeriği, stok ve kalibrasyon durumunu birlikte görün. Kanalı taşımak için önce eski yuvasından kaldırın.
           </p>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(205px, 1fr))", gap: 8 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(245px, 1fr))", gap: 8 }}>
             {Array.from({ length: 14 }, (_, index) => {
               const bottleNumber = index + 1;
               const pump = motorChannelPumps.find((item) => item.bottleNumber === bottleNumber);
               const unassigned = motorChannelPumps.filter((item) => item.bottleNumber == null);
               const address = pump?.address === undefined ? "" : `0x${pump.address.toString(16).toUpperCase().padStart(2, "0")}`;
+              const dailyPct = pump ? Math.min(100, Math.round((pump.dailyUsedMl / Math.max(1, pump.dailyLimitMl)) * 100)) : 0;
+              const hasBottle = Boolean(pump?.bottleCapacityMl && pump.bottleCapacityMl > 0 && pump.bottleRemainingMl !== null && pump.bottleRemainingMl !== undefined);
+              const bottlePct = hasBottle && pump
+                ? Math.min(100, Math.max(0, Math.round(((pump.bottleRemainingMl || 0) / Math.max(1, pump.bottleCapacityMl || 1)) * 100)))
+                : null;
+              const emptyStock = hasBottle && (pump?.bottleRemainingMl || 0) < 0.5;
+              const lowStock = hasBottle && (bottlePct! <= 15 || (pump?.bottleRemainingMl || 0) < 80);
               return (
-                <div key={bottleNumber} style={{ display: "grid", gap: 7, padding: 10, borderRadius: 8, border: "1px solid var(--border-subtle)", background: "var(--bg-elevated)" }}>
+                <div key={bottleNumber} style={{ display: "grid", alignContent: "start", gap: 8, padding: 11, borderRadius: 8, border: "1px solid var(--border-subtle)", background: "var(--bg-elevated)" }}>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
-                    <strong style={{ fontSize: 12.5 }}>Şişe #{bottleNumber}</strong>
+                    <strong style={{ fontSize: 14 }}>Şişe #{bottleNumber}</strong>
                     <span className={`pill ${pump ? (pump.online === false ? "warn" : "ok") : ""}`} style={{ fontSize: 9.5 }}>
-                      {pump ? (pump.online === false ? "Kart çevrimdışı" : "Eşleşti") : "Boş yuva"}
+                      {pump ? (pump.online === false ? "Kart çevrimdışı" : "Motor bağlı") : "Boş yuva"}
                     </span>
                   </div>
                   {pump ? (
                     <>
-                      <div style={{ fontSize: 11.5, fontWeight: 600 }}>{pump.nutrientName || "Besin atanmadı"}</div>
-                      <div style={{ fontSize: 10.5, color: "var(--text-muted)" }}>{address} · Motor {pump.channelId}</div>
+                      <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center" }}>
+                        <strong style={{ fontSize: 12.5 }}>{address} · Motor {pump.channelId}</strong>
+                        <span className={`pill ${pump.calibrated ? "info" : "warn"}`} style={{ fontSize: 9.5 }}>
+                          {pump.calibrated ? (pump.flowMlS ? `${pump.flowMlS.toFixed(2)} mL/sn` : "Kalibre") : "Kalibrasyon gerekli"}
+                        </span>
+                      </div>
+                      <label style={{ display: "grid", gap: 4, fontSize: 10.5, color: "var(--text-muted)" }}>
+                        Şişe içeriği
+                        <select
+                          className="input"
+                          style={{ fontSize: 11.5, padding: "6px 8px" }}
+                          value={pump.fluidId || "unassigned"}
+                          onChange={(event) => void onAssignPumpFluid(pump, event.target.value)}
+                        >
+                          <option value="unassigned">İçerik atanmadı</option>
+                          <option value="ph_up">pH Up</option>
+                          <option value="ph_down">pH Down</option>
+                          {(data.inventoryFluids || [])
+                            .filter((fluid) => fluid.id !== "ph_up" && fluid.id !== "ph_down")
+                            .map((fluid) => <option key={fluid.id} value={fluid.id}>{fluid.name}{fluid.phase ? ` (${fluid.phase})` : ""}</option>)}
+                        </select>
+                      </label>
                       <div style={{ fontSize: 10.5, color: "var(--text-muted)" }}>
-                        {pump.bottleCapacityMl && pump.bottleCapacityMl > 0
+                        {hasBottle
                           ? `Stok: ${pump.bottleRemainingMl ?? "—"} / ${pump.bottleCapacityMl} mL`
                           : "Stok miktarı girilmemiş"}
-                        {pump.flowMlS ? ` · ${pump.flowMlS.toFixed(2)} mL/sn` : " · Kalibrasyon gerekli"}
+                        {emptyStock ? " · Şişe bitti" : lowStock ? " · Stok az" : ""}
                       </div>
                       <div style={{ fontSize: 10.5, color: "var(--text-muted)" }}>
                         {pump.suctionHoseCm != null && pump.dischargeHoseCm != null
                           ? `Hortum: çekiş ${pump.suctionHoseCm} cm · çıkış ${pump.dischargeHoseCm} cm`
-                          : "Hortum ölçüleri kalibrasyona girilmemiş"}
+                          : "Hortum: kalibrasyonda 20 / 60 cm girilecek"}
                       </div>
                     </>
                   ) : (
-                    <div style={{ minHeight: 32, fontSize: 10.5, color: "var(--text-muted)" }}>
+                    <div style={{ minHeight: 34, fontSize: 10.5, color: "var(--text-muted)" }}>
                       {unassigned.length ? "Bu yuvaya bağlı bir motor kanalı yok." : "İleride motor kanalı eklenince atanabilir."}
                     </div>
                   )}
@@ -500,9 +528,34 @@ export function DosingView({
                     ))}
                   </select>
                   {pump && (
-                    <button className="btn btn-sm" onClick={() => openStockEditor(pump)}>
-                      <Package size={11} /> Şişe stok / dolum
-                    </button>
+                    <>
+                      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                        <button className="btn btn-sm" onClick={() => openStockEditor(pump)}>
+                          <Package size={11} /> Stok &amp; Kota
+                        </button>
+                        <button
+                          className="btn btn-sm"
+                          onClick={() => void onDosePump(pump, 2)}
+                          disabled={!pump.calibrated || pump.online === false || pump.dailyUsedMl + 2 > pump.dailyLimitMl || data.estopActive || emptyStock}
+                          title={!pump.calibrated ? "Önce kanalı kalibre edin" : "2 saniyelik motor testi"}
+                        >
+                          <Play size={11} /> Test (2 sn)
+                        </button>
+                        {!pump.calibrated && onNavigateLocal && (
+                          <button className="btn btn-sm btn-primary" onClick={onNavigateLocal}>
+                            <Sliders size={11} /> Kalibre et
+                          </button>
+                        )}
+                      </div>
+                      <div className="band-bar" title={`Günlük kullanım: %${dailyPct}`}>
+                        <div className="band-zone" style={{ left: 0, width: `${dailyPct}%`, background: "var(--accent-cyan)" }} />
+                      </div>
+                      {hasBottle && (
+                        <div className="band-bar" title={`Şişede kalan: %${bottlePct}`}>
+                          <div className="band-zone" style={{ left: 0, width: `${bottlePct}%`, background: emptyStock ? "var(--accent-red)" : lowStock ? "var(--accent-amber)" : "var(--accent-green)" }} />
+                        </div>
+                      )}
+                    </>
                   )}
                 </div>
               );
@@ -510,12 +563,10 @@ export function DosingView({
           </div>
         </section>
 
-        {data.pumps.length === 0 ? (
-          <p style={{ color: "var(--text-muted)", fontSize: 13 }}>
-            Kayıtlı dozaj pompası veya Motor HAT kanalı bulunamadı. Yerel Cihazlar sekmesinden pompa ekleyebilirsiniz.
-          </p>
-        ) : (
-          data.pumps.map((p) => {
+        {otherPumps.length > 0 && (
+          <section style={{ borderTop: "1px solid var(--border-subtle)", paddingTop: 12 }}>
+            <div className="card-head"><h3><FlaskConical size={15} /> Atlas EZO-PMP Kanalları ({otherPumps.length})</h3></div>
+            {otherPumps.map((p) => {
             const dailyPct = Math.min(100, Math.round((p.dailyUsedMl / Math.max(1, p.dailyLimitMl)) * 100));
             const hasBottle = Boolean(p.bottleCapacityMl && p.bottleCapacityMl > 0 && p.bottleRemainingMl !== null && p.bottleRemainingMl !== undefined);
             const bottlePct = hasBottle
@@ -630,7 +681,8 @@ export function DosingView({
                 </div>
               </div>
             );
-          })
+            })}
+          </section>
         )}
       </div>
 
