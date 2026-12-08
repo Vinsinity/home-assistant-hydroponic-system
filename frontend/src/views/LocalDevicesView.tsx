@@ -79,8 +79,8 @@ export function LocalDevicesView({
   const [pc3, setPc3] = useState(false);
   const [pcSeconds, setPcSeconds] = useState("10");
   const [pcSpeed, setPcSpeed] = useState("80");
-  const [pcSuctionHoseCm, setPcSuctionHoseCm] = useState("20");
-  const [pcDischargeHoseCm, setPcDischargeHoseCm] = useState("60");
+  const [pcSuctionHoseCm, setPcSuctionHoseCm] = useState("60");
+  const [pcDischargeHoseCm, setPcDischargeHoseCm] = useState("20");
   const [pcToken, setPcToken] = useState<string | null>(null);
   const [pcBusy, setPcBusy] = useState(false);
   const [pcMeasuredMl, setPcMeasuredMl] = useState("10.0");
@@ -389,8 +389,8 @@ export function LocalDevicesView({
                                       setPcToken(null);
                                       setPcSeconds(ch.seconds ? String(ch.seconds) : "10");
                                       setPcSpeed(String(ch.speed || 80));
-                                      setPcSuctionHoseCm(String(ch.suctionHoseCm ?? 20));
-                                      setPcDischargeHoseCm(String(ch.dischargeHoseCm ?? 60));
+                                      setPcSuctionHoseCm(String(ch.suctionHoseCm ?? 60));
+                                      setPcDischargeHoseCm(String(ch.dischargeHoseCm ?? 20));
                                       setPcMeasuredMl(ch.volumeMl ? String(ch.volumeMl) : "10.0");
                                     }}
                                   >
@@ -419,7 +419,7 @@ export function LocalDevicesView({
             ? `Motor Akış Kalibrasyonu · ${pumpCalTarget.dev.model} · ${pumpCalTarget.ch.name}`
             : "Motor Akış Kalibrasyonu"
         }
-        subtitle="Pompa kanalının hortum uzunluklarını kaydedip ölçülen hacim/süreden debiyi hesaplayın. Hortum değişirse kalibrasyonu yenileyin."
+        subtitle="Ölçülen hacim ve süreyle debiyi hesaplayın. Varsayılan hortumlar: çekiş 60 cm, çıkış 20 cm. Hortum değişirse değerleri güncelleyip yeniden kalibre edin."
         onClose={() => setPumpCalTarget(null)}
       >
         <div style={{ display: "grid", gap: 10, fontSize: 13 }}>

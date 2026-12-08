@@ -11,7 +11,6 @@ import {
   Settings2,
   ShieldAlert,
   ShieldCheck,
-  Sliders,
   Thermometer,
 } from "lucide-react";
 import type { DosingPump, GrowOsState } from "../types";
@@ -30,7 +29,6 @@ interface Props {
   onSaveAutomationConfig: (payload: Record<string, any>) => Promise<void> | void;
   onEvaluateNow: () => Promise<void> | void;
   onLinkRtd: (enabled: boolean) => Promise<void> | void;
-  onNavigateLocal?: () => void;
 }
 
 export function DosingView({
@@ -41,7 +39,6 @@ export function DosingView({
   onSaveAutomationConfig,
   onEvaluateNow,
   onLinkRtd,
-  onNavigateLocal,
 }: Props) {
   const autoCfg = data.automationConfig;
   const dc = autoCfg?.dosingConfig || {};
@@ -536,11 +533,6 @@ export function DosingView({
                         >
                           <Play size={11} /> Test (2 sn)
                         </button>
-                        {!pump.calibrated && onNavigateLocal && (
-                          <button className="btn btn-sm btn-primary" onClick={onNavigateLocal}>
-                            <Sliders size={11} /> Kalibre et
-                          </button>
-                        )}
                       </div>
                       <div className="band-bar" title={`Günlük kullanım: %${dailyPct}`}>
                         <div className="band-zone" style={{ left: 0, width: `${dailyPct}%`, background: "var(--accent-cyan)" }} />
@@ -645,15 +637,6 @@ export function DosingView({
                     >
                       <Play size={11} /> {p.address !== undefined ? "Test (2 sn)" : "+2 mL"}
                     </button>
-                    {!p.calibrated && onNavigateLocal && (
-                      <button
-                        className="btn btn-sm btn-primary"
-                        onClick={onNavigateLocal}
-                        title="Fiziksel akış (mL/sn) kalibrasyonunu Yerel Cihazlar sekmesinde yapın"
-                      >
-                        <Sliders size={12} /> Yerel Cihazlar'da Kalibre Et
-                      </button>
-                    )}
                   </div>
                 </div>
 

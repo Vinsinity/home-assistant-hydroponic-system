@@ -1479,10 +1479,10 @@ class GrowAsistService(GrowFeatures):
             integer=True,
         ))
         suction_hose_cm = _bounded_number(
-            payload.get("suction_hose_cm"), 20, 0, 1000
+            payload.get("suction_hose_cm"), 60, 0, 1000
         )
         discharge_hose_cm = _bounded_number(
-            payload.get("discharge_hose_cm"), 60, 0, 1000
+            payload.get("discharge_hose_cm"), 20, 0, 1000
         )
         state = self.store.load_state()
         _, ch_meta = self._pump_channel(state, address, channel_id)
@@ -1525,10 +1525,10 @@ class GrowAsistService(GrowFeatures):
             integer=True,
         ))
         suction_hose_cm = _bounded_number(
-            payload.get("suction_hose_cm"), 20, 0, 1000
+            payload.get("suction_hose_cm"), 60, 0, 1000
         )
         discharge_hose_cm = _bounded_number(
-            payload.get("discharge_hose_cm"), 60, 0, 1000
+            payload.get("discharge_hose_cm"), 20, 0, 1000
         )
         state = self.store.load_state()
         self._pump_channel(state, address, channel_id)

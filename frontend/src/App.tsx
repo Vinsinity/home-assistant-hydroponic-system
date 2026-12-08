@@ -713,12 +713,12 @@ export function App() {
       subtitle: "Otonom motor, ışık takvimi ve iklim histerezis kuralları",
     },
     dosing: {
-      title: "Dozaj & Kalibrasyon",
-      subtitle: "Motor HAT / EZO-PMP pompa kanalları, besin ataması ve 2 aşamalı kalibrasyon",
+      title: "Dozaj Kanalları",
+      subtitle: "Şişe yuvaları, motor çıkışları, içerik ve stok takibi",
     },
     local: {
-      title: "Yerel I²C Cihazları",
-      subtitle: "Pi I²C veri yoluna doğrudan bağlı problar, pompalar ve yerel sensörler",
+      title: "Yerel Cihazlar & Kalibrasyon",
+      subtitle: "Pi’ye bağlı I²C cihazları ve motor kanallarının fiziksel akış kalibrasyonu",
     },
     iot: {
       title: "Wi-Fi & Ağ IoT Cihazları",
@@ -1094,7 +1094,6 @@ export function App() {
                   showToast(err?.message || "Kalibrasyon kaydedilemedi.");
                 }
               }}
-              onNavigateLocal={() => navigate("local")}
               />
           )}
           {section === "local" && (
