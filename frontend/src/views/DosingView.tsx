@@ -494,11 +494,6 @@ export function DosingView({
                           : "Stok miktarı girilmemiş"}
                         {emptyStock ? " · Şişe bitti" : lowStock ? " · Stok az" : ""}
                       </div>
-                      <div style={{ fontSize: 10.5, color: "var(--text-muted)" }}>
-                        {pump.suctionHoseCm != null && pump.dischargeHoseCm != null
-                          ? `Hortum: çekiş ${pump.suctionHoseCm} cm · çıkış ${pump.dischargeHoseCm} cm`
-                          : "Hortum: kalibrasyonda 20 / 60 cm girilecek"}
-                      </div>
                     </>
                   ) : (
                     <div style={{ minHeight: 34, fontSize: 10.5, color: "var(--text-muted)" }}>
