@@ -25,7 +25,7 @@ atomic_link() {
 healthcheck() {
     attempts=${GROWASIST_HEALTH_ATTEMPTS:-30}
     while [ "$attempts" -gt 0 ]; do
-        if curl --fail --silent --max-time 2 "$health_url" >/dev/null 2>&1; then
+        if curl --fail --silent --max-time 15 "$health_url" >/dev/null 2>&1; then
             return 0
         fi
         attempts=$((attempts - 1))

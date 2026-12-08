@@ -73,9 +73,12 @@ class WaveshareMotorHatController:
         sleep_mode = (old_mode & 0x7F) | 0x10
         self._bus.write_byte_data(self.address, self.MODE1, sleep_mode)
         self._bus.write_byte_data(self.address, self.PRESCALE, prescale)
-        self._bus.write_byte_data(self.address, self.MODE1, old_mode)
+        # Clear SLEEP before restarting the oscillator. Keep AI enabled so
+        # the following multi-byte PWM register writes advance across bytes.
+        awake_mode = ((old_mode & 0x4F) | 0x20) & 0x7F
+        self._bus.write_byte_data(self.address, self.MODE1, awake_mode)
         time.sleep(0.005)
-        self._bus.write_byte_data(self.address, self.MODE1, old_mode | 0xA1)
+        self._bus.write_byte_data(self.address, self.MODE1, awake_mode | 0x80)
 
     def stop(self, channel: str) -> None:
         layout = CHANNELS[channel]

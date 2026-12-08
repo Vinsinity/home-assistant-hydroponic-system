@@ -882,12 +882,18 @@ def _motor_calibration(value) -> dict | None:
     seconds = float(value.get("seconds", 0))
     volume_ml = float(value.get("volume_ml", 0))
     speed = int(value.get("speed", 100))
+    suction_hose_cm = float(value.get("suction_hose_cm", 20))
+    discharge_hose_cm = float(value.get("discharge_hose_cm", 60))
     if not 1 <= seconds <= 30 or not 0 < volume_ml <= 500 or not 20 <= speed <= 100:
         raise ValueError("Invalid motor calibration measurement")
+    if not 0 <= suction_hose_cm <= 1000 or not 0 <= discharge_hose_cm <= 1000:
+        raise ValueError("Hose lengths must be between 0 and 1000 cm")
     return {
         "seconds": round(seconds, 2),
         "volume_ml": round(volume_ml, 3),
         "speed": speed,
+        "suction_hose_cm": round(suction_hose_cm, 1),
+        "discharge_hose_cm": round(discharge_hose_cm, 1),
         "flow_ml_s": round(volume_ml / seconds, 5),
         "calibrated_at": str(value.get("calibrated_at") or "")[:40],
     }
